@@ -183,6 +183,130 @@ async fn send(client: &reqwest::Client, token: &str, channel: &str, text: &str) 
     call(client, token, true, &format!("/channels/{channel}/messages"), Some(body)).await.map(|m| id_of(&m))
 }
 
+// ── The voice brief ───────────────────────────────────────────────────────────
+
+/// A message of the voice brief (brief/): its text, and a file if any
+/// (its name, its type, its bytes).
+#[cfg(feature = "personal")]
+pub struct Post<'a> {
+    pub text: String,
+    pub file: Option<(&'a str, &'a str, &'a [u8])>,
+}
+
+/// `text` in messages that each fit, cut between lines, else between words.
+#[cfg(feature = "personal")]
+pub fn split(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        let mut line = line.to_string();
+        while line.chars().count() > MAX_MESSAGE {
+            let at = line.char_indices().nth(MAX_MESSAGE).map_or(line.len(), |(i, _)| i);
+            let cut = line[..at].rfind(' ').filter(|i| *i > 0).unwrap_or(at);
+            if !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+            out.push(line[..cut].trim().to_string());
+            line = line[cut..].trim_start().to_string();
+        }
+        if current.chars().count() + line.chars().count() + 1 > MAX_MESSAGE && !current.is_empty() {
+            out.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push('\n');
+        }
+        current.push_str(&line);
+    }
+    if !current.trim().is_empty() {
+        out.push(current);
+    }
+    out.into_iter().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).collect()
+}
+
+/// A body of two parts: the message as JSON, then the file.
+#[cfg(feature = "personal")]
+fn multipart(payload: &str, name: &str, mime: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut random = [0u8; 12];
+    let _ = SystemRandom::new().fill(&mut random);
+    let boundary = format!("ciel-{}", random.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    let mut body = Vec::with_capacity(bytes.len() + payload.len() + 400);
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n{payload}\r\n").as_bytes());
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
+/// One message, a rate limit waited out a few times. Discord's answer, or
+/// what went wrong in words (never the token or the address).
+#[cfg(feature = "personal")]
+async fn post(client: &reqwest::Client, token: &str, channel: &str, post: &Post<'_>) -> Result<Value, String> {
+    let url = format!("{API}/channels/{channel}/messages");
+    for _ in 0..4 {
+        let message = json!({ "content": clip(&post.text), "allowed_mentions": { "parse": [] } });
+        let request = client.post(&url).header("Authorization", format!("Bot {token}"));
+        let request = match post.file {
+            None => request.json(&message),
+            Some((name, mime, bytes)) => {
+                let mut payload = message;
+                payload["attachments"] = json!([{ "id": 0, "filename": name }]);
+                let (boundary, body) = multipart(&payload.to_string(), name, mime, bytes);
+                request.header("Content-Type", format!("multipart/form-data; boundary={boundary}")).body(body)
+            }
+        };
+        let response = request.send().await.map_err(|e| if e.is_timeout() { "Discord took too long".to_string() } else { "Discord wasn't reached".to_string() })?;
+        let status = response.status().as_u16();
+        let bytes = crate::net::read_capped(response, MAX_ANSWER).await?;
+        let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        match status {
+            200..=299 => return Ok(value),
+            429 => {
+                let wait = value["retry_after"].as_f64().unwrap_or(5.0).clamp(1.0, 60.0);
+                tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+            }
+            401 => return Err("Discord doesn't know the bot's token".into()),
+            403 => return Err("the bot can't write to you (no server in common, or direct messages closed)".into()),
+            413 => return Err("the file is too big for Discord".into()),
+            other => return Err(format!("Discord answered HTTP {other}: {}", value["message"].as_str().unwrap_or_default())),
+        }
+    }
+    Err("Discord kept asking to wait".into())
+}
+
+/// `posts` to the user, now, in order, in the bot's direct messages: the
+/// user's own bot, token from the keychain, their ID from Speak up. What
+/// Discord answered for the last one.
+#[cfg(feature = "personal")]
+pub async fn deliver(user: &str, posts: &[Post<'_>]) -> Result<Value, String> {
+    let user = user_id(user).ok_or("no Discord user ID in Speak up")?.to_string();
+    let token = tauri::async_runtime::spawn_blocking(token).await.ok().flatten().ok_or("no bot token in the keychain")?;
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|_| "no client".to_string())?;
+    let channel = open(&client, &token, &user).await.map_err(|fault| match fault {
+        Fault::Token => "Discord doesn't know the bot's token".to_string(),
+        Fault::User => "the bot can't write to you (no server in common, or a wrong user ID)".to_string(),
+        Fault::Wait(_) => "Discord asked to wait".to_string(),
+        Fault::Other(why) => format!("Discord wasn't reached ({why})"),
+    })?;
+    let mut last = Value::Null;
+    for p in posts {
+        last = post(&client, &token, &channel, p).await?;
+    }
+    Ok(last)
+}
+
+/// Ciel has what it takes to write to the user: their ID and the bot's token.
+#[cfg(feature = "personal")]
+pub fn can_write(user: &str) -> bool {
+    user_id(user).is_some() && token().is_some()
+}
+
 /// What `user` wrote among `messages` (Discord's list, newest first) after the
 /// message `after`, oldest first, and the newest ID seen. The bot's own lines
 /// and anyone else's are passed over.
@@ -448,6 +572,24 @@ mod tests {
         assert_eq!(fault(429, &json!({ "retry_after": 2.5 })), Fault::Wait(Duration::from_millis(2500)));
         assert_eq!(fault(429, &json!({ "retry_after": 99999 })), Fault::Wait(Duration::from_secs(600)));
         assert_eq!(fault(502, &Value::Null), Fault::Other("HTTP 502".into()));
+    }
+
+    #[cfg(feature = "personal")]
+    #[test]
+    fn a_long_text_goes_in_messages_that_fit_and_a_file_in_two_parts() {
+        let lines: Vec<String> = (0..60).map(|i| format!("Line {i} of the brief, a sentence of some length to fill it up.")).collect();
+        let messages = split(&lines.join("\n"));
+        assert!(messages.len() >= 2);
+        assert!(messages.iter().all(|m| m.chars().count() <= MAX_MESSAGE));
+        assert_eq!(messages.join("\n"), lines.join("\n"), "nothing lost, cut between lines");
+        let long = "word ".repeat(1000);
+        assert!(split(&long).iter().all(|m| m.chars().count() <= MAX_MESSAGE));
+        assert_eq!(split("  \n "), Vec::<String>::new());
+        let (boundary, body) = multipart("{\"content\":\"hi\"}", "brief 2026-11-30.mp3", "audio/mpeg", b"ID3data");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.starts_with(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"")));
+        assert!(text.contains("name=\"files[0]\"; filename=\"brief2026-11-30.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\nID3data\r\n"));
+        assert!(text.ends_with(&format!("--{boundary}--\r\n")));
     }
 
     #[test]

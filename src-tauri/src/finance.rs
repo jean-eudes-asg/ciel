@@ -150,6 +150,8 @@ pub struct FinanceSettings {
     pub rates: BTreeMap<String, f64>,
     pub rates_updated: Option<String>,
     pub categories: Vec<String>,
+    /// YYYY-MM-DD: nothing dated before it is judged (the voice brief, brief/).
+    pub tracking_from: Option<String>,
 }
 
 impl Default for FinanceSettings {
@@ -240,6 +242,7 @@ pub fn parse_settings(bytes: &[u8]) -> FinanceSettings {
         rates,
         rates_updated: get("rates_updated").and_then(Value::as_str).map(str::to_string),
         categories,
+        tracking_from: get("tracking_from").and_then(Value::as_str).map(str::trim).filter(|d| is_date(d)).map(str::to_string),
         base_currency,
     }
 }
@@ -633,6 +636,21 @@ pub fn summary_on(dir: &Path, today: &str) -> Result<Summary, FinanceError> {
         None => (Vec::new(), 0),
     };
     Ok(summarize(&settings, expenses, skipped, today))
+}
+
+/// The folder's settings and every expense whose amount is a number. Reads
+/// only (the voice brief, brief/).
+#[cfg(feature = "personal")]
+pub fn read_all(dir: &Path) -> Result<(FinanceSettings, Vec<Expense>), FinanceError> {
+    let settings = read_settings(dir)?;
+    let expenses = match read_sheet(dir)? {
+        Some(sheet) => {
+            let at = sheet.columns().ok_or(FinanceError::Columns)?;
+            sheet.expenses(&at).0
+        }
+        None => Vec::new(),
+    };
+    Ok((settings, expenses))
 }
 
 /// This month's summary of the finance folder `dir`, as of now.

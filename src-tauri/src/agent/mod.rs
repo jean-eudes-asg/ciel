@@ -126,6 +126,39 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     }
 }
 
+/// One longer answer with `model`, waited for up to `timeout`, with no tools
+/// either: the news of the voice brief (brief/). None as for `complete`.
+#[cfg(feature = "personal")]
+pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: std::time::Duration, what: &str) -> Option<String> {
+    #[cfg(feature = "claude-code")]
+    {
+        session::complete_with(system, prompt, model, timeout, what)
+    }
+    #[cfg(not(feature = "claude-code"))]
+    {
+        let _ = (system, prompt, model, timeout, what);
+        None
+    }
+}
+
+/// Without the app running (`ciel --voice-brief`): whether the user's own
+/// Claude Code may answer, as `wanted` says it from the voice's settings.
+#[cfg(feature = "personal")]
+pub fn usable(voice_agent: bool) -> bool {
+    #[cfg(feature = "claude-code")]
+    {
+        voice_agent && {
+            let s = session::status();
+            s.path.is_some() && s.signed_in
+        }
+    }
+    #[cfg(not(feature = "claude-code"))]
+    {
+        let _ = voice_agent;
+        false
+    }
+}
+
 /// Ciel quits: so does Claude Code.
 pub fn shutdown() {
     #[cfg(feature = "claude-code")]
@@ -187,15 +220,16 @@ pub fn arguments(mcp_config: &str, settings: &str, prompt: &str, windows: bool) 
     args
 }
 
-/// The arguments for one answer, the question on stdin: no tool, no MCP
-/// server, none of the user's settings or hooks, nothing kept.
-pub fn one_answer_arguments(system: &str) -> Vec<String> {
+/// The arguments for one answer with `model` (the answer key's QUICK_MODEL),
+/// the question on stdin: no tool, no MCP server, none of the user's
+/// settings or hooks, nothing kept.
+pub fn one_answer_arguments_with(system: &str, model: &str) -> Vec<String> {
     [
         "-p",
         "--output-format",
         "text",
         "--model",
-        QUICK_MODEL,
+        model,
         "--tools",
         "",
         "--strict-mcp-config",
@@ -342,7 +376,7 @@ mod tests {
 
     #[test]
     fn one_answer_gets_no_tool_and_nothing_of_the_users() {
-        let args = one_answer_arguments("Help during the call.");
+        let args = one_answer_arguments_with("Help during the call.", QUICK_MODEL);
         let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
         assert_eq!(args[0], "-p");
         assert_eq!(value("--tools"), Some(""), "no tool at all");

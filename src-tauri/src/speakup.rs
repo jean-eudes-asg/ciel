@@ -6,7 +6,9 @@
 //   * an agent finished a turn that took a while (pipe.rs);
 //   * a meeting of the Calendar pill is about to start (calendar/mod.rs);
 //   * the day's brief, once, the first time they are there in the first hours
-//     of their day: the brain is asked for it, as if they had asked.
+//     of their day: the brain is asked for it, as if they had asked. In a
+//     personal build, on the days the voice brief is for (brief/), that
+//     recording is the day's brief, and this one isn't said.
 //
 // « OK Ciel » says them (voice/mod.rs), between two conversations. Without it
 // listening, or with the user in a meeting, recording a call, dictating or
@@ -446,6 +448,12 @@ fn look(app: &AppHandle) -> Duration {
         // computer that slept, or a clock that changed, is caught up with.
         return hours.until_start(now).map_or(REST, |m| Duration::from_secs(m as u64 * 60 + 2).min(REST));
     };
+    // A day the voice brief is for (brief/, the `personal` feature): it is the
+    // day's brief, and none is said aloud at the desk as well.
+    #[cfg(feature = "personal")]
+    if crate::brief::covers(day) {
+        return REST;
+    }
     if may(app, &prefs) {
         let mut queue = QUEUE.lock().unwrap();
         let mut brief = BRIEF.lock().unwrap();

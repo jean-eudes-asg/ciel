@@ -15,6 +15,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # releases (release.yml builds without it) until Anthropic says an app may run
 # the user's Claude Code: `npm run tauri dev -- --features claude-code`.
 claude-code = []
+# The user's own customisations, for their personal build only and never in
+# the releases (release.yml builds without it): the voice brief (src/brief/),
+# which reads their plan and finance apps. Windows' MP3 encoder comes with it.
+personal = ["windows/Win32_Media_MediaFoundation"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

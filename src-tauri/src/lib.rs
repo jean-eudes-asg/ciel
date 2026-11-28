@@ -2,6 +2,8 @@
 
 mod agent_hooks;
 mod asked;
+#[cfg(feature = "personal")]
+mod brief;
 mod canvas;
 mod agents;
 mod alerts;
@@ -838,6 +840,20 @@ pub(crate) fn before_exit(app: &AppHandle) {
     notify::desktop::quiet_desktop(false);
 }
 
+/// `ciel --voice-brief …`: the voice brief made by hand, without the app
+/// (brief/, the `personal` feature). The exit code when the arguments asked for it.
+pub fn cli() -> Option<i32> {
+    #[cfg(feature = "personal")]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        brief::cli(&args)
+    }
+    #[cfg(not(feature = "personal"))]
+    {
+        None
+    }
+}
+
 pub fn run() {
     platform::prepare_environment();
     let loaded = settings::load();
@@ -1156,6 +1172,8 @@ pub fn run() {
             speakup::start(handle.clone());
     learn::start(handle.clone());
             discord::start(handle.clone());
+            #[cfg(feature = "personal")]
+            brief::start(handle.clone());
             spotify::sync(&handle, &loaded.active_integrations);
             ytmusic::sync(&loaded.active_integrations);
             updates::sync(&handle, loaded.check_updates);

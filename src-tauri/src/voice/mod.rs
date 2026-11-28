@@ -442,6 +442,22 @@ fn speak(app: &AppHandle, text: &str) {
     }
 }
 
+/// A recording played on this computer's speakers by the island, as Ciel's
+/// answers are: the voice brief when it is to be heard here (brief/). Waits
+/// until it has played, `seconds` and a little more at most.
+#[cfg(feature = "personal")]
+pub fn play_recording(app: &AppHandle, audio: &[u8], mime: &'static str, seconds: f64, label: &str) {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = mpsc::channel();
+    pending().lock().unwrap().insert(id, tx);
+    let say = Say { id, text: label.into(), lang: None, audio: Some(base64(audio)), mime, gender: "female".into() };
+    let _ = app.emit_to(pill::LABEL, "voice-say", say);
+    let _ = app.emit("voice-speaking", true);
+    let _ = rx.recv_timeout(Duration::from_secs_f64(seconds.max(1.0)) + Duration::from_secs(5));
+    let _ = app.emit("voice-speaking", false);
+    pending().lock().unwrap().remove(&id);
+}
+
 /// One piece to the pill, and the wait until it is said.
 fn say_piece(app: &AppHandle, text: &str, made: Made, gender: &str) {
     let words = crate::flow::text::word_count(text) as u64;

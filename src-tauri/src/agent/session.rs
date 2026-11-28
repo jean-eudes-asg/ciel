@@ -221,11 +221,16 @@ pub fn warm_up(app: &AppHandle) {
 /// One answer, from a `claude -p` of its own that ends with it. The prompt
 /// goes on stdin: the call's words stay off the command line.
 pub fn complete(system: &str, prompt: &str) -> Option<String> {
+    complete_with(system, prompt, super::QUICK_MODEL, ONE_ANSWER, "the answer key")
+}
+
+/// The same with `model`, waited for up to `timeout`; `what` names it in the log.
+pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: Duration, what: &str) -> Option<String> {
     let path = find()?;
     let dir = crate::settings::local_dir().join("Agent");
     crate::platform::ensure_private_dir(&dir).ok()?;
     let mut child = match command(&path)
-        .args(super::one_answer_arguments(system))
+        .args(super::one_answer_arguments_with(system, model))
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -251,7 +256,7 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
         let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(ONE_ANSWER);
+    let text = rx.recv_timeout(timeout);
     if text.is_err() {
         let _ = child.kill();
     }
@@ -259,7 +264,7 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     match text {
         Ok(text) if ok && !text.trim().is_empty() => Some(text.trim().to_string()),
         _ => {
-            crate::log::line(format!("agent: Claude Code gave no answer for the answer key{}", if ok { "" } else { " (it failed or took too long)" }));
+            crate::log::line(format!("agent: Claude Code gave no answer for {what}{}", if ok { "" } else { " (it failed or took too long)" }));
             None
         }
     }
