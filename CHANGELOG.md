@@ -2,6 +2,13 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.5.2] - 2026-11-30
+
+### Fixed
+- GNOME on Wayland: Ciel's eyes in the island do follow the pointer across
+  the screen. In 0.5.1 Ciel asked his GNOME extension where the pointer is
+  and left at once, and the extension stops when whoever asked has gone.
+
 ## [0.5.1] - 2026-11-30
 
 ### Fixed
@@ -759,6 +766,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.5.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.2
 [0.5.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.3

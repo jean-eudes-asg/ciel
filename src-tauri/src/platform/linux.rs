@@ -723,18 +723,24 @@ fn listen_shell_pointer() {
         if heard.is_err() {
             return;
         }
+        // Asked on this very connection: the extension stops once whoever
+        // asked has left the bus.
+        let watch = |on: bool| {
+            let proxy = conn.with_proxy("org.gnome.Shell", path, Duration::from_secs(2));
+            proxy.method_call::<(bool,), _, _, _>(iface, "PointerWatch", (on,)).is_ok_and(|(done,)| done)
+        };
         let mut asked: Option<Instant> = None;
         loop {
             if !WATCH_WANTED.load(Ordering::Relaxed) {
                 if asked.take().is_some() {
-                    crate::gnome_ext::pointer_watch(false);
+                    watch(false);
                 }
                 *SHELL_POINTER.lock().unwrap() = None;
                 std::thread::park();
                 continue;
             }
             if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) {
-                if !crate::gnome_ext::pointer_watch(true) {
+                if !watch(true) {
                     *SHELL_POINTER.lock().unwrap() = None;
                 }
                 asked = Some(Instant::now());
