@@ -2,9 +2,10 @@
 // another one.
 //
 // The key: a shortcut held through the desktop's GlobalShortcuts portal
-// (portal.rs). The desktop tells when it is pressed (Activated) and released
-// (Deactivated), which is all hold-to-talk needs; the user picks the keys in
-// the desktop's own dialog, Ctrl+Alt+V suggested.
+// (portal.rs), in the session of Ciel's other shortcuts (shortcuts.rs). The
+// desktop tells when it is pressed (Activated) and released (Deactivated),
+// which is all hold-to-talk needs; the user picks the keys in the desktop's
+// own dialog, Ctrl+Alt+V suggested.
 //
 // The paste: Ctrl+V sent through the RemoteDesktop portal, keyboard only. The
 // desktop asks once whether Ciel may control the keyboard; the answer is
@@ -27,35 +28,32 @@ use crate::portal;
 
 pub const SHORTCUT_ID: &str = "flowDictate";
 
-/// The portal session holding the dictation shortcut; dropping it gives the
+/// The dictation shortcut in the desktop's hands; dropping it gives the
 /// shortcut back.
 pub struct HoldKey {
-    _handle: portal::Handle,
+    app: tauri::AppHandle,
 }
 
-pub fn listen(tx: Sender<(KeyEvent, Instant)>) -> Option<HoldKey> {
-    let handle = portal::start(move |event| match event {
-        portal::Event::Activated(id) if id == SHORTCUT_ID => {
-            let _ = tx.send((KeyEvent::Down, Instant::now()));
-        }
-        portal::Event::Deactivated(id) if id == SHORTCUT_ID => {
-            let _ = tx.send((KeyEvent::Up, Instant::now()));
-        }
-        portal::Event::Bound { .. } => crate::log::line("flow: dictation shortcut held by the desktop"),
-        portal::Event::Failed { reason, .. } | portal::Event::Unavailable(reason) => {
-            crate::log::line(format!("flow: no dictation shortcut from the desktop ({reason})"));
-        }
-        _ => {}
-    })?;
+impl Drop for HoldKey {
+    fn drop(&mut self) {
+        crate::shortcuts::hold_key(&self.app, None);
+    }
+}
+
+pub fn listen(app: &tauri::AppHandle, tx: Sender<(KeyEvent, Instant)>) -> Option<HoldKey> {
     let wanted = portal::Wanted {
         id: SHORTCUT_ID.into(),
         description: crate::i18n::t("Hold to dictate"),
         trigger: Some("CTRL+ALT+v".into()),
     };
-    if !handle.bind(1, vec![wanted]) {
+    let held = Box::new(move |down: bool| {
+        let _ = tx.send((if down { KeyEvent::Down } else { KeyEvent::Up }, Instant::now()));
+    });
+    if !crate::shortcuts::hold_key(app, Some((wanted, held))) {
+        crate::log::line("flow: no dictation shortcut from the desktop (no portal)");
         return None;
     }
-    Some(HoldKey { _handle: handle })
+    Some(HoldKey { app: app.clone() })
 }
 
 // ── The paste ─────────────────────────────────────────────────────────────────

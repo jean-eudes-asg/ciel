@@ -51,7 +51,7 @@ mod imp {
         data.join("gnome-shell/extensions").join(UUID)
     }
 
-    fn gnome() -> bool {
+    pub fn gnome() -> bool {
         std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').any(|d| d.eq_ignore_ascii_case("gnome"))
     }
 
@@ -173,6 +173,12 @@ mod imp {
         call("DockArea", (areas,)).unwrap_or(false)
     }
 
+    /// The Shell says where the pointer is each time it moved (its Pointer
+    /// signal), or stops; false when the extension running can't.
+    pub fn pointer_watch(on: bool) -> bool {
+        call("PointerWatch", (on,)).unwrap_or(false)
+    }
+
     /// The Shell's object and interface, for the dock to hear DockChanged.
     pub const SHELL: (&str, &str) = (PATH, IFACE);
 
@@ -189,7 +195,7 @@ mod imp {
 }
 
 #[cfg(target_os = "linux")]
-pub use imp::{act, screenshot, set_panel, version};
+pub use imp::{act, gnome, pointer_watch, screenshot, set_panel, version};
 #[cfg(target_os = "linux")]
 pub use imp::{dock_apps, dock_area, dock_launch, dock_menu, dock_shell, dock_watch, dock_window, parse_list, print_list, SHELL};
 

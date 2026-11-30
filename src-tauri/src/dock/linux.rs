@@ -500,6 +500,28 @@ fn set_away(app: &AppHandle, win: &WebviewWindow, away: bool) {
     let _ = app.emit_to(&label, AWAY_EVENT, away);
     let pointer_on = HOVERING.lock().unwrap().as_deref() == Some(label.as_str());
     clickable(win, away, pointer_on);
+    if !away {
+        nudge(win);
+    }
+}
+
+/// GNOME on Wayland (seen on 50) goes on giving a window through XWayland no
+/// pointer after its region was empty, until its size changes: a bar brought
+/// back up heard nothing before a click. A pixel taller, and back. Main thread.
+fn nudge(win: &WebviewWindow) {
+    let Ok(size) = win.inner_size() else { return };
+    let _ = win.set_size(PhysicalSize::new(size.width, size.height + 1));
+    let win = win.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(80));
+        let again = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            // Unless it was placed anew meanwhile.
+            if again.inner_size().is_ok_and(|now| now.height == size.height + 1) {
+                let _ = again.set_size(size);
+            }
+        });
+    });
 }
 
 /// Each bar where it should be, away or back, without moving the windows.

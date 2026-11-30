@@ -1121,11 +1121,12 @@ pub fn run() {
             controls::setup(&handle);
             weather::start(&handle);
             dock::sync(&handle, &loaded.dock);
-            // A panel coming or going moves the top of the screen: the island follows.
+            // A panel coming or going moves the top of the screen, and at login
+            // the screens can settle after Ciel started: the island follows.
             #[cfg(target_os = "linux")]
             if !platform::is_layer_surface() {
                 let app = handle.clone();
-                platform::watch_workarea(move || {
+                let place = move || {
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         let shared = handle.state::<Shared>();
@@ -1133,7 +1134,9 @@ pub fn run() {
                         let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
                         island::apply_geometry(&handle, &pref, collapsed);
                     });
-                });
+                };
+                platform::watch_monitors(place.clone());
+                platform::watch_workarea(place);
             }
             gate.collapsed.store(false, Ordering::Relaxed);
             // Nothing drawn yet, so nothing takes the mouse until the page

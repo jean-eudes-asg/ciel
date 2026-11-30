@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ciel
+Comment=A little cloud that watches your AI coding agents
+Exec=ciel
+Icon=ciel
+Terminal=false
+Categories=Development;
+StartupWMClass=ciel
+NoDisplay=true

@@ -31,6 +31,12 @@
 // of one brings that screen's bar up ("reveal x y"), and Ciel is told while
 // an app's menu from the dock is open, so the bar under it stays.
 //
+// And it tells Ciel where the pointer is, for his eyes in the island to follow
+// it across the screen: on Wayland an app only sees the pointer over its own
+// windows. Only between PointerWatch(true) and PointerWatch(false), only when
+// it moved, never while the screen is locked, and it stops by itself should
+// Ciel go without saying.
+//
 // Nothing else is exposed: these calls, on the session bus.
 
 import Gio from 'gi://Gio';
@@ -65,7 +71,9 @@ const IFACE = `<node>
     <method name="DockShell"><arg type="s" name="what" direction="in"/><arg type="b" direction="out"/></method>
     <method name="DockMenu"><arg type="s" name="app" direction="in"/><arg type="b" direction="out"/></method>
     <method name="DockArea"><arg type="s" name="areas" direction="in"/><arg type="b" direction="out"/></method>
+    <method name="PointerWatch"><arg type="b" name="on" direction="in"/><arg type="b" direction="out"/></method>
     <signal name="DockChanged"><arg type="s" name="what"/></signal>
+    <signal name="Pointer"><arg type="i" name="x"/><arg type="i" name="y"/></signal>
     <property name="Version" type="u" access="read"/>
   </interface>
 </node>`;
@@ -401,6 +409,45 @@ class Dock {
     }
 }
 
+/** How often the pointer is read while Ciel watches it. */
+const POINTER_MS = 33;
+
+/** Where the pointer is, told to Ciel each time it moved. */
+class Pointer {
+    constructor(emit) {
+        this._emit = emit;
+        this._timer = 0;
+        this._owner = 0;
+        this._sender = null;
+    }
+
+    watch(on, sender = null) {
+        if (on && this._timer && sender === this._sender)
+            return;
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        if (this._owner)
+            Gio.DBus.session.unwatch_name(this._owner);
+        this._timer = 0;
+        this._owner = 0;
+        this._sender = null;
+        if (!on)
+            return;
+        this._sender = sender;
+        // Ciel gone without saying so: nothing goes on running here.
+        this._owner = Gio.DBus.session.watch_name(sender, Gio.BusNameWatcherFlags.NONE, null, () => this.watch(false));
+        let last = null;
+        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, POINTER_MS, () => {
+            const [x, y] = global.get_pointer();
+            if (!Main.sessionMode.isLocked && (x !== last?.[0] || y !== last?.[1])) {
+                last = [x, y];
+                this._emit(x, y);
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+}
+
 function activate(notification) {
     if (!notification)
         return false;
@@ -450,8 +497,14 @@ export default class CielExtension extends Extension {
             DockShell: what => this._dock.shell(what),
             DockMenu: app => this._dock.menu(app),
             DockArea: areas => this._dock.area(areas),
-            Version: 6,
+            PointerWatchAsync: ([on], invocation) => {
+                this._pointer.watch(on, invocation.get_sender());
+                invocation.return_value(new GLib.Variant('(b)', [true]));
+            },
+            Version: 7,
         });
+        this._pointer = new Pointer((x, y) =>
+            this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])));
         this._dock = new Dock(what =>
             this._dbus?.emit_signal('DockChanged', new GLib.Variant('(s)', [what])));
         this._dbus.export(Gio.DBus.session, PATH);
@@ -471,6 +524,8 @@ export default class CielExtension extends Extension {
         }
         this._dock?.watch(false);
         this._dock = null;
+        this._pointer?.watch(false);
+        this._pointer = null;
         this._dbus?.unexport();
         this._dbus = null;
         this._panel?.set(false);

@@ -376,7 +376,15 @@ pub fn any_button_down() -> bool {
 /// press anywhere; Wayland shows no app the clicks in other windows. Main
 /// thread only (GDK).
 pub fn sees_clicks_outside() -> bool {
-    gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkX11Display")
+    sees_whole_screen()
+}
+
+/// An X11 session, not XWayland: there the X server only follows the pointer
+/// over X11 windows, and elsewhere keeps saying where it last saw it (on the
+/// island it just left, which then stayed open). Main thread only (GDK).
+fn sees_whole_screen() -> bool {
+    global_shortcuts_blocked() != Some("wayland")
+        && gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkX11Display")
 }
 
 // ── Island window ─────────────────────────────────────────────────────────────
@@ -451,6 +459,15 @@ pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
     });
     if let Err(err) = spawned {
         crate::log::line(format!("work area: no thread: {err}"));
+    }
+}
+
+/// The screens changed, or which one is the primary: started with the session
+/// through XWayland, Ciel can be up before the primary screen is named, and
+/// the island went to another one. Main thread only (GDK).
+pub fn watch_monitors(on_change: impl Fn() + 'static) {
+    if let Some(screen) = gtk::gdk::Screen::default() {
+        screen.connect_monitors_changed(move |_| on_change());
     }
 }
 
@@ -580,6 +597,10 @@ pub fn set_pointer_watch(active: bool) {
     WATCH_WANTED.store(active, Ordering::Relaxed);
     if active {
         gtk::glib::MainContext::default().invoke(start_pointer_watch);
+        // The watch may still be running: its listener may have gone to sleep.
+        if let Some(thread) = SHELL_LISTENER.get() {
+            thread.unpark();
+        }
     }
 }
 
@@ -596,10 +617,15 @@ fn start_pointer_watch() {
     let inside = std::cell::Cell::new(false);
     // X11 tells any client where the pointer is, so there Ciel's eyes follow it
     // across the screen, as on Windows. Wayland only tells us over the island.
-    let x11 = gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkX11Display");
+    let x11 = sees_whole_screen();
+    // On GNOME's Wayland the Shell says where it is (Ciel's extension).
+    let shell = !x11 && crate::gnome_ext::gnome();
+    if shell {
+        listen_shell_pointer();
+    }
     let last_outside = std::cell::Cell::new(None);
     let held_before = std::cell::Cell::new(false);
-    let period = if x11 { 33 } else { 100 };
+    let period = if x11 || shell { 33 } else { 100 };
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(period), move || {
         if !WATCH_WANTED.load(Ordering::Relaxed) {
             WATCH_RUNNING.store(false, Ordering::Relaxed);
@@ -636,9 +662,16 @@ fn start_pointer_watch() {
                 let _ = win.emit("cursor", crate::island::CursorPayload { x: -10_000.0, y: -10_000.0 });
             }
         }
-        if !x11 || now_inside {
+        let outside = if now_inside {
+            None
+        } else if x11 {
+            pointer_from_island()
+        } else {
+            shell_pointer_from_island()
+        };
+        if outside.is_none() {
             last_outside.set(None);
-        } else if let Some(pos) = pointer_from_island() {
+        } else if let Some(pos) = outside {
             if last_outside.replace(Some(pos)) != Some(pos) {
                 let _ = win.emit("cursor", crate::island::CursorPayload { x: pos.0, y: pos.1 });
             }
@@ -654,6 +687,64 @@ fn pointer_from_island() -> Option<(f64, f64)> {
     let (_, ox, oy) = ours.origin();
     let (_, px, py) = gtk::gdk::Display::default()?.default_seat()?.pointer()?.position();
     Some(((px - ox) as f64, (py - oy) as f64))
+}
+
+/// Where Ciel's GNOME extension last said the pointer is, on the whole desktop.
+static SHELL_POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+static SHELL_LISTENER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+
+/// The same as `pointer_from_island`, from what the Shell said. Main thread only.
+fn shell_pointer_from_island() -> Option<(f64, f64)> {
+    let (px, py) = (*SHELL_POINTER.lock().unwrap())?;
+    let ours = ISLAND_GTK.with(|cell| cell.borrow().clone())?.window()?;
+    let (_, ox, oy) = ours.origin();
+    Some(((px - ox) as f64, (py - oy) as f64))
+}
+
+/// One thread hears the Shell's Pointer signal while the pointer watch runs,
+/// and sleeps while it doesn't. It asks again every few seconds: the extension
+/// may start after Ciel, or again, and an older one never answers.
+fn listen_shell_pointer() {
+    use dbus::blocking::Connection;
+    use dbus::message::MatchRule;
+    use std::time::{Duration, Instant};
+    if let Some(thread) = SHELL_LISTENER.get() {
+        thread.unpark();
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("ciel-shell-pointer".into()).spawn(|| {
+        let Ok(conn) = Connection::new_session() else { return };
+        let (path, iface) = crate::gnome_ext::SHELL;
+        let rule = MatchRule::new_signal(iface, "Pointer").with_path(path);
+        let heard = conn.add_match(rule, |(x, y): (i32, i32), _, _| {
+            *SHELL_POINTER.lock().unwrap() = Some((x, y));
+            true
+        });
+        if heard.is_err() {
+            return;
+        }
+        let mut asked: Option<Instant> = None;
+        loop {
+            if !WATCH_WANTED.load(Ordering::Relaxed) {
+                if asked.take().is_some() {
+                    crate::gnome_ext::pointer_watch(false);
+                }
+                *SHELL_POINTER.lock().unwrap() = None;
+                std::thread::park();
+                continue;
+            }
+            if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) {
+                if !crate::gnome_ext::pointer_watch(true) {
+                    *SHELL_POINTER.lock().unwrap() = None;
+                }
+                asked = Some(Instant::now());
+            }
+            let _ = conn.process(Duration::from_secs(5));
+        }
+    });
+    if let Ok(handle) = spawned {
+        let _ = SHELL_LISTENER.set(handle.thread().clone());
+    }
 }
 
 /// Puts the layer surface on the display whose logical origin is (`x`, `y`).

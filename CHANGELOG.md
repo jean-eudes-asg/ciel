@@ -2,14 +2,33 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.5.1] - 2026-11-30
 
 ### Fixed
+- GNOME 49 and 50 (Ubuntu 26.04): Ciel's GNOME extension loads again. The
+  Shell held it back as out of date, so the dock never came, the top bar
+  stayed and Open on a notification did nothing.
+- GNOME on Wayland: the dock's auto-hidden bar answers the pointer as soon as
+  it comes up. It heard nothing until a click got through, so the icons did
+  not grow and the bar went away under the pointer.
+- GNOME on Wayland: the island folds once the pointer has left it. It went on
+  hearing the pointer where it had last been seen, on the island.
+- Linux on X11 and GNOME: started with the session, the island no longer
+  lands on another screen than the primary one.
+- GNOME on Wayland: the desktop's « Add Keyboard Shortcuts » window no longer
+  comes back each time Ciel starts. Dictation's key was asked for apart from
+  the other shortcuts, and each list took the other's place; the `.deb` and
+  `.rpm` also lacked the entry that lets the desktop know Ciel by name.
 - The dock on GNOME: GNOME's own dock no longer stays on screen beside it
   after Ciel stopped without quitting (a crash of the desktop) or after a
   restart of the Shell. Ciel turned the Ubuntu Dock on and off again at once
   as it started, or turned it off while the Shell was still bringing it up,
   and it failed half way.
+
+### Changed
+- GNOME on Wayland: Ciel's eyes in the island follow the pointer across the
+  screen again, as on X11. Ciel's GNOME extension tells him where it is,
+  while the island shows; install it again from Settings to get this.
 
 ## [0.5.0] - 2026-11-26
 
@@ -740,6 +759,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.5.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.2
