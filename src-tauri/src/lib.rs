@@ -123,8 +123,9 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
-    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed) = {
+    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed) = {
         let mut current = shared.settings.lock().unwrap();
+        let saver_changed = current.screensaver_minutes != settings.screensaver_minutes;
         let screen_changed = current.screen != settings.screen;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
@@ -134,7 +135,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         let mut settings = settings.clone();
         settings.desktop_cloud = current.desktop_cloud.clone();
         *current = settings;
-        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed)
+        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
     };
     let settings = shared.settings.lock().unwrap().clone();
     if let Err(err) = settings::save(&settings) {
@@ -148,6 +149,9 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         if let Err(err) = result {
             eprintln!("[ciel] autostart: {err}");
         }
+    }
+    if saver_changed {
+        screensaver::wake();
     }
     if screen_changed {
         let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
@@ -248,6 +252,10 @@ fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width:
 fn focus_window(app: AppHandle, focused: bool) {
     let Some(win) = island::window(&app) else { return };
     platform::set_activating(&win, focused);
+    // On macOS set_activating already made the island's panel key; set_focus
+    // would also activate Ciel and take the keyboard from the app in front
+    // for good.
+    #[cfg(not(target_os = "macos"))]
     if focused {
         let _ = win.set_focus();
     }

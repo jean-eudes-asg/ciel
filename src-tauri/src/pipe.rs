@@ -148,7 +148,7 @@ pub fn start(app: AppHandle) {
                 }
             };
             // Only the relay run by our own user may drive the island.
-            if !matches!(stream.peer_cred(), Ok(c) if c.uid() == uid) {
+            if !same_user(&stream, uid) {
                 log::line("refused a relay connection from another user");
                 continue;
             }
@@ -177,6 +177,24 @@ impl Relay for NamedPipeServer {
         use std::os::windows::io::AsRawHandle;
         crate::platform::pipe_client_pid(self.as_raw_handle())
     }
+}
+
+/// Whether the relay on the other end runs as our own user (SO_PEERCRED).
+#[cfg(target_os = "linux")]
+fn same_user(stream: &tokio::net::UnixStream, uid: libc::uid_t) -> bool {
+    matches!(stream.peer_cred(), Ok(c) if c.uid() == uid)
+}
+
+/// macOS: getpeereid alone, the user the kernel recorded at connect time.
+/// tokio's peer_cred also asks for the peer's pid (LOCAL_PEEREPID), which
+/// macOS answers only while the peer is still connected: a relay that sent its
+/// event and left before this accept would be refused as a stranger.
+#[cfg(target_os = "macos")]
+fn same_user(stream: &tokio::net::UnixStream, uid: libc::uid_t) -> bool {
+    use std::os::fd::AsRawFd;
+    let (mut peer, mut gid): (libc::uid_t, libc::gid_t) = (0, 0);
+    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut peer, &mut gid) };
+    rc == 0 && peer == uid
 }
 
 /// Dropping the stream closes it; the relay reads up to our newline first.

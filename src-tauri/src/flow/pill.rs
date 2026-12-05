@@ -103,6 +103,7 @@ pub fn setup(app: &AppHandle) {
             .inner_size(BOTTOM.0, BOTTOM.1)
             .resizable(cfg!(target_os = "linux"))
             .decorations(false)
+            .transparent(true)
             .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -114,13 +115,6 @@ pub fn setup(app: &AppHandle) {
             .disable_drag_drop_handler()
             .focusable(false)
             .visible(park);
-        // A transparent window on macOS needs Tauri's macos-private-api
-        // feature, which comes with the macOS window work; Off mode never
-        // builds the pill there.
-        #[cfg(not(target_os = "macos"))]
-        {
-            builder = builder.transparent(true);
-        }
         if park {
             builder = builder.position(PARKED.0 as f64, PARKED.1 as f64);
         }
@@ -309,7 +303,7 @@ pub fn set_hot(app: &AppHandle, rects: Vec<(f64, f64, f64, f64)>) {
     }
 }
 
-/// Windows: ~30 times a second while the pill shows, the window takes the
+/// Windows and macOS: ~30 times a second while the pill shows, the window takes the
 /// mouse only over the pill and its bubble.
 fn spawn_poll(app: AppHandle, pill: Arc<Pill>) {
     std::thread::spawn(move || {

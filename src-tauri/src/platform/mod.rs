@@ -45,8 +45,8 @@ pub fn home_dir() -> PathBuf {
 /// How the desktop Ciel's window can be placed and clicked on this system.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DesktopMode {
-    /// Windows: placed anywhere, and a cursor poll drives click-through, the
-    /// eyes and the drag, exactly like the island.
+    /// Windows and macOS: placed anywhere, and a cursor poll drives
+    /// click-through, the eyes and the drag, exactly like the island.
     Poll,
     /// Linux on X11: an ordinary window the window manager lets us place; the
     /// input region is the click-through and the page drives the drag.

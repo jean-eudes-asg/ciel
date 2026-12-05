@@ -1,17 +1,25 @@
-// macOS: the files, folders, links, relay socket and account name are real;
-// the window functions are placeholders until the island gets its macOS
-// window (a non-activating panel above the menu bar).
+// macOS: Library folders, `open` for links and folders, a Unix socket in the
+// per-user temporary folder for the relay, and AppKit for the island.
 //
-// Until then the island is an ordinary always-on-top window: no cursor poll,
-// no input region (the whole window takes the mouse), and the desktop Ciel
-// stays in the island, as on GNOME's Wayland (`DesktopMode::Off`).
+// The island works as on Windows: a cursor poll (Core Graphics) decides
+// click-through, and the window is a non-activating panel that floats above
+// the menu bar and never takes the keyboard unless asked.
 
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
-use tauri::{AppHandle, WebviewWindow};
+use objc2::{define_class, ClassType, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSPanel, NSResponder, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask};
+use objc2_core_graphics::{
+    CGDirectDisplayID, CGDisplayCopyDisplayMode, CGDisplayMode, CGError, CGEvent, CGEventSource,
+    CGEventSourceStateID, CGGetDisplaysWithPoint, CGMouseButton,
+};
+use objc2_foundation::{NSObject, NSPoint as CGPoint};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{home_dir, LocalTime};
 
@@ -191,77 +199,254 @@ pub fn focus_session_window(_owners: &[u32], _folder: &str) -> bool {
 
 // ── Cursor ────────────────────────────────────────────────────────────────────
 
-/// Nothing polls the cursor yet: the page reports it over the island.
-pub const CURSOR_POLL: bool = false;
+/// The 60 Hz poll reads the cursor and flips click-through from it, as on
+/// Windows: Core Graphics answers from any thread and needs no permission.
+pub const CURSOR_POLL: bool = true;
 
+/// Cursor position in physical pixels, in the space Tauri reports window
+/// positions in: points from the top-left of the main display, times the
+/// scale of the display the cursor is on (the island's own scale whenever the
+/// cursor is over it).
 pub fn cursor_physical() -> Option<(f64, f64)> {
-    None
+    let event = CGEvent::new(None)?;
+    let p = CGEvent::location(Some(&event));
+    let scale = display_scale_at(p).unwrap_or(1.0);
+    Some((p.x * scale, p.y * scale))
 }
 
+/// The last display the cursor was on and its scale: the 60 Hz poll asks for
+/// the display mode only when the cursor moves to another display.
+static LAST_SCALE: Mutex<Option<(CGDirectDisplayID, f64)>> = Mutex::new(None);
+
+/// Pixels per point of the display under `p`: 2 on a Retina screen.
+fn display_scale_at(p: CGPoint) -> Option<f64> {
+    let mut id: CGDirectDisplayID = 0;
+    let mut count: u32 = 0;
+    let rc = unsafe { CGGetDisplaysWithPoint(p, 1, &mut id, &mut count) };
+    if rc != CGError::Success || count == 0 {
+        return None;
+    }
+    let mut last = LAST_SCALE.lock().unwrap();
+    if let Some((known, scale)) = *last {
+        if known == id {
+            return Some(scale);
+        }
+    }
+    let scale = scale_of(id)?;
+    *last = Some((id, scale));
+    Some(scale)
+}
+
+fn scale_of(id: CGDirectDisplayID) -> Option<f64> {
+    let mode = CGDisplayCopyDisplayMode(id)?;
+    let points = CGDisplayMode::width(Some(&mode));
+    let pixels = CGDisplayMode::pixel_width(Some(&mode));
+    (points > 0 && pixels > 0).then(|| pixels as f64 / points as f64)
+}
+
+fn button_down(button: CGMouseButton) -> bool {
+    CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, button)
+}
+
+/// True while the left mouse button is held.
 pub fn left_button_down() -> bool {
-    false
+    button_down(CGMouseButton::Left)
 }
 
+/// True while any mouse button is held: a press anywhere counts as a click
+/// outside the island, whichever button.
 pub fn any_button_down() -> bool {
-    false
+    [CGMouseButton::Left, CGMouseButton::Right, CGMouseButton::Center].into_iter().any(button_down)
 }
 
+/// Ciel sees a press anywhere on screen (the cursor poll reads the buttons).
 pub fn sees_clicks_outside() -> bool {
-    false
+    true
 }
 
 // ── Island window ─────────────────────────────────────────────────────────────
+//
+// Tauri's windows are NSWindows, and an NSWindow activates the app on every
+// click, taking the keyboard from the terminal the user is typing in. An
+// NSPanel with the non-activating style doesn't: the island's window is
+// turned into one (an NSPanel subclass with no state of its own, so swapping
+// the class is safe), raised above the menu bar, and kept on every Space and
+// over full-screen apps. The desktop Ciel and the pill get the same panel.
+// Only the island ever takes the keyboard, and only while a text field in it
+// asks for it (set_activating).
 
-pub fn unblock_webview_drops(_app: &AppHandle) {}
+/// The address of the one panel that may take the keyboard: the island while
+/// a text field in it is in use, else 0, and then no panel can.
+static KEY_WINDOW: AtomicUsize = AtomicUsize::new(0);
 
-/// Placeholder: the island stays the ordinary always-on-top window Tauri makes.
-pub fn make_non_activating(_win: &WebviewWindow) {}
+define_class!(
+    // SAFETY: NSPanel may be subclassed; nothing is added but two overrides.
+    #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CielPanel"]
+    struct CielPanel;
 
-pub fn set_pointer_watch(_active: bool) {}
+    impl CielPanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key_window(&self) -> bool {
+            KEY_WINDOW.load(Ordering::Relaxed) == self as *const Self as usize
+        }
 
-/// A regular window, which `set_position` already places.
-pub fn pin_to_monitor(_win: &WebviewWindow, _x: i32, _y: i32) {}
+        #[unsafe(method(canBecomeMainWindow))]
+        fn can_become_main_window(&self) -> bool {
+            false
+        }
+    }
+);
 
-pub fn set_activating(_win: &WebviewWindow, _activating: bool) {}
+/// Above the menu bar (NSMainMenuWindowLevel is 24): kCGStatusWindowLevel.
+const ISLAND_LEVEL: isize = 25;
 
-pub fn give_focus_back() -> bool {
-    false
+/// Runs `f` with the window's NSWindow on the main thread, now if we are on
+/// it, else as soon as the main thread gets to it.
+fn with_ns_window(win: &WebviewWindow, f: impl FnOnce(&NSWindow) + Send + 'static) {
+    let run = {
+        let win = win.clone();
+        move || {
+            if MainThreadMarker::new().is_none() {
+                return;
+            }
+            let Ok(ptr) = win.ns_window() else { return };
+            if ptr.is_null() {
+                return;
+            }
+            // SAFETY: Tauri hands out its live NSWindow, and we are on the
+            // main thread, where AppKit objects may be used.
+            f(unsafe { &*(ptr as *const NSWindow) });
+        }
+    };
+    if MainThreadMarker::new().is_some() {
+        run();
+    } else {
+        let _ = win.run_on_main_thread(run);
+    }
 }
 
-/// Placeholder: the whole window takes the mouse.
+/// Turns the window into Ciel's floating, non-activating panel.
+fn make_panel(ns: &NSWindow) {
+    let current = ns.class();
+    if current == CielPanel::class() {
+        // Already one (a window set up twice).
+    } else if CielPanel::class().instance_size() <= current.instance_size() {
+        // SAFETY: the object is at least as large as a CielPanel, and neither
+        // CielPanel nor NSPanel adds instance variables to NSWindow (528 bytes
+        // all three today), so every field AppKit reads is where it expects
+        // it. Tauri's own class (TaoWindow) adds one, `focusable`, which Ciel
+        // never changes after this (WebviewWindow::set_focusable would panic).
+        unsafe {
+            objc2::ffi::object_setClass(
+                ns as *const NSWindow as *mut objc2::runtime::AnyObject,
+                CielPanel::class() as *const objc2::runtime::AnyClass,
+            );
+        }
+        ns.setStyleMask(ns.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    } else {
+        // A future AppKit with a larger NSPanel: stay a window, floating
+        // above the menu bar all the same, rather than corrupt memory.
+        crate::log::line("macOS: NSPanel outgrew the window, the island stays a window");
+    }
+    ns.setLevel(ISLAND_LEVEL);
+    ns.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    ns.setHidesOnDeactivate(false);
+    ns.setCanHide(false);
+}
+
+/// Nothing to unblock: AppKit delivers drags to registered destinations
+/// whatever ignoresMouseEvents says.
+pub fn unblock_webview_drops(_app: &AppHandle) {}
+
+/// No Dock icon and no menu bar of our own, as an island app should be, and
+/// the island's window becomes the floating panel.
+pub fn make_non_activating(win: &WebviewWindow) {
+    let _ = win.app_handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
+    with_ns_window(win, make_panel);
+}
+
+/// The poll parks itself with the island (island.rs): nothing to do.
+pub fn set_pointer_watch(_active: bool) {}
+
+/// `set_position` already places the window on the right display.
+pub fn pin_to_monitor(_win: &WebviewWindow, _x: i32, _y: i32) {}
+
+/// Lets a text field in the island take the keyboard, or gives it back. The
+/// app in front is never deactivated (the panel doesn't activate, and
+/// focus_window skips Tauri's set_focus here, which would), so once the
+/// island lets go, its key window has the keyboard again.
+pub fn set_activating(win: &WebviewWindow, activating: bool) {
+    with_ns_window(win, move |ns| {
+        let me = ns as *const NSWindow as usize;
+        if activating {
+            KEY_WINDOW.store(me, Ordering::Relaxed);
+            ns.makeKeyWindow();
+        } else {
+            let _ = KEY_WINDOW.compare_exchange(me, 0, Ordering::Relaxed, Ordering::Relaxed);
+            if ns.isKeyWindow() {
+                ns.resignKeyWindow();
+            }
+        }
+    });
+}
+
+/// The app in front kept its activation all along (see set_activating).
+pub fn give_focus_back() -> bool {
+    true
+}
+
+/// Click-through here is the poll's ignoresMouseEvents toggle, not a region.
 pub fn set_input_region(_win: &WebviewWindow, _rect: Option<(f64, f64, f64, f64)>) {}
 
+/// Global shortcuts are Carbon hot keys on macOS: no permission needed.
 pub fn global_shortcuts_blocked() -> Option<&'static str> {
     None
 }
 
+/// Option, not Ctrl+Alt, types the extra characters on a Mac keyboard, so no
+/// Ctrl+Alt combination takes a character away.
 pub fn ctrl_alt_types(_vk: u16, _shift: bool) -> Option<String> {
     None
 }
 
 // ── Desktop Ciel and the pill ─────────────────────────────────────────────────
+// Placed with set_position, with the cursor poll deciding click-through, like
+// the island and like Windows.
 
-/// Ciel stays in the island until the macOS window work lands.
 pub fn desktop_mode() -> super::DesktopMode {
-    super::DesktopMode::Off
+    super::DesktopMode::Poll
 }
 
-pub fn prepare_desktop_window(_win: &WebviewWindow, _mode: super::DesktopMode) -> bool {
-    false
+/// The same floating, non-activating panel as the island.
+pub fn prepare_desktop_window(win: &WebviewWindow, _mode: super::DesktopMode) -> bool {
+    with_ns_window(win, make_panel);
+    true
 }
 
+/// The cursor poll toggles click-through from the body hit test instead.
 pub fn set_desktop_shape(_win: &WebviewWindow, _shape: super::MouseShape) {}
 
+/// Layer-shell only (Linux).
 pub fn set_layer_margins(_win: &WebviewWindow, _x: f64, _y: f64) {}
 
+/// Layer-shell only (Linux).
 pub fn set_layer_overlay(_win: &WebviewWindow, _on: bool) {}
 
+/// Layer-shell only (Linux).
 pub fn layer_display(_island: &WebviewWindow, _cloud: &WebviewWindow) -> Option<(f64, f64)> {
     None
 }
 
-pub fn prepare_pill_window(_win: &WebviewWindow, _mode: super::DesktopMode) -> bool {
-    false
+pub fn prepare_pill_window(win: &WebviewWindow, _mode: super::DesktopMode) -> bool {
+    with_ns_window(win, make_panel);
+    true
 }
 
 pub fn set_pill_edge(_win: &WebviewWindow, _edge: &str) {}

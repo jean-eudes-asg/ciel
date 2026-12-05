@@ -20,7 +20,10 @@ claude-code = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+# macos-private-api: transparent windows on macOS (the island, the desktop
+# Ciel, the pill). It compiles to nothing elsewhere; app.macOSPrivateApi in
+# tauri.conf.json must match it.
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
@@ -157,6 +160,12 @@ keyring = { version = "3", features = ["apple-native"] }
 libc = "0.2"
 # The clipboard for Flow dictation and the clipboard history (clipboard.rs).
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+# The island's window and the cursor (platform/macos.rs): the same objc2
+# bindings Tauri already uses on macOS, so nothing new is downloaded.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPanel", "NSResponder", "NSWindow", "NSGraphics", "NSRunningApplication"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDirectDisplay", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 
 # Tests only: the extension id Chrome derives from its manifest key (browser_bridge.rs).
 [dev-dependencies]
