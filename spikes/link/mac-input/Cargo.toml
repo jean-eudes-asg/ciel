@@ -1,0 +1,13 @@
+[package]
+name = "link-mac-input-spike"
+description = "Throwaway test for Ciel Link on macOS: the event tap, and hiding and pinning the cursor from a background process"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Its own workspace: nothing here is built with the app or lands in its Cargo.lock.
+[workspace]
+
+# No dependencies: the few system calls are declared in main.rs, so the test
+# says what macOS does, not what a binding crate does.

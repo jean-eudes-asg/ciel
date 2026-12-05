@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- WKWebView hides navigator.mediaDevices from an app that declares neither. -->
+	<key>NSCameraUsageDescription</key>
+	<string>The spike checks whether the webview can capture media.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The spike checks whether the webview can capture media.</string>
+</dict>
+</plist>

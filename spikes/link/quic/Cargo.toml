@@ -1,0 +1,18 @@
+[package]
+name = "link-quic-spike"
+description = "Throwaway test for Ciel Link: a QUIC connection where each machine accepts only the other's pinned key"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Its own workspace: nothing here is built with the app or lands in its Cargo.lock.
+[workspace]
+
+[dependencies]
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = "0.14"
+ring = "0.17"
+bytes = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }

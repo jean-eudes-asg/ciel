@@ -1,0 +1,16 @@
+[package]
+name = "link-webview-spike"
+description = "Throwaway test for Ciel Link: can the system webview Tauri uses capture the screen and stream it peer to peer?"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Its own workspace: nothing here is built with the app or lands in its Cargo.lock.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

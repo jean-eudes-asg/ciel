@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ciel Link: webview screen-sharing check</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 20px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 4px 0 14px; opacity: .8; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 16px; }
+  td { padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); vertical-align: top; }
+  td:first-child { width: 46%; }
+  .yes { color: #1a7f37; font-weight: 600; }
+  .no { color: #cf222e; font-weight: 600; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid currentColor; background: none; cursor: pointer; }
+  video { width: 49%; background: #000; aspect-ratio: 16 / 9; }
+  #status { margin: 10px 0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1>Webview screen-sharing check</h1>
+<p>The first table fills in by itself. Then press the button, pick a screen if asked, and wait five seconds.</p>
+<table id="offers"></table>
+<button id="go">Test a real capture</button>
+<div id="status"></div>
+<div><video id="local" autoplay muted playsinline></video> <video id="remote" autoplay muted playsinline></video></div>
+<table id="capture"></table>
+<script>
+const result = { offers: {}, capture: null };
+
+function send(stage) {
+  const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+  if (invoke) invoke('report', { stage, json: JSON.stringify(result, null, 1) });
+}
+
+function show(table, rows) {
+  const el = document.getElementById(table);
+  el.innerHTML = '';
+  for (const [name, value] of Object.entries(rows)) {
+    const tr = el.insertRow();
+    tr.insertCell().textContent = name;
+    const td = tr.insertCell();
+    if (value === true || value === false) { td.textContent = value ? 'yes' : 'no'; td.className = value ? 'yes' : 'no'; }
+    else td.textContent = Array.isArray(value) ? value.join(', ') : String(value);
+  }
+}
+
+async function supported(what, config) {
+  try { return typeof what === 'function' && (await what.isConfigSupported(config)).supported === true; }
+  catch (e) { return false; }
+}
+
+function codecs(kind, side) {
+  try {
+    const caps = side.getCapabilities && side.getCapabilities(kind);
+    return caps ? [...new Set(caps.codecs.map(c => c.mimeType))] : [];
+  } catch (e) { return []; }
+}
+
+async function offers() {
+  const o = result.offers;
+  o['webview'] = navigator.userAgent;
+  o['secure context'] = isSecureContext;
+  o['mediaDevices'] = !!navigator.mediaDevices;
+  o['screen capture (getDisplayMedia)'] = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  o['microphone capture (getUserMedia)'] = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  o['peer connection (RTCPeerConnection)'] = typeof RTCPeerConnection === 'function';
+  o['video codecs it can send'] = typeof RTCRtpSender === 'function' ? codecs('video', RTCRtpSender) : [];
+  o['video codecs it can receive'] = typeof RTCRtpReceiver === 'function' ? codecs('video', RTCRtpReceiver) : [];
+  o['audio codecs it can send'] = typeof RTCRtpSender === 'function' ? codecs('audio', RTCRtpSender) : [];
+  o['WebCodecs video encoder'] = typeof VideoEncoder === 'function';
+  o['WebCodecs video decoder'] = typeof VideoDecoder === 'function';
+  o['WebCodecs H.264 1080p encode'] = await supported(self.VideoEncoder, { codec: 'avc1.42E028', width: 1920, height: 1080, bitrate: 8e6, framerate: 30 });
+  o['WebCodecs H.264 1080p decode'] = await supported(self.VideoDecoder, { codec: 'avc1.42E028', codedWidth: 1920, codedHeight: 1080 });
+  o['WebCodecs Opus encode'] = await supported(self.AudioEncoder, { codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 32000 });
+  o['WebCodecs Opus decode'] = await supported(self.AudioDecoder, { codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
+  show('offers', o);
+  send('what the webview offers');
+}
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function capture() {
+  const status = document.getElementById('status');
+  const c = result.capture = { 'capture started': false };
+  let stream;
+  try {
+    status.textContent = 'Asking for the screen…';
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+    c['capture started'] = true;
+    const settings = stream.getVideoTracks()[0].getSettings();
+    c['captured size'] = `${settings.width} x ${settings.height} at ${settings.frameRate} fps`;
+    document.getElementById('local').srcObject = stream;
+
+    status.textContent = 'Streaming it through a peer connection to this same page for five seconds…';
+    const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+    a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+    b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+    b.ontrack = e => { document.getElementById('remote').srcObject = e.streams[0] || new MediaStream([e.track]); };
+    stream.getTracks().forEach(t => a.addTrack(t, stream));
+    await a.setLocalDescription(await a.createOffer());
+    await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription(await b.createAnswer());
+    await a.setRemoteDescription(b.localDescription);
+    await wait(5000);
+
+    let inbound = null; const byId = {};
+    (await b.getStats()).forEach(s => { byId[s.id] = s; if (s.type === 'inbound-rtp' && s.kind === 'video') inbound = s; });
+    c['frames decoded on the receiving side'] = inbound ? inbound.framesDecoded : 0;
+    c['streamed and decoded'] = !!inbound && inbound.framesDecoded > 0;
+    if (inbound) {
+      c['received size'] = `${inbound.frameWidth} x ${inbound.frameHeight} at ${Math.round(inbound.framesPerSecond || 0)} fps`;
+      c['codec used'] = (byId[inbound.codecId] || {}).mimeType || 'unknown';
+      c['decoder'] = inbound.decoderImplementation || 'not reported';
+    }
+    a.close(); b.close();
+    status.textContent = 'Done.';
+  } catch (e) {
+    c['error'] = `${e.name}: ${e.message}`;
+    status.textContent = 'Failed: ' + c['error'];
+  } finally {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+  }
+  show('capture', c);
+  send('a real capture');
+}
+
+document.getElementById('go').addEventListener('click', capture);
+offers();
+</script>
+</body>
+</html>

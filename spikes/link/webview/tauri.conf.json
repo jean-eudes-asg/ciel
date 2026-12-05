@@ -1,0 +1,25 @@
+{
+  "productName": "link-webview-spike",
+  "version": "0.0.0",
+  "identifier": "dev.ciel.link-webview-spike",
+  "build": {
+    "frontendDist": "./ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Ciel Link: webview screen-sharing check",
+        "width": 820,
+        "height": 760
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["../../../src-tauri/icons/icon.png", "../../../src-tauri/icons/icon.ico"]
+  }
+}
