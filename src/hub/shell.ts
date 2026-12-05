@@ -111,7 +111,7 @@ export interface HubOptions {
   version: string;
   flowPages: Partial<Record<PageId, FlowPageRenderer>>;
   /** Draws the island's settings for one of their pages into `container`. */
-  renderNotch(page: PageId, container: HTMLElement): Promise<void>;
+  renderNotch(page: PageId, container: HTMLElement, signal: AbortSignal): Promise<void>;
   /** Draws the setup, over the whole window. */
   renderSetup(container: HTMLElement, ctx: HubContext): Promise<void>;
   /** The steps of the setup done so far, or null once it is finished. */
@@ -265,7 +265,9 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
       page_.append(pageHead(def.id, def.title(), def.subtitle?.() ?? null));
       const container = h("div", { id: "settings-root" });
       page_.append(container);
-      await opts.renderNotch(def.id, container);
+      const controller = new AbortController();
+      ctx.onLeave = () => controller.abort();
+      await opts.renderNotch(def.id, container, controller.signal);
     }
     if (token !== rendering) return;
     root.classList.remove("in-setup");

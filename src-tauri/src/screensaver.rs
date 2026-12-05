@@ -9,7 +9,7 @@
 // session inhibitor, Windows' display request), and lets go otherwise, so
 // outside the clock the system's own power settings rule as before.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -29,6 +29,14 @@ enum Phase {
     Shown(Instant),
     /// The screens are off for the night, since then.
     Off(Instant),
+}
+
+static WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
+
+pub fn wake() {
+    if let Some(worker) = WORKER.get() {
+        worker.unpark();
+    }
 }
 
 static PHASE: Mutex<Phase> = Mutex::new(Phase::Away);
@@ -85,18 +93,30 @@ fn next(phase: Phase, s: &Settings, idle_ms: u64, now_min: u32) -> Phase {
 pub fn start(app: &AppHandle) {
     let app = app.clone();
     let spawned = std::thread::Builder::new().name("ciel-screensaver".into()).spawn(move || {
-        let mut sys = os::System::new();
+        let _ = WORKER.set(std::thread::current());
+        let mut system: Option<os::System> = None;
+        let shared = app.state::<crate::Shared>();
         loop {
-            std::thread::sleep(TICK);
-            let Some(shared) = app.try_state::<crate::Shared>() else { continue };
-            let settings = shared.settings.lock().unwrap().clone();
             let before = *PHASE.lock().unwrap();
+            if before == Phase::Away && shared.settings.lock().unwrap().screensaver_minutes == 0 {
+                if let Some(mut sys) = system.take() {
+                    sys.keep_awake(false);
+                }
+                std::thread::park();
+                continue;
+            }
+            std::thread::park_timeout(TICK);
+            let before = *PHASE.lock().unwrap();
+            if before == Phase::Away && shared.settings.lock().unwrap().screensaver_minutes == 0 {
+                continue;
+            }
+            let sys = system.get_or_insert_with(os::System::new);
             let after = match sys.idle_ms() {
-                Some(idle) => next(before, &settings, idle, now_minutes()),
+                Some(idle) => next(before, &shared.settings.lock().unwrap(), idle, now_minutes()),
                 // No idle time on this desktop: nothing comes up on its own.
                 None => before,
             };
-            apply(&app, &mut sys, before, after);
+            apply(&app, sys, before, after);
             // The page may have sent it away meanwhile: what it says wins.
             let mut phase = PHASE.lock().unwrap();
             if *phase == before {
@@ -197,6 +217,7 @@ fn hide(app: &AppHandle) {
 pub fn screensaver_dismiss(app: AppHandle) {
     *PHASE.lock().unwrap() = Phase::Away;
     hide(&app);
+    wake();
 }
 
 /// Settings' Preview: the clock now, until a key or the mouse. Async: off the
@@ -205,6 +226,7 @@ pub fn screensaver_dismiss(app: AppHandle) {
 pub async fn screensaver_preview(app: AppHandle) {
     *PHASE.lock().unwrap() = Phase::Shown(Instant::now());
     show(&app);
+    wake();
 }
 
 // ── The system: idle time, staying awake, the screens' power ──────────────────
