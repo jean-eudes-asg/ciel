@@ -1,5 +1,11 @@
 // Ciel for Windows — app wiring and the commands the island calls.
 
+// macOS builds and tests, but most of what the Windows and Linux code calls
+// (wallpapers, session windows, the browser bridge…) has no macOS caller yet.
+// Each item loses this as the macOS port wires it up; Windows and Linux keep
+// every warning.
+#![cfg_attr(target_os = "macos", allow(dead_code, unused_imports))]
+
 mod agent_hooks;
 mod asked;
 mod canvas;
@@ -127,8 +133,9 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
-    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed) = {
+    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed) = {
         let mut current = shared.settings.lock().unwrap();
+        let saver_changed = current.screensaver_minutes != settings.screensaver_minutes;
         let screen_changed = current.screen != settings.screen;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
@@ -138,7 +145,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         let mut settings = settings.clone();
         settings.desktop_cloud = current.desktop_cloud.clone();
         *current = settings;
-        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed)
+        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
     };
     let settings = shared.settings.lock().unwrap().clone();
     if let Err(err) = settings::save(&settings) {
@@ -152,6 +159,9 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         if let Err(err) = result {
             eprintln!("[ciel] autostart: {err}");
         }
+    }
+    if saver_changed {
+        screensaver::wake();
     }
     if screen_changed {
         let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
@@ -255,6 +265,10 @@ fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width:
 fn focus_window(app: AppHandle, focused: bool) {
     let Some(win) = island::window(&app) else { return };
     platform::set_activating(&win, focused);
+    // On macOS set_activating already made the island's panel key; set_focus
+    // would also activate Ciel and take the keyboard from the app in front
+    // for good.
+    #[cfg(not(target_os = "macos"))]
     if focused {
         let _ = win.set_focus();
     }
@@ -352,8 +366,9 @@ fn open_session(session_id: Option<String>, path: Option<String>) -> bool {
     }
     // Linux asks the display server, KWin or the terminal, which can take a
     // moment: never on the UI thread a sync command runs on. VS Code still
-    // opens when none of them could bring the window forward.
-    #[cfg(target_os = "linux")]
+    // opens when none of them could bring the window forward. macOS finds no
+    // window yet, so VS Code opens.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         std::thread::spawn(move || {
             if !platform::focus_session_window(&owners, &folder) {

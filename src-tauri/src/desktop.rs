@@ -492,6 +492,9 @@ fn show(app: &AppHandle, d: &Desktop, at: (f64, f64)) {
         if !PARK {
             let _ = win.show();
         }
+        // macOS: the panel keeps its own level, above the floating one this
+        // would set (platform/macos.rs).
+        #[cfg(not(target_os = "macos"))]
         let _ = win.set_always_on_top(true);
     }
     refresh(app, d);
