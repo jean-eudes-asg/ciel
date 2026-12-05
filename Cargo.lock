@@ -771,6 +771,7 @@ name = "ciel-link"
 version = "0.4.3"
 dependencies = [
  "bytes",
+ "keyring",
  "quinn",
  "rcgen",
  "ring",
@@ -5454,6 +5455,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

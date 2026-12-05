@@ -13,6 +13,8 @@
 //!   event does about it.
 //! - `node`: one machine's end, running: the listener, the connections, and
 //!   the loop that feeds the session and carries out what it decides.
+//! - `os`: the system back ends that see and withhold a machine's own input
+//!   and act on a peer's.
 //!
 //! Nothing here knows about Tauri, the keychain or the island: the app starts
 //! the engine and shows its state.
@@ -24,6 +26,7 @@
 pub mod identity;
 pub mod layout;
 pub mod node;
+pub mod os;
 pub mod pairing;
 pub mod proto;
 pub mod session;
