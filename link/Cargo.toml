@@ -17,4 +17,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # This machine's self-signed certificate. MIT/Apache-2.0.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 ring = "0.17"
-tokio = { version = "1", features = ["rt", "net", "time", "io-util", "sync", "macros"] }
+# What a QUIC datagram is handed over as. Already a dependency of quinn.
+bytes = "1"
+tokio ={ version = "1", features = ["rt", "net", "time", "io-util", "sync", "macros"] }
