@@ -48,8 +48,7 @@ let version = "";
 let clicksOutside = true;
 
 const windowRoot = document.getElementById("hub")!;
-/** Where the Notch page being shown draws its sections. */
-let root: HTMLElement = windowRoot;
+
 let hub: { redraw(): void; current(): PageId; show(page: PageId): void } | null = null;
 
 async function save() {
@@ -2145,11 +2144,7 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
-    renderNotch: async (page, container) => {
-      notchPage = page;
-      root = container;
-      await render();
-    },
+    renderNotch: render,
     renderSetup: (container, ctx) => renderSetup(container, ctx, setupHost),
     setupProgress: () => setupProgress(settings),
     firstPage: setupFirstTime(settings) ? "setup" : "home",
@@ -2256,11 +2251,8 @@ function windowSection(): HTMLElement {
   );
 }
 
-/** The Notch page being shown. */
-let notchPage: PageId = "general";
-
 /** Reads what the sections of the Notch page show and draws them. */
-async function render() {
+async function render(notchPage: PageId, root: HTMLElement, signal: AbortSignal) {
   const status = (await Bridge.hooksStatus()) ?? {
     installed: false, planRelayInstalled: false, settingsPath: "", hookPath: "", hookReady: false,
   };
@@ -2305,8 +2297,9 @@ async function render() {
         settings.wallpaper = next;
         void save();
       },
-    })
+    }, signal)
     : [];
+  if (signal.aborted) return;
 
   declaredViews.length = 0;
   localRedraw = null;
