@@ -1,0 +1,20 @@
+[package]
+name = "ciel-link"
+description = "Links Ciel on machines the user paired, so one keyboard and mouse drive them all, over a connection where each machine accepts only the keys it trusts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The engine has no Tauri in it: the app (src-tauri/src/link.rs, to come) only
+# starts it, stores its key in the keychain and shows its state.
+
+[dependencies]
+# QUIC: reliable streams for what must arrive in order, datagrams for what is
+# stale a moment later. MIT/Apache-2.0.
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# TLS 1.3, with the same ring back end the app already uses.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# This machine's self-signed certificate. MIT/Apache-2.0.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17"
+tokio = { version = "1", features = ["rt", "net", "time", "io-util", "sync", "macros"] }
