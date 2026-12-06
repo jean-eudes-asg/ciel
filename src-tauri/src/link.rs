@@ -213,19 +213,37 @@ fn identity_from(stored: &str) -> Option<Identity> {
     Some(Identity::from_der(unhex(certificate)?, unhex(key)?))
 }
 
+/// The key as the keychain gave it, kept for as long as Link is declared.
+/// macOS asks for the password each time a program it does not know reads the
+/// keychain, and pairing needs the key three times: read once, the question
+/// comes once. The engine holds the same key in memory while it runs.
+static STORED: Mutex<Option<String>> = Mutex::new(None);
+
 /// This computer's key, made and stored on first use. A keychain that cannot
 /// be read is an error, never a reason to make a new key: the paired computers
 /// would no longer know this one.
-fn identity() -> Result<Identity, String> {
+fn identity(app: &AppHandle) -> Result<Identity, String> {
     let unreadable = || t("This computer's key could not be read from the keychain.");
-    match secrets::read(IDENTITY_KEY) {
-        Ok(Some(stored)) => identity_from(&stored).ok_or_else(unreadable),
+    let mut stored = STORED.lock().unwrap();
+    if let Some(known) = stored.as_deref().and_then(identity_from) {
+        return Ok(known);
+    }
+    let read = secrets::read(IDENTITY_KEY);
+    back_to_front(app);
+    match read {
+        Ok(Some(text)) => {
+            let known = identity_from(&text).ok_or_else(unreadable)?;
+            *stored = Some(text);
+            Ok(known)
+        }
         Ok(None) => {
             let made = Identity::generate();
-            secrets::set(IDENTITY_KEY, &format!("{}:{}", hex(made.certificate_der()), hex(made.private_key_der()))).map_err(|e| {
+            let text = format!("{}:{}", hex(made.certificate_der()), hex(made.private_key_der()));
+            secrets::set(IDENTITY_KEY, &text).map_err(|e| {
                 log::line(format!("link: the key could not be stored ({e})"));
                 unreadable()
             })?;
+            *stored = Some(text);
             Ok(made)
         }
         Err(e) => {
@@ -234,6 +252,22 @@ fn identity() -> Result<Identity, String> {
         }
     }
 }
+
+/// The keychain's question takes the keyboard, and macOS hands it back to the
+/// app that had it before Ciel, whose windows then cover Ciel's: Ciel has no
+/// Dock icon to be found by. The window comes back in front if it was open.
+#[cfg(target_os = "macos")]
+fn back_to_front(app: &AppHandle) {
+    use tauri::Manager;
+    if let Some(win) = app.get_webview_window(crate::HUB_LABEL) {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.set_focus();
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn back_to_front(_app: &AppHandle) {}
 
 fn machine_name() -> String {
     let name = sysinfo::System::host_name().unwrap_or_default();
@@ -341,6 +375,9 @@ pub fn sync(app: &AppHandle, settings: &Settings) {
             if was_running {
                 stop(&mut live);
             }
+            if !declared {
+                *STORED.lock().unwrap() = None;
+            }
             live.error = (declared && !AVAILABLE).then(|| t("Link does not work on Linux yet."));
             if !was_running && !declared {
                 return;
@@ -373,12 +410,27 @@ fn restart(app: &AppHandle, settings: &Settings) {
 fn start(app: &AppHandle) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let peers = load_peers();
-    let started = identity().and_then(|identity| {
-        let fingerprint = identity.fingerprint().to_string();
-        let (known, layout) = machines(&peers);
-        let config = Config { identity, name: machine_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], LINK_PORT)), allow_public: false };
-        in_runtime(|| start_node(config, known, layout)).map(|(node, notices)| (node, notices, fingerprint)).map_err(|e| describe(&e, LINK_PORT))
-    });
+    // An engine just stopped lets go of the port a few milliseconds later
+    // (measured in the engine's tests): a port still taken is tried again for
+    // a second before it counts as another program's.
+    let mut tries = 0;
+    let started = loop {
+        let tried = identity(app).map_err(Ok).and_then(|identity| {
+            let fingerprint = identity.fingerprint().to_string();
+            let (known, layout) = machines(&peers);
+            let config = Config { identity, name: machine_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], LINK_PORT)), allow_public: false };
+            in_runtime(|| start_node(config, known, layout)).map(|(node, notices)| (node, notices, fingerprint)).map_err(Err)
+        });
+        match tried {
+            Ok(started) => break Ok(started),
+            Err(Ok(said)) => break Err(said),
+            Err(Err(e)) if port_taken(&e) && tries < 40 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(Err(e)) => break Err(describe(&e, LINK_PORT)),
+        }
+    };
     let mut live = LIVE.lock().unwrap();
     live.generation = generation;
     live.peers = peers.clone();
@@ -458,10 +510,14 @@ fn start(app: &AppHandle) {
 }
 
 /// Why the engine or a pairing could not start, in words for the user.
+fn port_taken(error: &ciel_link::Error) -> bool {
+    matches!(error, ciel_link::Error::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse)
+}
+
 fn describe(error: &ciel_link::Error, port: u16) -> String {
     log::line(format!("link: {error}"));
     match error {
-        ciel_link::Error::Io(e) if e.kind() == std::io::ErrorKind::AddrInUse => tf("Port {port} is already in use", &[("port", &port.to_string())]),
+        _ if port_taken(error) => tf("Port {port} is already in use", &[("port", &port.to_string())]),
         _ => t("Link could not start."),
     }
 }
@@ -637,7 +693,7 @@ pub fn link_pair_listen(app: AppHandle) -> Result<String, String> {
     if !AVAILABLE {
         return Err(t("Link does not work on Linux yet."));
     }
-    let identity = identity()?;
+    let identity = identity(&app)?;
     let cancelled = new_pairing();
     // The socket of a pairing just cancelled takes a moment to let go.
     let mut endpoint = None;
@@ -679,7 +735,7 @@ pub fn link_pair_call(app: AppHandle, address: String) -> Result<(), String> {
         return Err(t("Link does not work on Linux yet."));
     }
     let address = clean_address(&address).filter(|a| !a.is_empty()).ok_or_else(|| t("Enter the other computer's address."))?;
-    let identity = identity()?;
+    let identity = identity(&app)?;
     let cancelled = new_pairing();
     let name = machine_name();
     tauri::async_runtime::spawn(async move {

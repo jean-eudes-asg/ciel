@@ -575,6 +575,28 @@ mod tests {
         assert_eq!(next(&mut b.notices).await, Notice::State(State::Local));
     }
 
+    /// How long a stopped machine's port stays taken.
+    async fn freed_after(seat: Seat) -> Duration {
+        let addr = seat.node.local_addr();
+        let since = Instant::now();
+        seat.node.stop();
+        while std::net::UdpSocket::bind(addr).is_err() {
+            assert!(since.elapsed() < Duration::from_secs(10), "the port never came back");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        since.elapsed()
+    }
+
+    #[tokio::test]
+    async fn a_stopped_machine_gives_its_port_back_within_a_moment() {
+        // Not at once: stopping is a message to the engine's task. The app
+        // starts the engine again on the same port and waits this out.
+        let alone = start(A, Identity::generate(), Vec::new());
+        assert!(freed_after(alone).await < Duration::from_secs(1));
+        let (a, _b) = desk(true).await;
+        assert!(freed_after(a).await < Duration::from_secs(1));
+    }
+
     #[tokio::test]
     async fn a_machine_without_the_permission_gets_the_pointer_sent_back() {
         let (mut a, mut b) = desk(false).await;

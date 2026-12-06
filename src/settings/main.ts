@@ -1310,16 +1310,29 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
   const note = h("div", { class: "hint" });
   const list = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
 
+  /** Every pill's switch here, to follow the pills picker above and the limit. */
+  const switches: { id: string; sw: HTMLButtonElement }[] = [];
+
   function updateNote() {
     const used = settings.activeIntegrations.length;
+    const full = used >= MAX_ACTIVE;
     note.textContent = t("Pick up to {max} pills to show next to Ciel — {used}/{max} in use. Keys are stored in the {store}, never on disk.", { max: MAX_ACTIVE, used, store: KEY_STORE });
+    note.classList.toggle("full", full);
+    // With every slot taken, a switch that is off cannot be turned on: it says
+    // so by greying out, rather than by doing nothing when clicked.
+    for (const { id, sw } of switches) {
+      const on = settings.activeIntegrations.includes(id);
+      sw.classList.toggle("on", on);
+      sw.disabled = full && !on;
+    }
   }
   declaredViews.push(updateNote);
 
   const offered = new Set(availablePills().map((p) => p.id));
   for (const def of INTEGRATIONS.filter((d) => offered.has(d.id))) {
     const active = settings.activeIntegrations.includes(def.id);
-    const sw = h("button", { class: active ? "switch on" : "switch" });
+    const sw = h("button", { class: active ? "switch on" : "switch" }) as HTMLButtonElement;
+    switches.push({ id: def.id, sw });
     sw.addEventListener("click", () => {
       const on = settings.activeIntegrations.includes(def.id);
       if (on) {

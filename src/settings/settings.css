@@ -337,6 +337,11 @@ select option {
   color: var(--warn);
 }
 
+.switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Shortcuts section */
 
 .subhead {

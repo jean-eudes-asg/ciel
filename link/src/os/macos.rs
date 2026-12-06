@@ -290,13 +290,17 @@ fn give_back(pointer: Option<(Edge, u16)>) {
         *movement = Movement::new();
     }
     unsafe {
-        CGAssociateMouseAndMouseCursorPosition(1);
-        if SHARED.hidden.swap(false, Ordering::SeqCst) {
-            CGDisplayShowCursor(CGMainDisplayID());
-        }
         if let Some((edge, along)) = pointer {
             let (x, y) = bounds().point(edge, along);
             CGWarpMouseCursorPosition(CGPoint { x, y });
+        }
+        // After the warp, not before: macOS ignores the mouse for a quarter of
+        // a second after a warp, and the pointer coming back from the other
+        // computer would stop at the edge mid-movement. Tying the mouse to the
+        // cursor again ends that wait at once.
+        CGAssociateMouseAndMouseCursorPosition(1);
+        if SHARED.hidden.swap(false, Ordering::SeqCst) {
+            CGDisplayShowCursor(CGMainDisplayID());
         }
     }
 }
