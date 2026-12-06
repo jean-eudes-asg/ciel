@@ -299,8 +299,14 @@ async fn run(args: &[String]) -> Result<(), Failure> {
     let deadline = limit.map(|s| tokio::time::Instant::now() + Duration::from_secs(s));
 
     let mut up: HashSet<Machine> = HashSet::new();
+    // When each machine was last dialed: a call takes up to five seconds to give
+    // up, and dialing again before that would replace a call still going through.
+    let mut dialed: std::collections::HashMap<Machine, Instant> = std::collections::HashMap::new();
     let mut retry = tokio::time::interval(Duration::from_secs(3));
     let started = Instant::now();
+    // CIEL_LINK_TRACE=1 prints the back end's counts whenever they change.
+    let tracing = std::env::var_os("CIEL_LINK_TRACE").is_some();
+    let mut traced = String::new();
     loop {
         tokio::select! {
             Some(notice) = notices.recv() => match notice {
@@ -310,6 +316,8 @@ async fn run(args: &[String]) -> Result<(), Failure> {
                 }
                 Notice::PeerDown(machine) => {
                     up.remove(&machine);
+                    // A link that just dropped is dialed again at the next try.
+                    dialed.remove(&machine);
                     println!("[{:>4}s] disconnected: machine {machine}", started.elapsed().as_secs());
                 }
                 Notice::State(State::Local) => println!("[{:>4}s] the keyboard and pointer are on this machine", started.elapsed().as_secs()),
@@ -317,8 +325,18 @@ async fn run(args: &[String]) -> Result<(), Failure> {
                 Notice::State(State::Driven(machine)) => println!("[{:>4}s] machine {machine} now drives this machine", started.elapsed().as_secs()),
             },
             _ = retry.tick() => {
+                #[cfg(any(target_os = "macos", windows))]
+                if tracing && real {
+                    let now = system::trace();
+                    if now != traced {
+                        println!("[{:>4}s] trace: {now}", started.elapsed().as_secs());
+                        traced = now;
+                    }
+                }
                 for target in targets.iter().filter(|t| !up.contains(&t.machine)) {
-                    if let Some(addr) = target.addr {
+                    let in_flight = dialed.get(&target.machine).is_some_and(|at| at.elapsed() < Duration::from_secs(6));
+                    if let (Some(addr), false) = (target.addr, in_flight) {
+                        dialed.insert(target.machine, Instant::now());
                         node.connect(target.machine, addr);
                     }
                 }
@@ -330,6 +348,7 @@ async fn run(args: &[String]) -> Result<(), Failure> {
             }
         }
     }
+    let _ = (tracing, &traced);
     node.stop();
     // Long enough for the loop to give this machine its input back.
     tokio::time::sleep(Duration::from_millis(300)).await;

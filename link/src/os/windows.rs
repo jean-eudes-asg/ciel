@@ -15,15 +15,20 @@
 //
 // Known limits, by design of Windows and left for the system service later:
 // injected input does not reach windows that run elevated, UAC prompts or the
-// lock screen. While this PC's input is withheld its cursor stays where it was,
-// still visible.
+// lock screen.
+//
+// While this PC's input is withheld, its cursor is hidden by a small, almost
+// transparent window of this process placed under it: Windows draws the cursor
+// the window under it asks for, and this one asks for none. The same window
+// receives the scroll that some devices (precision touchpads) deliver without
+// going through the mouse hook, and hands it over.
 //
 // The system calls are declared here by hand, as on macOS, so nothing depends
 // on which version of a bindings crate is in use. This file is type-checked on
 // other systems with `--cfg ciel_link_check_windows`.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -35,6 +40,24 @@ use crate::proto::Edge;
 use crate::session::{Inject, Input};
 
 type HookProc = unsafe extern "system" fn(code: i32, wparam: usize, lparam: isize) -> isize;
+type WindowProc = unsafe extern "system" fn(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize;
+
+/// WNDCLASSEXW.
+#[repr(C)]
+struct WindowClass {
+    size: u32,
+    style: u32,
+    procedure: WindowProc,
+    class_extra: i32,
+    window_extra: i32,
+    instance: *mut c_void,
+    icon: *mut c_void,
+    cursor: *mut c_void,
+    background: *mut c_void,
+    menu_name: *const u16,
+    class_name: *const u16,
+    small_icon: *mut c_void,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -113,6 +136,7 @@ const _: () = {
     assert!(std::mem::size_of::<MouseEvent>() == 32 && std::mem::offset_of!(MouseEvent, extra) == 24);
     assert!(std::mem::size_of::<KeyEvent>() == 24 && std::mem::offset_of!(KeyEvent, extra) == 16);
     assert!(std::mem::size_of::<Message>() >= 48);
+    assert!(std::mem::size_of::<WindowClass>() == 80);
 };
 
 /// MSG, with room to spare: only its address is used.
@@ -131,6 +155,14 @@ extern "system" {
     fn SetCursorPos(x: i32, y: i32) -> i32;
     fn GetSystemMetrics(which: i32) -> i32;
     fn SetProcessDpiAwarenessContext(context: isize) -> i32;
+    fn DispatchMessageW(message: *const Message) -> isize;
+    fn RegisterClassExW(class: *const WindowClass) -> u16;
+    fn CreateWindowExW(extended: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: *mut c_void, menu: *mut c_void, instance: *mut c_void, param: *mut c_void) -> *mut c_void;
+    fn DefWindowProcW(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize;
+    fn SetLayeredWindowAttributes(window: *mut c_void, key: u32, alpha: u8, flags: u32) -> i32;
+    fn SetWindowPos(window: *mut c_void, after: *mut c_void, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+    fn ShowWindow(window: *mut c_void, how: i32) -> i32;
+    fn SetCursor(cursor: *mut c_void) -> *mut c_void;
 }
 
 #[cfg_attr(windows, link(name = "kernel32"))]
@@ -185,6 +217,20 @@ const SM_YVIRTUALSCREEN: i32 = 77;
 const SM_CXVIRTUALSCREEN: i32 = 78;
 const SM_CYVIRTUALSCREEN: i32 = 79;
 
+// The window that hides the cursor.
+const WM_SETCURSOR: u32 = 0x0020;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_LAYERED: u32 = 0x0008_0000;
+const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+const LWA_ALPHA: u32 = 0x2;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_SHOWWINDOW: u32 = 0x0040;
+const SW_HIDE: i32 = 0;
+/// Half the side of the window, in pixels: the cursor sits in its middle.
+const COVER: i32 = 24;
+
 const VK_ESCAPE: u32 = 0x1b;
 /// On everything this file injects: "ciel" in ASCII.
 const MARK: usize = 0x6369_656c;
@@ -206,6 +252,13 @@ struct Shared {
     movement: Mutex<Movement>,
     bounds: Mutex<Option<(Bounds, Instant)>>,
     sender: OnceLock<InputSender>,
+    /// The window that hides the cursor; null if it could not be made.
+    cover: AtomicPtr<c_void>,
+    /// Counts for `trace`: wheel events the mouse hook saw, those it handed
+    /// over, and those that came through the window instead.
+    wheel_seen: AtomicU32,
+    wheel_sent: AtomicU32,
+    wheel_by_window: AtomicU32,
 }
 
 static SHARED: Shared = Shared {
@@ -217,6 +270,10 @@ static SHARED: Shared = Shared {
     movement: Mutex::new(Movement::new()),
     bounds: Mutex::new(None),
     sender: OnceLock::new(),
+    cover: AtomicPtr::new(std::ptr::null_mut()),
+    wheel_seen: AtomicU32::new(0),
+    wheel_sent: AtomicU32::new(0),
+    wheel_by_window: AtomicU32::new(0),
 };
 
 fn send(input: Input) {
@@ -263,10 +320,122 @@ fn give_back(pointer: Option<(Edge, u16)>) {
     if let Ok(mut movement) = SHARED.movement.lock() {
         *movement = Movement::new();
     }
+    let cover = SHARED.cover.load(Ordering::SeqCst);
+    if !cover.is_null() {
+        unsafe { ShowWindow(cover, SW_HIDE) };
+    }
     if let Some((edge, along)) = pointer {
         let (x, y) = bounds().point(edge, along);
         unsafe { SetCursorPos(x as i32, y as i32) };
     }
+}
+
+/// One injected, marked pointer movement to an absolute place: the hooks let
+/// it through.
+fn nudge(x: f64, y: f64) {
+    let b = bounds();
+    let scale = |value: f64, from: f64, length: f64| (((value - from) * 65535.0 / (length - 1.0).max(1.0)).round()).clamp(0.0, 65535.0) as i32;
+    let input = SystemInput {
+        kind: INPUT_MOUSE,
+        body: InputBody { mouse: MouseInput { dx: scale(x, b.x0, b.x1 - b.x0), dy: scale(y, b.y0, b.y1 - b.y0), data: 0, flags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, time: 0, extra: MARK } },
+    };
+    unsafe { SendInput(1, &input, std::mem::size_of::<SystemInput>() as i32) };
+}
+
+/// Withholds this PC's input from now on and hides its cursor.
+fn withhold() {
+    SHARED.mode.store(CAPTURING, Ordering::SeqCst);
+    let cover = SHARED.cover.load(Ordering::SeqCst);
+    if cover.is_null() {
+        return;
+    }
+    let (x, y) = pointer();
+    unsafe {
+        // -1: above every other window.
+        SetWindowPos(cover, -1isize as *mut c_void, x as i32 - COVER, y as i32 - COVER, COVER * 2, COVER * 2, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    // Windows asks a window which cursor to draw only when the pointer moves
+    // over it, and real movement is withheld from now on: move it one pixel
+    // away and back, marked as ours.
+    nudge(x + 1.0, y);
+    nudge(x, y);
+}
+
+/// The window under the withheld cursor: asks for no cursor, and hands over
+/// the scroll that reaches it instead of the hook.
+unsafe extern "system" fn cover_window(window: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize {
+    match message {
+        WM_SETCURSOR => {
+            unsafe { SetCursor(std::ptr::null_mut()) };
+            1
+        }
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            if SHARED.mode.load(Ordering::SeqCst) == CAPTURING {
+                SHARED.wheel_by_window.fetch_add(1, Ordering::Relaxed);
+                flush_movement();
+                // The amount is the high half of the low 32 bits.
+                let pixels = small(pixels_of_wheel(((wparam >> 16) & 0xffff) as u16 as i16 as i64));
+                send(if message == WM_MOUSEWHEEL { Input::Scroll { dx: 0, dy: pixels } } else { Input::Scroll { dx: pixels, dy: 0 } });
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
+/// Makes the window that hides the cursor, on the thread that runs the message
+/// loop. Null if Windows refuses: the cursor then stays visible.
+unsafe fn make_cover(module: *mut c_void) -> *mut c_void {
+    let name: Vec<u16> = "CielLinkCover\0".encode_utf16().collect();
+    let class = WindowClass {
+        size: std::mem::size_of::<WindowClass>() as u32,
+        style: 0,
+        procedure: cover_window,
+        class_extra: 0,
+        window_extra: 0,
+        instance: module,
+        icon: std::ptr::null_mut(),
+        cursor: std::ptr::null_mut(),
+        background: std::ptr::null_mut(),
+        menu_name: std::ptr::null(),
+        class_name: name.as_ptr(),
+        small_icon: std::ptr::null_mut(),
+    };
+    unsafe {
+        if RegisterClassExW(&class) == 0 {
+            return std::ptr::null_mut();
+        }
+        let window = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            name.as_ptr(),
+            name.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            COVER * 2,
+            COVER * 2,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            module,
+            std::ptr::null_mut(),
+        );
+        if !window.is_null() {
+            // Almost transparent, not fully: a fully transparent window is not
+            // under the pointer as far as Windows is concerned.
+            SetLayeredWindowAttributes(window, 0, 1, LWA_ALPHA);
+        }
+        window
+    }
+}
+
+/// What the back end counted, for finding where an event went. Empty when
+/// there is nothing to say.
+pub fn trace() -> String {
+    let (seen, sent, by_window) = (SHARED.wheel_seen.load(Ordering::Relaxed), SHARED.wheel_sent.load(Ordering::Relaxed), SHARED.wheel_by_window.load(Ordering::Relaxed));
+    if seen == 0 && by_window == 0 {
+        return String::new();
+    }
+    format!("wheel events: {seen} seen by the mouse hook, {sent} handed over by it, {by_window} handed over by the cover window")
 }
 
 /// What is waiting of the movement, handed over before anything else.
@@ -287,6 +456,9 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
     }
     let message = wparam as u32;
     match message {
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            SHARED.wheel_seen.fetch_add(1, Ordering::Relaxed);
+        }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
             SHARED.held.fetch_add(1, Ordering::SeqCst);
         }
@@ -348,8 +520,11 @@ fn forward_mouse(message: u32, event: &MouseEvent) {
         WM_RBUTTONDOWN | WM_RBUTTONUP => send(Input::Button { button: 2, down: message == WM_RBUTTONDOWN }),
         WM_MBUTTONDOWN | WM_MBUTTONUP => send(Input::Button { button: 3, down: message == WM_MBUTTONDOWN }),
         WM_XBUTTONDOWN | WM_XBUTTONUP => send(Input::Button { button: if high == 2 { 5 } else { 4 }, down: message == WM_XBUTTONDOWN }),
-        WM_MOUSEWHEEL => send(Input::Scroll { dx: 0, dy: small(pixels_of_wheel(high as i16 as i64)) }),
-        WM_MOUSEHWHEEL => send(Input::Scroll { dx: small(pixels_of_wheel(high as i16 as i64)), dy: 0 }),
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            SHARED.wheel_sent.fetch_add(1, Ordering::Relaxed);
+            let pixels = small(pixels_of_wheel(high as i16 as i64));
+            send(if message == WM_MOUSEWHEEL { Input::Scroll { dx: 0, dy: pixels } } else { Input::Scroll { dx: pixels, dy: 0 } });
+        }
         _ => {}
     }
 }
@@ -414,9 +589,13 @@ pub fn watch(sender: InputSender) -> Result<(), &'static str> {
             if mouse.is_null() || keyboard.is_null() {
                 return;
             }
-            // Low-level hooks are called through this thread's message loop.
+            SHARED.cover.store(make_cover(module), Ordering::SeqCst);
+            // Low-level hooks are called through this thread's message loop, and
+            // so is the cover window.
             let mut message = Message { space: [0; 8] };
-            while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
+            while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                DispatchMessageW(&message);
+            }
         })
         .map_err(|_| "could not start the hooks' thread")?;
     match result.recv_timeout(Duration::from_secs(5)) {
@@ -509,7 +688,7 @@ impl WindowsBackend {
 impl Backend for WindowsBackend {
     fn capture(&mut self, on: bool, pointer: Option<(Edge, u16)>) {
         if on {
-            SHARED.mode.store(CAPTURING, Ordering::SeqCst);
+            withhold();
         } else {
             give_back(pointer);
         }

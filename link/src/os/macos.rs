@@ -19,7 +19,7 @@
 // started this one. Nothing here asks for it or shows a prompt.
 
 use std::ffi::{c_char, c_void};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -160,6 +160,18 @@ static SHARED: Shared = Shared {
     bounds: Mutex::new(None),
     sender: OnceLock::new(),
 };
+
+/// Scroll this Mac was asked to act on, for `trace`.
+static SCROLLS_INJECTED: AtomicU32 = AtomicU32::new(0);
+
+/// What the back end counted, for finding where an event went. Empty when
+/// there is nothing to say.
+pub fn trace() -> String {
+    match SCROLLS_INJECTED.load(Ordering::Relaxed) {
+        0 => String::new(),
+        n => format!("scroll events from the other machine acted on here: {n}"),
+    }
+}
 
 fn send(input: Input) {
     if let Some(sender) = SHARED.sender.get() {
@@ -556,6 +568,7 @@ impl Backend for MacBackend {
                 }
             }
             Inject::Scroll { dx, dy } => unsafe {
+                SCROLLS_INJECTED.fetch_add(1, Ordering::Relaxed);
                 // 0: in pixels; two wheels, vertical first.
                 self.post(CGEventCreateScrollWheelEvent2(std::ptr::null(), 0, 2, dy as i32, dx as i32, 0));
             },
