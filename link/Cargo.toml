@@ -33,6 +33,9 @@ keyring = { version = "3", features = ["windows-native"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ciel_link_check_windows)'] }
+
 [[bin]]
 name = "ciel-link"
 path = "src/bin/ciel-link.rs"

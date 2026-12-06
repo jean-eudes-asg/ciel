@@ -4,6 +4,12 @@
 
 pub mod edge;
 pub mod keys;
+pub mod motion;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
+
+// `ciel_link_check_windows` lets the Windows back end be type-checked on
+// another system: RUSTFLAGS='--cfg ciel_link_check_windows' cargo check -p ciel-link --lib
+#[cfg(any(windows, ciel_link_check_windows))]
+pub mod windows;

@@ -80,7 +80,7 @@ pub struct Config {
 
 enum Event {
     Input(Input),
-    Up { machine: Machine, name: String, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8> },
+    Up { machine: Machine, name: String, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8> },
     Message { machine: Machine, link: usize, message: Message },
     Datagram { machine: Machine, link: usize, datagram: Datagram },
     Down { machine: Machine, link: usize },
@@ -191,6 +191,8 @@ type Shared = Arc<RwLock<HashMap<Fingerprint, Known>>>;
 
 struct Peer {
     link: usize,
+    /// This machine made the connection, rather than answered it.
+    dialed: bool,
     conn: quinn::Connection,
     outbox: mpsc::Sender<Message>,
 }
@@ -246,7 +248,7 @@ impl Running {
                 let actions = self.session.local(input, now);
                 self.act(actions);
             }
-            Event::Up { machine, name, conn, send, recv, rest } => self.peer_up(machine, name, conn, send, recv, rest),
+            Event::Up { machine, name, dialed, conn, send, recv, rest } => self.peer_up(machine, name, dialed, conn, send, recv, rest),
             Event::Message { machine, link, message } => {
                 if self.peers.get(&machine).is_some_and(|p| p.link == link) {
                     let actions = self.session.message(machine, message, now);
@@ -288,13 +290,22 @@ impl Running {
         }
     }
 
-    fn peer_up(&mut self, machine: Machine, name: String, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8>) {
+    #[allow(clippy::too_many_arguments)]
+    fn peer_up(&mut self, machine: Machine, name: String, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8>) {
         // Unpaired between its handshake and now: no.
-        let Some(may_drive) = self.known.read().ok().and_then(|k| k.values().find(|k| k.machine == machine).map(|k| k.may_drive)) else {
+        let Some(known) = self.known.read().ok().and_then(|k| k.values().find(|k| k.machine == machine).copied()) else {
             conn.close(1u32.into(), b"not paired");
             return;
         };
-        // A second connection from the same machine replaces the first.
+        let may_drive = known.may_drive;
+        // Already connected to that machine: one of the two connections goes,
+        // and both machines must pick the same one.
+        if let Some(current) = self.peers.get(&machine) {
+            if !keeps_new(&self.identity.fingerprint(), &known.fingerprint, current.dialed, dialed) {
+                conn.close(0u32.into(), b"duplicate");
+                return;
+            }
+        }
         let actions = self.drop_peer(machine, "replaced");
         self.act(actions);
 
@@ -303,7 +314,7 @@ impl Running {
         tokio::spawn(write_messages(send, waiting));
         tokio::spawn(read_messages(machine, link, conn.clone(), recv, rest, self.net_tx.clone()));
         tokio::spawn(read_datagrams(machine, link, conn.clone(), self.net_tx.clone()));
-        self.peers.insert(machine, Peer { link, conn, outbox });
+        self.peers.insert(machine, Peer { link, dialed, conn, outbox });
         self.session.peer_connected(machine, may_drive);
         let _ = self.notices.send(Notice::PeerUp { machine, name });
     }
@@ -339,6 +350,20 @@ impl Running {
     }
 }
 
+/// Two connections between the same two machines: does the newer one stay?
+///
+/// When the same side called twice, yes: it is calling again because the first
+/// went bad. When each side called the other at the same moment, both must
+/// keep the same connection or each closes the one the other kept: the one
+/// made by the machine with the smaller fingerprint stays.
+fn keeps_new(mine: &Fingerprint, theirs: &Fingerprint, current_dialed: bool, new_dialed: bool) -> bool {
+    if current_dialed == new_dialed {
+        return true;
+    }
+    let mine_stays = mine.as_bytes() < theirs.as_bytes();
+    new_dialed == mine_stays
+}
+
 // ── Tasks, one set per connection ─────────────────────────────────────────────
 
 async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Shared, name: String, net: mpsc::Sender<Event>) {
@@ -352,7 +377,7 @@ async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Share
             };
             match greet(&conn, false, &name).await {
                 Ok((send, recv, name, rest)) => {
-                    let _ = net.send(Event::Up { machine, name, conn, send, recv, rest }).await;
+                    let _ = net.send(Event::Up { machine, name, dialed: false, conn, send, recv, rest }).await;
                 }
                 Err(_) => conn.close(1u32.into(), b"no hello"),
             }
@@ -364,7 +389,7 @@ async fn connect(identity: Arc<Identity>, name: String, machine: Machine, addr: 
     let Ok(conn) = transport::connect(&identity, addr, expected).await else { return };
     match greet(&conn, true, &name).await {
         Ok((send, recv, name, rest)) => {
-            let _ = net.send(Event::Up { machine, name, conn, send, recv, rest }).await;
+            let _ = net.send(Event::Up { machine, name, dialed: true, conn, send, recv, rest }).await;
         }
         Err(_) => conn.close(1u32.into(), b"no hello"),
     }
@@ -604,6 +629,57 @@ mod tests {
         stranger.node.connect(B, b.node.local_addr());
         nothing(&mut b.notices).await;
         nothing(&mut stranger.notices).await;
+    }
+
+    #[test]
+    fn two_machines_that_call_each_other_keep_the_same_connection() {
+        let (a, b) = (Identity::generate().fingerprint(), Identity::generate().fingerprint());
+        // The connection a made is "dialed" at a and "answered" at b, and the
+        // other way round. Whichever arrives second on each side, both sides
+        // must end up with the same one.
+        for a_made_the_first in [true, false] {
+            for b_saw_it_first in [true, false] {
+                // At a: the current one was made by a or not; the new one is the other.
+                let a_keeps_new = keeps_new(&a, &b, a_made_the_first, !a_made_the_first);
+                let a_keeps_the_one_a_made = if a_keeps_new { !a_made_the_first } else { a_made_the_first };
+                // At b, the connections may have arrived in the other order.
+                let b_current_is_the_one_a_made = if b_saw_it_first { a_made_the_first } else { !a_made_the_first };
+                let b_keeps_new = keeps_new(&b, &a, !b_current_is_the_one_a_made, b_current_is_the_one_a_made);
+                let b_keeps_the_one_a_made = if b_keeps_new { !b_current_is_the_one_a_made } else { b_current_is_the_one_a_made };
+                assert_eq!(a_keeps_the_one_a_made, b_keeps_the_one_a_made);
+                assert_eq!(a_keeps_the_one_a_made, a.as_bytes() < b.as_bytes());
+            }
+        }
+        // The same side calling again always replaces.
+        assert!(keeps_new(&a, &b, true, true) && keeps_new(&a, &b, false, false));
+    }
+
+    #[tokio::test]
+    async fn two_machines_that_dial_each_other_at_once_end_up_linked() {
+        for _ in 0..5 {
+            let (id_a, id_b) = (Identity::generate(), Identity::generate());
+            let (fp_a, fp_b) = (id_a.fingerprint(), id_b.fingerprint());
+            let mut a = start(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true }]);
+            let mut b = start(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: true }]);
+            a.node.connect(B, b.node.local_addr());
+            b.node.connect(A, a.node.local_addr());
+            // Let both calls land and the surplus connection go.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            for seat in [&mut a, &mut b] {
+                let mut up = false;
+                while let Ok(notice) = seat.notices.try_recv() {
+                    match notice {
+                        Notice::PeerUp { .. } => up = true,
+                        Notice::PeerDown(_) => up = false,
+                        Notice::State(_) => {}
+                    }
+                }
+                assert!(up, "a machine ended up without its link");
+            }
+            // And it is one link, shared: what a sends, b acts on.
+            a.node.input(PUSH);
+            assert_eq!(next(&mut b.did).await, Did::Inject(Inject::PointerTo { edge: Edge::Left, along: 30000 }));
+        }
     }
 
     #[tokio::test]

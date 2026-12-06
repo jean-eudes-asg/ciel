@@ -8,7 +8,10 @@
 //   ciel-link allow <n> | deny <n>       may machine n drive this one?
 //   ciel-link unpair <n>
 //   ciel-link run [--port P] [--connect <n>@<host:port>:<left|right|top|bottom>]...
-//                 [--seconds S] [--public] [--dry]
+//                 [--place <n>:<left|right|top|bottom>]... [--seconds S] [--public] [--dry]
+//
+// --connect dials machine n and puts it on that side of this one. --place only
+// puts it there, for a machine that dials this one instead.
 //
 // The key lives in the system keychain, where the app will look for it. The
 // list of paired machines is public fingerprints, in a file in the user's
@@ -25,6 +28,11 @@ use ciel_link::node::{Backend, Config, Known, Node, Notice};
 use ciel_link::pairing;
 use ciel_link::proto::Edge;
 use ciel_link::session::{Inject, State};
+
+#[cfg(target_os = "macos")]
+use ciel_link::os::macos as system;
+#[cfg(windows)]
+use ciel_link::os::windows as system;
 
 /// The app's keychain service (src-tauri/src/secrets.rs) and the entry the
 /// design gives Link.
@@ -175,26 +183,40 @@ impl Backend for Console {
 
 struct Target {
     machine: Machine,
-    addr: SocketAddr,
+    /// None for a machine that is only placed: it dials this one.
+    addr: Option<SocketAddr>,
     side: Edge,
+}
+
+fn side(text: &str) -> Option<Edge> {
+    Some(match text {
+        "left" => Edge::Left,
+        "right" => Edge::Right,
+        "top" => Edge::Top,
+        "bottom" => Edge::Bottom,
+        _ => return None,
+    })
+}
+
+fn machine_number(text: &str, list: &TrustList) -> Result<Machine, Failure> {
+    match text.parse::<usize>() {
+        Ok(n) if n >= 1 && n <= list.peers().len() => Ok(n as Machine),
+        _ => Err(format!("there is no machine {text}: see `ciel-link peers`")),
+    }
+}
+
+fn parse_place(text: &str, list: &TrustList) -> Result<Target, Failure> {
+    let form = "--place takes <n>:<left|right|top|bottom>";
+    let (n, where_) = text.split_once(':').ok_or(form)?;
+    Ok(Target { machine: machine_number(n, list)?, addr: None, side: side(where_).ok_or(form)? })
 }
 
 async fn parse_target(text: &str, list: &TrustList) -> Result<Target, Failure> {
     let form = "--connect takes <n>@<host:port>:<left|right|top|bottom>";
     let (n, rest) = text.split_once('@').ok_or(form)?;
-    let (address, side) = rest.rsplit_once(':').ok_or(form)?;
-    let side = match side {
-        "left" => Edge::Left,
-        "right" => Edge::Right,
-        "top" => Edge::Top,
-        "bottom" => Edge::Bottom,
-        _ => return Err(form.into()),
-    };
-    let n: usize = n.parse().map_err(|_| form)?;
-    if n == 0 || n > list.peers().len() {
-        return Err(format!("there is no machine {n}: see `ciel-link peers`"));
-    }
-    Ok(Target { machine: n as Machine, addr: resolve(address).await?, side })
+    let (address, where_) = rest.rsplit_once(':').ok_or(form)?;
+    let side = side(where_).ok_or(form)?;
+    Ok(Target { machine: machine_number(n, list)?, addr: Some(resolve(address).await?), side })
 }
 
 fn value<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
@@ -212,6 +234,9 @@ async fn run(args: &[String]) -> Result<(), Failure> {
     for (i, arg) in args.iter().enumerate() {
         if arg == "--connect" {
             targets.push(parse_target(args.get(i + 1).ok_or("--connect needs a value")?, &list).await?);
+        }
+        if arg == "--place" {
+            targets.push(parse_place(args.get(i + 1).ok_or("--place needs a value")?, &list)?);
         }
     }
 
@@ -236,24 +261,25 @@ async fn run(args: &[String]) -> Result<(), Failure> {
         .collect();
     let config = Config { identity, name: my_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], port)), allow_public: args.iter().any(|a| a == "--public") };
 
-    let real = cfg!(target_os = "macos") && !dry;
+    let real = cfg!(any(target_os = "macos", windows)) && !dry;
     let (node, mut notices) = start(config, known, layout, real).map_err(|e| format!("could not start: {e}"))?;
     println!("This machine: {fingerprint}");
     println!("Listening on UDP {port}. {} paired machine(s).", list.peers().len());
 
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_mut))]
     let mut can_withhold = false;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if real {
-        let (accessibility, posting) = ciel_link::os::macos::permissions();
-        match ciel_link::os::macos::watch(node.input_sender()) {
+        let (watching, injecting) = system::permissions();
+        match system::watch(node.input_sender()) {
             Ok(()) => {
                 can_withhold = true;
-                println!("Watching this Mac's keyboard and pointer. Control+Option+Escape brings them back here at any time.");
+                println!("Watching this machine's keyboard and pointer. {} brings them back here at any time.", system::RETURN_SHORTCUT);
             }
-            Err(e) => println!("This Mac's own input is not watched ({e}). It can still be driven by another machine."),
+            Err(e) => println!("This machine's own input is not watched ({e}). It can still be driven by another machine."),
         }
-        if !posting {
-            println!("macOS says this program may not post input (Accessibility: {}): another machine's keys and pointer will not act here.", if accessibility { "granted" } else { "not granted" });
+        if !injecting {
+            println!("The system says this program may not inject input (permission to watch: {}): another machine's keys and pointer will not act here.", if watching { "granted" } else { "not granted" });
         }
     }
     if !real {
@@ -292,7 +318,9 @@ async fn run(args: &[String]) -> Result<(), Failure> {
             },
             _ = retry.tick() => {
                 for target in targets.iter().filter(|t| !up.contains(&t.machine)) {
-                    node.connect(target.machine, target.addr);
+                    if let Some(addr) = target.addr {
+                        node.connect(target.machine, addr);
+                    }
                 }
             }
             _ = tokio::signal::ctrl_c() => break,
@@ -311,7 +339,11 @@ async fn run(args: &[String]) -> Result<(), Failure> {
 fn start(config: Config, known: Vec<Known>, layout: Layout, real: bool) -> Result<(Node, tokio::sync::mpsc::UnboundedReceiver<Notice>), ciel_link::Error> {
     #[cfg(target_os = "macos")]
     if real {
-        return Node::start(config, known, layout, ciel_link::os::macos::MacBackend::new());
+        return Node::start(config, known, layout, system::MacBackend::new());
+    }
+    #[cfg(windows)]
+    if real {
+        return Node::start(config, known, layout, system::WindowsBackend::new());
     }
     let _ = real;
     Node::start(config, known, layout, Console { moves: 0 })
@@ -323,7 +355,9 @@ const USAGE: &str = "usage:
   ciel-link pair call <host:port>
   ciel-link peers
   ciel-link allow <n> | deny <n> | unpair <n>
-  ciel-link run [--port P] [--connect <n>@<host:port>:<left|right|top|bottom>]... [--seconds S] [--public] [--dry]";
+  ciel-link run [--port P] [--connect <n>@<host:port>:<side>]... [--place <n>:<side>]... [--seconds S] [--public] [--dry]
+      <side> is left, right, top or bottom: where machine n sits beside this one.
+      --connect dials it; --place only puts it there, for a machine that dials this one.";
 
 async fn command(args: Vec<String>) -> Result<(), Failure> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();

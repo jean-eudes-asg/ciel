@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use crate::node::{Backend, InputSender};
 use crate::os::edge::{Bounds, Push};
+use crate::os::motion::{small, Movement};
 use crate::os::keys;
 use crate::proto::Edge;
 use crate::session::{Inject, Input};
@@ -133,6 +134,9 @@ const ESCAPE: i64 = 53;
 /// On every event this file posts: "ciel" in ASCII.
 const MARK: i64 = 0x6369_656C;
 
+/// What gives the keyboard and pointer back to this Mac, for the tool to say.
+pub const RETURN_SHORTCUT: &str = "Control+Option+Escape";
+
 const LOCAL: u8 = 0;
 const CAPTURING: u8 = 1;
 const DRIVEN: u8 = 2;
@@ -142,6 +146,7 @@ struct Shared {
     tap: AtomicPtr<c_void>,
     hidden: AtomicBool,
     push: Mutex<Push>,
+    movement: Mutex<Movement>,
     bounds: Mutex<Option<(Bounds, Instant)>>,
     sender: OnceLock<InputSender>,
 }
@@ -151,6 +156,7 @@ static SHARED: Shared = Shared {
     tap: AtomicPtr::new(std::ptr::null_mut()),
     hidden: AtomicBool::new(false),
     push: Mutex::new(Push::new()),
+    movement: Mutex::new(Movement::new()),
     bounds: Mutex::new(None),
     sender: OnceLock::new(),
 };
@@ -262,6 +268,9 @@ fn withhold() {
 /// Gives this Mac its input back. Safe to call twice, and from the callback.
 fn give_back(pointer: Option<(Edge, u16)>) {
     SHARED.mode.store(LOCAL, Ordering::SeqCst);
+    if let Ok(mut movement) = SHARED.movement.lock() {
+        *movement = Movement::new();
+    }
     unsafe {
         CGAssociateMouseAndMouseCursorPosition(1);
         if SHARED.hidden.swap(false, Ordering::SeqCst) {
@@ -272,10 +281,6 @@ fn give_back(pointer: Option<(Edge, u16)>) {
             CGWarpMouseCursorPosition(CGPoint { x, y });
         }
     }
-}
-
-fn small(value: i64) -> i16 {
-    value.clamp(i16::MIN as i64, i16::MAX as i64) as i16
 }
 
 extern "C" fn on_event(_proxy: *mut c_void, kind: u32, event: CGEventRef, _info: *mut c_void) -> CGEventRef {
@@ -339,13 +344,12 @@ extern "C" fn on_event(_proxy: *mut c_void, kind: u32, event: CGEventRef, _info:
 /// Hands one withheld event over as what it means.
 unsafe fn forward(kind: u32, event: CGEventRef) {
     let field = |f: u32| unsafe { CGEventGetIntegerValueField(event, f) };
+    let moving = matches!(kind, MOVED | LEFT_DRAGGED | RIGHT_DRAGGED | OTHER_DRAGGED);
+    let ready = SHARED.movement.lock().ok().and_then(|mut movement| if moving { movement.add(field(DELTA_X), field(DELTA_Y), Instant::now()) } else { movement.take() });
+    if let Some((dx, dy)) = ready {
+        send(Input::Motion { dx, dy });
+    }
     match kind {
-        MOVED | LEFT_DRAGGED | RIGHT_DRAGGED | OTHER_DRAGGED => {
-            let (dx, dy) = (small(field(DELTA_X)), small(field(DELTA_Y)));
-            if dx != 0 || dy != 0 {
-                send(Input::Motion { dx, dy });
-            }
-        }
         LEFT_DOWN | LEFT_UP => send(Input::Button { button: 1, down: kind == LEFT_DOWN }),
         RIGHT_DOWN | RIGHT_UP => send(Input::Button { button: 2, down: kind == RIGHT_DOWN }),
         OTHER_DOWN | OTHER_UP => send(Input::Button { button: (field(BUTTON_NUMBER).clamp(2, 30) + 1) as u8, down: kind == OTHER_DOWN }),
@@ -604,7 +608,5 @@ mod tests {
         let _ = permissions();
         let b = bounds();
         assert!(b.x1 > b.x0 && b.y1 > b.y0);
-        assert_eq!(small(1 << 40), i16::MAX);
-        assert_eq!(small(-(1 << 40)), i16::MIN);
     }
 }
