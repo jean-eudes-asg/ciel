@@ -28,7 +28,7 @@
 // other systems with `--cfg ciel_link_check_windows`.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -259,6 +259,12 @@ struct Shared {
     wheel_seen: AtomicU32,
     wheel_sent: AtomicU32,
     wheel_by_window: AtomicU32,
+    /// How much those wheel events added up to, in Windows units (120 a notch),
+    /// and how many pixels were handed over for them.
+    wheel_units: AtomicI64,
+    wheel_pixels: AtomicI64,
+    /// Wheel amounts that did not make a whole pixel yet: across, down.
+    wheel_rest: Mutex<(i64, i64)>,
 }
 
 static SHARED: Shared = Shared {
@@ -274,6 +280,9 @@ static SHARED: Shared = Shared {
     wheel_seen: AtomicU32::new(0),
     wheel_sent: AtomicU32::new(0),
     wheel_by_window: AtomicU32::new(0),
+    wheel_units: AtomicI64::new(0),
+    wheel_pixels: AtomicI64::new(0),
+    wheel_rest: Mutex::new((0, 0)),
 };
 
 fn send(input: Input) {
@@ -374,8 +383,7 @@ unsafe extern "system" fn cover_window(window: *mut c_void, message: u32, wparam
                 SHARED.wheel_by_window.fetch_add(1, Ordering::Relaxed);
                 flush_movement();
                 // The amount is the high half of the low 32 bits.
-                let pixels = small(pixels_of_wheel(((wparam >> 16) & 0xffff) as u16 as i16 as i64));
-                send(if message == WM_MOUSEWHEEL { Input::Scroll { dx: 0, dy: pixels } } else { Input::Scroll { dx: pixels, dy: 0 } });
+                forward_wheel(message, ((wparam >> 16) & 0xffff) as u16 as i16 as i64);
             }
             0
         }
@@ -435,7 +443,8 @@ pub fn trace() -> String {
     if seen == 0 && by_window == 0 {
         return String::new();
     }
-    format!("wheel events: {seen} seen by the mouse hook, {sent} handed over by it, {by_window} handed over by the cover window")
+    let (units, pixels) = (SHARED.wheel_units.load(Ordering::Relaxed), SHARED.wheel_pixels.load(Ordering::Relaxed));
+    format!("wheel events: {seen} seen by the mouse hook, {sent} handed over by it, {by_window} handed over by the cover window; they add up to {units} wheel units (120 a notch), sent as {pixels} pixels")
 }
 
 /// What is waiting of the movement, handed over before anything else.
@@ -500,6 +509,19 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
     }
 }
 
+/// Hands a wheel amount over as pixels of scroll. Nothing is sent until the
+/// amounts add up to a pixel.
+fn forward_wheel(message: u32, wheel: i64) {
+    SHARED.wheel_units.fetch_add(wheel.abs(), Ordering::Relaxed);
+    let pixels = SHARED.wheel_rest.lock().map(|mut rest| if message == WM_MOUSEWHEEL { pixels_of_wheel(wheel, &mut rest.1) } else { pixels_of_wheel(wheel, &mut rest.0) }).unwrap_or(0);
+    if pixels == 0 {
+        return;
+    }
+    SHARED.wheel_pixels.fetch_add(pixels.abs(), Ordering::Relaxed);
+    let pixels = small(pixels);
+    send(if message == WM_MOUSEWHEEL { Input::Scroll { dx: 0, dy: pixels } } else { Input::Scroll { dx: pixels, dy: 0 } });
+}
+
 /// Hands one withheld mouse event over as what it means.
 fn forward_mouse(message: u32, event: &MouseEvent) {
     if message == WM_MOUSEMOVE {
@@ -522,8 +544,7 @@ fn forward_mouse(message: u32, event: &MouseEvent) {
         WM_XBUTTONDOWN | WM_XBUTTONUP => send(Input::Button { button: if high == 2 { 5 } else { 4 }, down: message == WM_XBUTTONDOWN }),
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             SHARED.wheel_sent.fetch_add(1, Ordering::Relaxed);
-            let pixels = small(pixels_of_wheel(high as i16 as i64));
-            send(if message == WM_MOUSEWHEEL { Input::Scroll { dx: 0, dy: pixels } } else { Input::Scroll { dx: pixels, dy: 0 } });
+            forward_wheel(message, high as i16 as i64);
         }
         _ => {}
     }

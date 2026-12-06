@@ -63,9 +63,14 @@ impl Movement {
 /// of 120 on Windows: one notch is taken to be this many pixels.
 pub const PIXELS_PER_NOTCH: i64 = 40;
 
-/// A Windows wheel amount (120 a notch) as pixels to send.
-pub fn pixels_of_wheel(wheel: i64) -> i64 {
-    wheel * PIXELS_PER_NOTCH / 120
+/// A Windows wheel amount (120 a notch) as pixels to send. A smooth wheel
+/// reports a few units at a time, less than one pixel each: what does not make
+/// a whole pixel is kept in `rest` for the next call, or it would all be lost.
+pub fn pixels_of_wheel(wheel: i64, rest: &mut i64) -> i64 {
+    let total = wheel * PIXELS_PER_NOTCH + *rest;
+    let pixels = total / 120;
+    *rest = total - pixels * 120;
+    pixels
 }
 
 /// Pixels received, as a Windows wheel amount. What does not make a whole unit
@@ -110,8 +115,22 @@ mod tests {
 
     #[test]
     fn a_wheel_notch_and_trackpad_pixels_convert_both_ways() {
-        assert_eq!(pixels_of_wheel(120), 40);
-        assert_eq!(pixels_of_wheel(-240), -80);
+        let mut rest = 0;
+        assert_eq!(pixels_of_wheel(120, &mut rest), 40);
+        assert_eq!(pixels_of_wheel(-240, &mut rest), -80);
+        assert_eq!(rest, 0);
+        // A smooth wheel: one or two units at a time, each less than a pixel.
+        // A full notch's worth still comes out as a full notch of pixels.
+        let mut rest = 0;
+        let total: i64 = (0..120).map(|_| pixels_of_wheel(1, &mut rest)).sum();
+        assert_eq!(total, 40);
+        let mut rest = 0;
+        let total: i64 = (0..60).map(|_| pixels_of_wheel(-2, &mut rest)).sum();
+        assert_eq!(total, -40);
+        // And a round trip through both conversions gives back what was scrolled.
+        let (mut out_rest, mut in_rest) = (0, 0);
+        let back: i64 = (0..120).map(|_| wheel_of_pixels(pixels_of_wheel(3, &mut out_rest), &mut in_rest)).sum();
+        assert_eq!(back, 360);
         let mut rest = 0;
         assert_eq!(wheel_of_pixels(40, &mut rest), 120);
         assert_eq!(rest, 0);
