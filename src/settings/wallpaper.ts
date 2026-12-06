@@ -54,9 +54,10 @@ const ALL_SUPPORTED: WallpaperStatus = {
 };
 
 /** The page's sections. */
-export async function wallpaperSections(store: WallpaperStore): Promise<HTMLElement[]> {
+export async function wallpaperSections(store: WallpaperStore, signal: AbortSignal): Promise<HTMLElement[]> {
   const status = (await Bridge.wallpaperStatus()) ?? ALL_SUPPORTED;
   const monitors = (await Bridge.wallpaperMonitors()) ?? [];
+  if (signal.aborted) return [];
   const primary = monitors.find((m) => m.primary) ?? monitors[0];
   const aspect = primary ? primary.width / primary.height : 16 / 9;
   const prefs = () => wallpaperPrefs(store.get());
@@ -69,7 +70,7 @@ export async function wallpaperSections(store: WallpaperStore): Promise<HTMLElem
     store.set(next);
     preview.redraw();
   };
-  const preview = previewCanvas(() => ({ ...prefs(), ...draft }), aspect);
+  const preview = previewCanvas(() => ({ ...prefs(), ...draft }), aspect, signal);
   return [
     mainSection(status, prefs, change, preview.el),
     locationSection(prefs, change),
@@ -85,33 +86,48 @@ export async function wallpaperSections(store: WallpaperStore): Promise<HTMLElem
 // ── The preview ───────────────────────────────────────────────────────────────
 
 /** A small live picture of the scene for Ciel's current mood, drawn while on screen. */
-function previewCanvas(prefs: () => WallpaperPrefs, aspect: number) {
+function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: AbortSignal) {
   const W = 360;
   const H = Math.round(W / aspect);
   const el = h("canvas", { class: "wallpaper-preview", width: W * 2, height: H * 2 }) as HTMLCanvasElement;
   el.style.cssText = `width:${W}px;height:${H}px;border-radius:10px;display:block;max-width:100%`;
   const renderer = new SkyRenderer();
   let mood: BotStateName = "idle";
-  let frame: number | null = null;
-  let last = 0;
-  const draw = (now: number) => {
-    frame = null;
-    if (!el.isConnected && last > 0) return;
-    if (document.visibilityState === "visible" && now - last > 1000 / 12) {
-      last = now;
-      const ctx = el.getContext("2d");
-      if (ctx) renderer.render(ctx, sceneSpec(new Date(), mood, prefs()), performance.now() / 1000);
+  let timer: number | null = null;
+  let spec: ReturnType<typeof sceneSpec> | null = null;
+  let minute = -1;
+  const draw = () => {
+    timer = null;
+    if (signal.aborted || document.hidden) return;
+    const now = new Date();
+    const currentMinute = Math.floor(now.getTime() / 60_000);
+    if (!spec || minute !== currentMinute) {
+      minute = currentMinute;
+      spec = sceneSpec(now, mood, prefs());
     }
-    frame = requestAnimationFrame(draw);
+    const ctx = el.getContext("2d");
+    if (ctx) renderer.render(ctx, spec, performance.now() / 1000);
+    timer = window.setTimeout(draw, 1000 / 12);
+  };
+  const cancel = () => {
+    if (timer != null) window.clearTimeout(timer);
+    timer = null;
   };
   const redraw = () => {
-    if (frame == null) frame = requestAnimationFrame(draw);
+    spec = null;
+    if (timer == null && !signal.aborted && !document.hidden) timer = window.setTimeout(draw, 0);
   };
-  // The island says which mood the wallpapers show.
-  void onEvent<LiveScene>(WALLPAPER_EVENTS.scene, (s) => {
-    if (s?.mood) mood = s.mood;
+  const subscription = onEvent<LiveScene>(WALLPAPER_EVENTS.scene, (s) => {
+    if (s?.mood && s.mood !== mood) {
+      mood = s.mood;
+      redraw();
+    }
   });
-  document.addEventListener("visibilitychange", redraw);
+  signal.addEventListener("abort", () => {
+    cancel();
+    void subscription.then((unlisten) => unlisten());
+  }, { once: true });
+  document.addEventListener("visibilitychange", () => document.hidden ? cancel() : redraw(), { signal });
   redraw();
   return { el, redraw };
 }

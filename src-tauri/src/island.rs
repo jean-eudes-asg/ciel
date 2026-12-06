@@ -427,6 +427,10 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: bool) {
     platform::pin_to_monitor(&win, lx, ly);
     // Moving across displays can rescale the window: re-assert the physical size.
     let _ = win.set_size(PhysicalSize::new(pw, ph));
+    // On macOS, always-on-top is AppKit's floating level, which sits under the
+    // menu bar and would push the island down below it; the island's panel
+    // keeps its own level above the menu bar (platform/macos.rs).
+    #[cfg(not(target_os = "macos"))]
     let _ = win.set_always_on_top(true);
 
     // On Windows, moving across displays or waking from the strip can clamp or lag

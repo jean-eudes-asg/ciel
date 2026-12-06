@@ -303,7 +303,7 @@ pub fn set_hot(app: &AppHandle, rects: Vec<(f64, f64, f64, f64)>) {
     }
 }
 
-/// Windows: ~30 times a second while the pill shows, the window takes the
+/// Windows and macOS: ~30 times a second while the pill shows, the window takes the
 /// mouse only over the pill and its bubble.
 fn spawn_poll(app: AppHandle, pill: Arc<Pill>) {
     std::thread::spawn(move || {
