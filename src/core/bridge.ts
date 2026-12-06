@@ -365,6 +365,22 @@ export const Bridge = {
   /** Shows the folder, making it with its defaults first if it is new. */
   financeOpenFolder: () => call<void>("finance_open_folder"),
 
+  // ── Link (src-tauri/src/link.rs) ──────────────────────────────────────────
+  /** The paired computers, and whether Link listens. */
+  linkInfo: () => call<LinkInfo>("link_info"),
+  /** Changes one paired computer: what it may do, its side, its address. */
+  linkPeerUpdate: (id: string, change: { control?: boolean; side?: LinkSide; address?: string }) =>
+    call<boolean>("link_peer_update", { id, ...change }),
+  /** Forgets a paired computer. */
+  linkUnpair: (id: string) => call<boolean>("link_unpair", { id }),
+  /** Waits for another computer to call; resolves to this computer's address. Rejects with why not. */
+  linkPairListen: () => callOrThrow<string>("link_pair_listen"),
+  /** Calls a computer that is waiting. Rejects with why not. */
+  linkPairCall: (address: string) => callOrThrow<void>("link_pair_call", { address }),
+  /** The user's answer to the digits both screens show. */
+  linkPairAnswer: (accept: boolean) => call<void>("link_pair_answer", { accept }),
+  linkPairCancel: () => call<void>("link_pair_cancel"),
+
   // ── Alerts (src-tauri/src/alerts.rs) ──────────────────────────────────────
   /** Where to send alerts, the token hidden, and whether Ciel listens. */
   alertsInfo: () => call<AlertsInfo>("alerts_info"),
@@ -466,6 +482,42 @@ async function sendBytes(cmd: string, png: Uint8Array, headers: Record<string, s
 }
 
 export type SpotifyAction = "playPause" | "next" | "previous" | "seek" | "shuffle" | "repeat" | "volume";
+
+export type LinkSide = "none" | "left" | "right" | "top" | "bottom";
+
+/** A paired computer (src-tauri/src/link.rs LinkPeer). */
+export interface LinkPeer {
+  /** Its fingerprint: what the commands name it by. */
+  id: string;
+  name: string;
+  /** Its keyboard and mouse may control this computer. */
+  control: boolean;
+  side: LinkSide;
+  /** Where to find it on the network, or empty. */
+  address: string;
+  connected: boolean;
+}
+
+/** The Link pill, as Settings shows it (src-tauri/src/link.rs LinkInfo). */
+export interface LinkInfo {
+  /** False where Link has no back end yet. */
+  available: boolean;
+  listening: boolean;
+  port: number;
+  error: string | null;
+  fingerprint: string;
+  /** What brings the keyboard and mouse back to this computer. */
+  shortcut: string;
+  peers: LinkPeer[];
+}
+
+/** A step of a pairing, sent as the `link-pairing` event. */
+export interface LinkPairing {
+  stage: "code" | "paired" | "failed";
+  code: string | null;
+  name: string | null;
+  error: string | null;
+}
 
 /** The Alerts pill, as Settings shows it (src-tauri/src/alerts.rs AlertsInfo). */
 export interface AlertsInfo {

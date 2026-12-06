@@ -272,6 +272,26 @@ const SEVERITY_COLORS: Record<string, string> = { critical: "#F4505E", warning: 
  * What monitoring tools say is still wrong, the worst first (src-tauri/src/alerts.rs):
  * a click opens the page its tool sent, ✕ takes it off the list. Nothing wrong: all clear.
  */
+/** Which computer has the keyboard and mouse, and the paired computers. */
+function linkCard(): HTMLElement {
+  const id = "integration_link";
+  const data = get(id);
+  const name = typeof data.with === "string" ? data.with : "";
+  const away = data.state === "driving" || data.state === "driven";
+  const line = data.state === "driving" ? t("Using {name}", { name })
+    : data.state === "driven" ? t("{name} is using this computer", { name })
+    : t("The keyboard and mouse are on this computer");
+  const rows = h("div", { class: "int-rows" });
+  // While another computer is involved, the way back is on screen.
+  rows.append(listRow("#A78BFA", true, h("span", { class: "int-name", text: line }),
+    h("span", { class: "int-sub", text: away && typeof data.shortcut === "string" ? data.shortcut : "" })));
+  arr(id, "peers").slice(0, rowsShown()).forEach((p) => {
+    rows.append(listRow(p.up ? "#22C55E" : "#6B7079", false, h("span", { class: "int-name", text: String(p.name ?? "") }),
+      h("span", { class: "int-sub", text: p.up ? t("Connected") : t("Not connected") })));
+  });
+  return h("div", { class: "int-card" }, header("#A78BFA", "Link", t("One keyboard and mouse")), rows);
+}
+
 function alertsCard(): HTMLElement {
   const id = "integration_alerts";
   const active = arr(id, "active");
@@ -572,6 +592,8 @@ export function hasIntegrationData(id: string): boolean {
       return typeof get(id).unread === "number";
     case "integration_alerts":
       return Array.isArray(get(id).active);
+    case "integration_link":
+      return Array.isArray(get(id).peers);
     case SYSTEM_ID:
       return hasSystemData();
     case "integration_github":
@@ -635,6 +657,8 @@ function listCard(task: AgentTask, hooks: IntegrationCardHooks): HTMLElement {
       return gmailCard();
     case "integration_alerts":
       return alertsCard();
+    case "integration_link":
+      return linkCard();
     case "integration_github":
       return githubCard();
     case "integration_stripe":

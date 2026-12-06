@@ -29,7 +29,7 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU8, Ordering};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Mutex, Once, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::node::{Backend, InputSender};
@@ -163,11 +163,15 @@ extern "system" {
     fn SetWindowPos(window: *mut c_void, after: *mut c_void, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
     fn ShowWindow(window: *mut c_void, how: i32) -> i32;
     fn SetCursor(cursor: *mut c_void) -> *mut c_void;
+    fn UnhookWindowsHookEx(hook: *mut c_void) -> i32;
+    fn DestroyWindow(window: *mut c_void) -> i32;
+    fn PostThreadMessageW(thread: u32, message: u32, wparam: usize, lparam: isize) -> i32;
 }
 
 #[cfg_attr(windows, link(name = "kernel32"))]
 extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    fn GetCurrentThreadId() -> u32;
 }
 
 // Hook kinds.
@@ -219,6 +223,7 @@ const SM_CYVIRTUALSCREEN: i32 = 79;
 
 // The window that hides the cursor.
 const WM_SETCURSOR: u32 = 0x0020;
+const WM_QUIT: u32 = 0x0012;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
@@ -251,7 +256,11 @@ struct Shared {
     push: Mutex<Push>,
     movement: Mutex<Movement>,
     bounds: Mutex<Option<(Bounds, Instant)>>,
-    sender: OnceLock<InputSender>,
+    /// Where what the hooks see goes. None while Link is off: the hooks are
+    /// then removed too.
+    sender: RwLock<Option<InputSender>>,
+    /// The thread that holds the hooks and runs their message loop; 0 for none.
+    thread: AtomicU32,
     /// The window that hides the cursor; null if it could not be made.
     cover: AtomicPtr<c_void>,
     /// Counts for `trace`: wheel events the mouse hook saw, those it handed
@@ -275,7 +284,8 @@ static SHARED: Shared = Shared {
     push: Mutex::new(Push::new()),
     movement: Mutex::new(Movement::new()),
     bounds: Mutex::new(None),
-    sender: OnceLock::new(),
+    sender: RwLock::new(None),
+    thread: AtomicU32::new(0),
     cover: AtomicPtr::new(std::ptr::null_mut()),
     wheel_seen: AtomicU32::new(0),
     wheel_sent: AtomicU32::new(0),
@@ -286,8 +296,10 @@ static SHARED: Shared = Shared {
 };
 
 fn send(input: Input) {
-    if let Some(sender) = SHARED.sender.get() {
-        sender.send(input);
+    if let Ok(sender) = SHARED.sender.read() {
+        if let Some(sender) = sender.as_ref() {
+            sender.send(input);
+        }
     }
 }
 
@@ -410,9 +422,9 @@ unsafe fn make_cover(module: *mut c_void) -> *mut c_void {
         small_icon: std::ptr::null_mut(),
     };
     unsafe {
-        if RegisterClassExW(&class) == 0 {
-            return std::ptr::null_mut();
-        }
+        // Fails when the class is already there, after a stop and a start: the
+        // window is made from the one registered the first time.
+        RegisterClassExW(&class);
         let window = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             name.as_ptr(),
@@ -592,12 +604,37 @@ pub fn permissions() -> (bool, bool) {
     (true, true)
 }
 
-/// Installs the hooks on a thread of their own and hands what they see to
-/// `sender`. Once per process.
+/// Stops watching: gives this PC its input back if it was withheld, and
+/// removes the hooks, so nothing here runs on a mouse movement any more.
+/// `watch` installs them again.
+pub fn stop() {
+    give_back(None);
+    if let Ok(mut sender) = SHARED.sender.write() {
+        *sender = None;
+    }
+    let thread = SHARED.thread.load(Ordering::SeqCst);
+    if thread == 0 {
+        return;
+    }
+    // The hooks' thread leaves its message loop, removes them and ends.
+    unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+    for _ in 0..50 {
+        if SHARED.thread.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Hands what the hooks see to `sender`, installing them on a thread of their
+/// own if they are not there.
 pub fn watch(sender: InputSender) -> Result<(), &'static str> {
     real_pixels();
-    if SHARED.sender.set(sender).is_err() {
-        return Err("the hooks are already installed");
+    if let Ok(mut current) = SHARED.sender.write() {
+        *current = Some(sender);
+    }
+    if SHARED.thread.load(Ordering::SeqCst) != 0 {
+        return Ok(());
     }
     let (started, result) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -610,13 +647,21 @@ pub fn watch(sender: InputSender) -> Result<(), &'static str> {
             if mouse.is_null() || keyboard.is_null() {
                 return;
             }
+            SHARED.thread.store(GetCurrentThreadId(), Ordering::SeqCst);
             SHARED.cover.store(make_cover(module), Ordering::SeqCst);
             // Low-level hooks are called through this thread's message loop, and
-            // so is the cover window.
+            // so is the cover window. `stop` ends the loop.
             let mut message = Message { space: [0; 8] };
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                 DispatchMessageW(&message);
             }
+            UnhookWindowsHookEx(mouse);
+            UnhookWindowsHookEx(keyboard);
+            let cover = SHARED.cover.swap(std::ptr::null_mut(), Ordering::SeqCst);
+            if !cover.is_null() {
+                DestroyWindow(cover);
+            }
+            SHARED.thread.store(0, Ordering::SeqCst);
         })
         .map_err(|_| "could not start the hooks' thread")?;
     match result.recv_timeout(Duration::from_secs(5)) {

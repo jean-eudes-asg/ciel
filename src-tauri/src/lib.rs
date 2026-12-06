@@ -34,6 +34,7 @@ mod i18n;
 mod identity;
 mod integrations;
 mod island;
+mod link;
 mod local_chat;
 mod log;
 mod lyrics;
@@ -164,6 +165,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     gmail::sync(&app, &settings.active_integrations, false);
     calendar::settings_saved(&settings.active_integrations);
     alerts::sync(&app, &settings);
+    link::sync(&app, &settings);
     system::sync();
     clipboard::sync(&app, settings.tools.clipboard);
     weather::settings_saved(&app, &settings.tools.weather_place);
@@ -414,6 +416,7 @@ fn set_paused(app: AppHandle, shared: State<Shared>, paused: bool) {
     let settings = shared.settings.lock().unwrap().clone();
     gmail::sync(&app, &settings.active_integrations, false);
     alerts::sync(&app, &settings);
+    link::sync(&app, &settings);
     system::sync();
 }
 
@@ -1000,6 +1003,13 @@ pub fn run() {
             alerts::alerts_new_address,
             alerts::alerts_copy_zabbix_script,
             alerts::alerts_dismiss,
+            link::link_info,
+            link::link_peer_update,
+            link::link_unpair,
+            link::link_pair_listen,
+            link::link_pair_call,
+            link::link_pair_answer,
+            link::link_pair_cancel,
             flow::flow_status,
             flow::flow_set_prefs,
             flow::flow_history,
@@ -1120,6 +1130,7 @@ pub fn run() {
             updates::sync(&handle, loaded.check_updates);
             gmail::sync(&handle, &loaded.active_integrations, false);
             alerts::sync(&handle, &loaded);
+            link::sync(&handle, &loaded);
             #[cfg(target_os = "linux")]
             {
                 notify::desktop::sync(&handle, loaded.desktop_notifications);

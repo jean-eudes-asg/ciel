@@ -4,7 +4,10 @@
 // are drawn here, one page at a time, and so is the setup (./setup.ts).
 
 import "./settings.css";
-import { Bridge, onEvent, type AlertsInfo, type HookPreview, type HookStatus, type ShortcutsReport } from "../core/bridge";
+import {
+  Bridge, onEvent, type AlertsInfo, type HookPreview, type HookStatus, type LinkInfo, type LinkPairing, type LinkPeer,
+  type LinkSide, type ShortcutsReport,
+} from "../core/bridge";
 import { CUSTOM_SERVER_KEY, providerDef, urlExposure } from "../core/providers";
 import {
   ISLAND_SHORTCUTS, SHORTCUTS, SHORTCUT_TEXT, activeKeys, displayKeys, duplicates, effective,
@@ -973,6 +976,8 @@ const INTEGRATIONS: IntegrationDef[] = [
   { id: "integration_alerts", name: "Alerts", color: "#F97316", fields: [] },
   // Nothing to enter: this computer, read by Ciel (src-tauri/src/system.rs).
   { id: "integration_system", name: "System", color: "#22D3EE", fields: [] },
+  // Nothing to enter: computers are paired below (src-tauri/src/link.rs).
+  { id: "integration_link", name: "Link", color: "#A78BFA", fields: [] },
 ];
 
 /**
@@ -980,6 +985,146 @@ const INTEGRATIONS: IntegrationDef[] = [
  * address, shown with the token hidden and copied whole by Rust, so the token
  * never comes to this page.
  */
+/** The Link rows on screen, told of each step of a pairing; null when they are not shown. */
+let linkPairingListener: ((step: LinkPairing) => void) | null = null;
+
+/**
+ * The Link pill: pair a computer, then say where it sits and whether its
+ * keyboard and mouse may control this one. Pairing grants nothing by itself.
+ */
+function linkRows(): HTMLElement[] {
+  const dotEl = statusDot(false);
+  const status = h("div", { class: "hint", style: "padding-top:5px" });
+  const way = h("div", { class: "hint" });
+  const peersBox = h("div", {});
+  const pairing = h("div", {});
+  const sides: [LinkSide, string][] = [
+    ["none", t("Not beside this computer")], ["left", t("On the left")], ["right", t("On the right")],
+    ["top", t("Above")], ["bottom", t("Below")],
+  ];
+
+  const refresh = () => void Bridge.linkInfo().then(describe);
+  // Link starts again after each change, and its computers reconnect a moment later.
+  const refreshSoon = () => {
+    refresh();
+    window.setTimeout(refresh, 600);
+    window.setTimeout(refresh, 2500);
+  };
+  declaredViews.push(refreshSoon);
+
+  const peerRows = (peer: LinkPeer): HTMLElement[] => {
+    const connected = statusDot(peer.connected);
+    if (!peer.connected) connected.style.background = "#6b7079";
+    const side = h("select", {}) as HTMLSelectElement;
+    for (const [value, label] of sides) side.append(h("option", { value, text: label }));
+    side.value = peer.side;
+    side.addEventListener("change", () =>
+      void Bridge.linkPeerUpdate(peer.id, { side: side.value as LinkSide }).then(refreshSoon));
+    const address = h("input", {
+      type: "text", value: peer.address, placeholder: "192.168.1.20", style: "flex:1 1 auto;min-width:0",
+    }) as HTMLInputElement;
+    const saveAddress = h("button", { text: t("Save") });
+    saveAddress.addEventListener("click", () =>
+      void Bridge.linkPeerUpdate(peer.id, { address: address.value.trim() }).then(refreshSoon));
+    // Two clicks: forgetting a computer cannot be undone without pairing again.
+    const forget = h("button", { text: t("Forget") }) as HTMLButtonElement;
+    let armed = 0;
+    forget.addEventListener("click", () => {
+      if (!armed) {
+        forget.textContent = t("Click again to forget");
+        armed = window.setTimeout(() => { armed = 0; forget.textContent = t("Forget"); }, 4000);
+        return;
+      }
+      window.clearTimeout(armed);
+      void Bridge.linkUnpair(peer.id).then(refreshSoon);
+    });
+    return [
+      h("div", { class: "row" }, connected, h("b", { style: "flex:1 1 auto;min-width:0", text: peer.name }),
+        h("span", { class: "hint", text: peer.connected ? t("Connected") : t("Not connected") }), forget),
+      h("div", { class: "row" },
+        h("label", { text: t("Its keyboard and mouse can control this computer") }),
+        toggle(peer.control, (v) => void Bridge.linkPeerUpdate(peer.id, { control: v }).then(refreshSoon)),
+      ),
+      h("div", { class: "row" }, h("label", { style: "min-width:104px", text: t("Where it sits") }), side),
+      h("div", { class: "row" }, h("label", { style: "min-width:104px", text: t("Address") }), address, saveAddress),
+    ];
+  };
+
+  function describe(info: LinkInfo | null) {
+    if (!info) return;
+    dotEl.style.background = info.error ? "#f4505e" : info.listening ? "#22c55e" : "#6b7079";
+    status.textContent = info.error
+      ?? (info.listening ? t("Listening on port {port}", { port: info.port }) : t("Turn the pill on to listen."));
+    way.textContent = info.shortcut
+      ? t("Push the pointer against the edge of the screen to use the computer beside it. {shortcut} brings the keyboard and mouse back to this computer.", { shortcut: info.shortcut })
+      : "";
+    clear(peersBox);
+    if (info.peers.length === 0) peersBox.append(h("div", { class: "hint", text: t("No computer is paired yet.") }));
+    for (const peer of info.peers) peersBox.append(...peerRows(peer));
+  }
+
+  const say = (text: string, bad = false) => {
+    clear(pairing);
+    pairing.append(h("div", { class: "hint", style: bad ? "color:#f4505e" : "", text }));
+  };
+  const wait = h("button", { text: t("Wait for the other computer") }) as HTMLButtonElement;
+  const callAddress = h("input", {
+    type: "text", placeholder: "192.168.1.20", style: "flex:1 1 auto;min-width:0",
+  }) as HTMLInputElement;
+  const callOther = h("button", { text: t("Call the other computer") }) as HTMLButtonElement;
+  wait.addEventListener("click", async () => {
+    try {
+      const address = await Bridge.linkPairListen();
+      say(t("On the other computer, choose Call the other computer and enter {address}.", { address }));
+    } catch (err) {
+      say(String(err), true);
+    }
+  });
+  callOther.addEventListener("click", async () => {
+    try {
+      await Bridge.linkPairCall(callAddress.value.trim());
+      say(t("Calling…"));
+    } catch (err) {
+      say(String(err), true);
+    }
+  });
+  linkPairingListener = (step) => {
+    if (step.stage === "code") {
+      const yes = h("button", { text: t("They match") });
+      const no = h("button", { text: t("Cancel") });
+      yes.addEventListener("click", () => {
+        void Bridge.linkPairAnswer(true);
+        say(t("Waiting for the other computer…"));
+      });
+      no.addEventListener("click", () => {
+        void Bridge.linkPairAnswer(false);
+        clear(pairing);
+      });
+      clear(pairing);
+      pairing.append(
+        h("div", { class: "hint", text: t("{name}: both screens must show the same number. Confirm on both computers only if they match.", { name: step.name ?? "" }) }),
+        h("div", { style: "font-size:26px;font-weight:600;letter-spacing:2px;padding:6px 0", text: step.code ?? "" }),
+        h("div", { class: "row" }, yes, no),
+      );
+    } else if (step.stage === "paired") {
+      say(t("Paired with {name}. Its keyboard and mouse cannot control this computer until you allow it below.", { name: step.name ?? "" }));
+      refreshSoon();
+    } else {
+      say(step.error ?? "", true);
+    }
+  };
+
+  refresh();
+  return [
+    h("div", { class: "row" }, dotEl, status),
+    way,
+    h("div", { class: "row" }, h("label", { text: t("Pair a computer") }), wait),
+    h("div", { class: "row" }, callAddress, callOther),
+    pairing,
+    peersBox,
+  ];
+}
+
 function alertsRows(): HTMLElement[] {
   const port = h("input", {
     type: "number", min: "1024", max: "65535", value: String(settings.alertsPort), style: "width:96px",
@@ -1222,6 +1367,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
     if (def.id === "integration_finance") rows.append(...financeFolderRows());
     if (def.id === "integration_calendar") rows.append(...meetingCardRows());
     if (def.id === "integration_alerts") rows.append(...alertsRows());
+    if (def.id === "integration_link") rows.append(...linkRows());
     if (def.id === "integration_system") {
       rows.append(
         h("div", { class: "row" },
@@ -1836,6 +1982,7 @@ async function main() {
   });
 
   void onEvent<ShortcutsReport>("shortcuts-status", (fresh) => shortcutsListener?.report(fresh));
+  void onEvent<LinkPairing>("link-pairing", (step) => linkPairingListener?.(step));
   void onEvent<Settings>("settings-changed", (s) => {
     const before = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;
     settings = { ...settings, ...s };

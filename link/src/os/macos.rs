@@ -20,7 +20,7 @@
 
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, AtomicU8, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::node::{Backend, InputSender};
@@ -148,7 +148,9 @@ struct Shared {
     push: Mutex<Push>,
     movement: Mutex<Movement>,
     bounds: Mutex<Option<(Bounds, Instant)>>,
-    sender: OnceLock<InputSender>,
+    /// Where what the tap sees goes. None while Link is off: the tap is then
+    /// switched off too.
+    sender: RwLock<Option<InputSender>>,
 }
 
 static SHARED: Shared = Shared {
@@ -158,7 +160,7 @@ static SHARED: Shared = Shared {
     push: Mutex::new(Push::new()),
     movement: Mutex::new(Movement::new()),
     bounds: Mutex::new(None),
-    sender: OnceLock::new(),
+    sender: RwLock::new(None),
 };
 
 /// Scroll this Mac was asked to act on, for `trace`: how many, and how many
@@ -176,8 +178,10 @@ pub fn trace() -> String {
 }
 
 fn send(input: Input) {
-    if let Some(sender) = SHARED.sender.get() {
-        sender.send(input);
+    if let Ok(sender) = SHARED.sender.read() {
+        if let Some(sender) = sender.as_ref() {
+            sender.send(input);
+        }
     }
 }
 
@@ -393,14 +397,34 @@ pub fn permissions() -> (bool, bool) {
     unsafe { (AXIsProcessTrusted() != 0, CGPreflightPostEventAccess()) }
 }
 
-/// Starts the tap on a thread of its own and hands what it sees to `sender`.
-/// Once per process. Fails without the Accessibility permission.
+/// Stops watching: gives this Mac its input back if it was withheld, and
+/// switches the tap off, so nothing here runs on a mouse movement any more.
+/// `watch` switches it back on.
+pub fn stop() {
+    give_back(None);
+    if let Ok(mut sender) = SHARED.sender.write() {
+        *sender = None;
+    }
+    let tap = SHARED.tap.load(Ordering::SeqCst);
+    if !tap.is_null() {
+        unsafe { CGEventTapEnable(tap, false) };
+    }
+}
+
+/// Hands what the tap sees to `sender`, starting the tap on a thread of its
+/// own the first time and switching it back on after a `stop`. Fails without
+/// the Accessibility permission.
 pub fn watch(sender: InputSender) -> Result<(), &'static str> {
     if !permissions().0 {
         return Err("no Accessibility permission: grant it to the program that starts this one, in System Settings, Privacy & Security");
     }
-    if SHARED.sender.set(sender).is_err() {
-        return Err("the tap is already running");
+    if let Ok(mut current) = SHARED.sender.write() {
+        *current = Some(sender);
+    }
+    let tap = SHARED.tap.load(Ordering::SeqCst);
+    if !tap.is_null() {
+        unsafe { CGEventTapEnable(tap, true) };
+        return Ok(());
     }
     let (started, result) = std::sync::mpsc::channel();
     std::thread::Builder::new()

@@ -139,6 +139,11 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// Where the other machine is on the network, as this one saw it.
+    pub fn remote_address(&self) -> SocketAddr {
+        self.conn.remote_address()
+    }
+
     /// The digits as the user reads them: "042 917".
     pub fn code_text(&self) -> String {
         format!("{:03} {:03}", self.code / 1000, self.code % 1000)

@@ -54,6 +54,8 @@ test("the catalog holds the Mac's pills with the Claude Code label for Windows a
     ["integration_calendar", "Calendar", "#F472B6", "service", "Meetings"],
     ["integration_alerts", "Alerts", "#F97316", "service", "Monitoring"],
     ["integration_system", "System", "#22D3EE", "service", "This computer"],
+    // Windows, Linux and macOS: the engine is in link/ (src-tauri/src/link.rs).
+    ["integration_link", "Link", "#A78BFA", "service", "One keyboard and mouse"],
   ];
   assert.deepEqual(
     PILL_CATALOG.map((p) => [p.id, p.name, p.color, p.category, p.subtitle]),
@@ -385,5 +387,38 @@ test("the Alerts card lists what is still wrong: a click opens its page, ✕ tak
   // The port taken: the idle card says so.
   State.integrations[id] = { data: {}, error: "Port 9797 is already in use", loaded: false, configured: true };
   assert.ok(renderIntegrationCard(task, { openSettings() {} }).textContent.includes("Port 9797 is already in use"));
+  delete State.integrations[id];
+});
+
+test("the Link card says which computer has the keyboard, and shows the way back while another does", () => {
+  const id = "integration_link";
+  const task = { id, name: "Link", color: "#A78BFA", steps: [], state: "idle" };
+  const peers = [{ name: "PC du salon", up: true }, { name: "Portable", up: false }];
+  const show = (data) => {
+    State.integrations[id] = { data, error: null, loaded: true, configured: true };
+    return renderIntegrationCard(task, { openSettings() {} }).textContent;
+  };
+
+  // At home: no shortcut on screen, and each paired computer with whether it is connected.
+  const home = show({ listening: true, state: "local", with: null, peers, shortcut: "Control+Option+Escape" });
+  assert.ok(home.includes("The keyboard and mouse are on this computer"));
+  assert.ok(!home.includes("Control+Option+Escape"));
+  assert.ok(home.includes("PC du salon") && home.includes("Portable"));
+  assert.ok(home.includes("Connected") && home.includes("Not connected"));
+  assert.ok(home.includes("One keyboard and mouse"));
+
+  // This computer's keyboard is on another one: its name, and how to come back.
+  const away = show({ listening: true, state: "driving", with: "PC du salon", peers, shortcut: "Control+Option+Escape" });
+  assert.ok(away.includes("Using PC du salon"));
+  assert.ok(away.includes("Control+Option+Escape"));
+
+  // Another computer's keyboard is on this one.
+  const driven = show({ listening: true, state: "driven", with: "PC du salon", peers, shortcut: "Control+Alt+Escape" });
+  assert.ok(driven.includes("PC du salon is using this computer"));
+  assert.ok(driven.includes("Control+Alt+Escape"));
+
+  // Not running (the port taken, no permission): the idle card says why.
+  State.integrations[id] = { data: {}, error: "Port 47800 is already in use", loaded: false, configured: true };
+  assert.ok(renderIntegrationCard(task, { openSettings() {} }).textContent.includes("Port 47800 is already in use"));
   delete State.integrations[id];
 });

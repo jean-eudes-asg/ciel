@@ -157,6 +157,11 @@ export const PILL_CATALOG: readonly PillDefinition[] = [
   // (src-tauri/src/system.rs). Not on the Mac.
   { id: "integration_system", name: "System", color: "#22D3EE", category: "service",
     subtitle: N_("This computer"), source: "n8n", support: "yes", connect: none },
+  // One keyboard and mouse for the computers the user paired
+  // (src-tauri/src/link.rs, and the engine in link/). Offered everywhere: on
+  // Linux, which has no back end yet, the pill says so.
+  { id: "integration_link", name: "Link", color: "#A78BFA", category: "service",
+    subtitle: N_("One keyboard and mouse"), source: "n8n", support: "yes", connect: none },
 ];
 
 /** The always-on pill unless the user picks another workspace tool. */

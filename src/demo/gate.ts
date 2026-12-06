@@ -33,6 +33,7 @@ const REFUSED: ReadonlySet<string> = new Set([
   "ingest_file", "recap_save_png", "secret_set", "secret_clear", "hooks_preview", "hooks_apply",
   "agent_hooks_preview", "agent_hooks_apply", "status_line_preview", "status_line_apply", "local_connect",
   "wallpaper_set_desktop", "wallpaper_set_lock_screen", "wallpaper_photos_fetch",
+  "link_peer_update", "link_unpair", "link_pair_listen", "link_pair_call", "link_pair_answer",
 ]);
 
 /** Events from Rust that would put real data on the demo's screen. */

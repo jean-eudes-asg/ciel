@@ -10989,6 +10989,358 @@
    "id": {
     "other": "{count} butuh Anda"
    }
+  },
+  "This computer's key could not be read from the keychain.": {
+   "zh-Hans": "无法从钥匙串读取这台电脑的密钥。",
+   "hi": "इस कंप्यूटर की कुंजी कीचेन से नहीं पढ़ी जा सकी।",
+   "es": "No se pudo leer la clave de este equipo del llavero.",
+   "ar": "تعذّرت قراءة مفتاح هذا الحاسوب من سلسلة المفاتيح.",
+   "fr": "La clé de cet ordinateur n'a pas pu être lue dans le trousseau.",
+   "bn": "এই কম্পিউটারের কী কিচেইন থেকে পড়া যায়নি।",
+   "pt-BR": "Não foi possível ler a chave deste computador nas chaves.",
+   "ru": "Не удалось прочитать ключ этого компьютера из связки ключей.",
+   "id": "Kunci komputer ini tidak dapat dibaca dari keychain."
+  },
+  "Ciel needs the Accessibility permission to share this keyboard and mouse.": {
+   "zh-Hans": "Ciel 需要“辅助功能”权限才能共享这套键盘和鼠标。",
+   "hi": "इस कीबोर्ड और माउस को साझा करने के लिए Ciel को एक्सेसिबिलिटी की अनुमति चाहिए।",
+   "es": "Ciel necesita el permiso de Accesibilidad para compartir este teclado y ratón.",
+   "ar": "يحتاج Ciel إلى إذن إمكانية الوصول لمشاركة لوحة المفاتيح والماوس هذين.",
+   "fr": "Ciel a besoin de l'autorisation Accessibilité pour partager ce clavier et cette souris.",
+   "bn": "এই কিবোর্ড ও মাউস ভাগ করতে Ciel-এর অ্যাক্সেসিবিলিটি অনুমতি দরকার।",
+   "pt-BR": "O Ciel precisa da permissão de Acessibilidade para compartilhar este teclado e mouse.",
+   "ru": "Ciel нужно разрешение «Универсальный доступ», чтобы делиться этой клавиатурой и мышью.",
+   "id": "Ciel memerlukan izin Aksesibilitas untuk membagikan keyboard dan mouse ini."
+  },
+  "Link could not start.": {
+   "zh-Hans": "Link 无法启动。",
+   "hi": "Link शुरू नहीं हो सका।",
+   "es": "Link no pudo iniciarse.",
+   "ar": "تعذّر بدء Link.",
+   "fr": "Link n'a pas pu démarrer.",
+   "bn": "Link চালু হতে পারেনি।",
+   "pt-BR": "O Link não pôde iniciar.",
+   "ru": "Не удалось запустить Link.",
+   "id": "Link tidak dapat dimulai."
+  },
+  "One of the two computers said no.": {
+   "zh-Hans": "两台电脑中有一台拒绝了。",
+   "hi": "दोनों में से एक कंप्यूटर ने मना कर दिया।",
+   "es": "Uno de los dos equipos dijo que no.",
+   "ar": "أحد الحاسوبين رفض.",
+   "fr": "L'un des deux ordinateurs a dit non.",
+   "bn": "দুটি কম্পিউটারের একটি না বলেছে।",
+   "pt-BR": "Um dos dois computadores disse não.",
+   "ru": "Один из двух компьютеров ответил «нет».",
+   "id": "Salah satu dari dua komputer menolak."
+  },
+  "The other computer did not answer.": {
+   "zh-Hans": "另一台电脑没有应答。",
+   "hi": "दूसरे कंप्यूटर ने जवाब नहीं दिया।",
+   "es": "El otro equipo no respondió.",
+   "ar": "الحاسوب الآخر لم يُجب.",
+   "fr": "L'autre ordinateur n'a pas répondu.",
+   "bn": "অন্য কম্পিউটারটি সাড়া দেয়নি।",
+   "pt-BR": "O outro computador não respondeu.",
+   "ru": "Другой компьютер не ответил.",
+   "id": "Komputer lainnya tidak menjawab."
+  },
+  "The pairing did not go through.": {
+   "zh-Hans": "配对未能完成。",
+   "hi": "पेयरिंग पूरी नहीं हुई।",
+   "es": "El emparejamiento no se completó.",
+   "ar": "لم يكتمل الاقتران.",
+   "fr": "L'appairage n'a pas abouti.",
+   "bn": "পেয়ারিং সম্পন্ন হয়নি।",
+   "pt-BR": "O emparelhamento não foi concluído.",
+   "ru": "Сопряжение не состоялось.",
+   "id": "Pemasangan tidak berhasil."
+  },
+  "Link does not work on Linux yet.": {
+   "zh-Hans": "Link 尚不支持 Linux。",
+   "hi": "Link अभी Linux पर काम नहीं करता।",
+   "es": "Link aún no funciona en Linux.",
+   "ar": "Link لا يعمل على Linux بعد.",
+   "fr": "Link ne fonctionne pas encore sous Linux.",
+   "bn": "Link এখনও Linux-এ কাজ করে না।",
+   "pt-BR": "O Link ainda não funciona no Linux.",
+   "ru": "Link пока не работает в Linux.",
+   "id": "Link belum berfungsi di Linux."
+  },
+  "Enter the other computer's address.": {
+   "zh-Hans": "请输入另一台电脑的地址。",
+   "hi": "दूसरे कंप्यूटर का पता दर्ज करें।",
+   "es": "Introduce la dirección del otro equipo.",
+   "ar": "أدخل عنوان الحاسوب الآخر.",
+   "fr": "Saisissez l'adresse de l'autre ordinateur.",
+   "bn": "অন্য কম্পিউটারের ঠিকানা লিখুন।",
+   "pt-BR": "Digite o endereço do outro computador.",
+   "ru": "Введите адрес другого компьютера.",
+   "id": "Masukkan alamat komputer lainnya."
+  },
+  "One keyboard and mouse": {
+   "zh-Hans": "一套键盘和鼠标",
+   "hi": "एक कीबोर्ड और माउस",
+   "es": "Un teclado y un ratón",
+   "ar": "لوحة مفاتيح وماوس واحدان",
+   "fr": "Un clavier et une souris",
+   "bn": "একটি কিবোর্ড ও মাউস",
+   "pt-BR": "Um teclado e um mouse",
+   "ru": "Одна клавиатура и мышь",
+   "id": "Satu keyboard dan mouse"
+  },
+  "Push the pointer against the edge of the screen to use the computer beside it. {shortcut} brings the keyboard and mouse back to this computer.": {
+   "zh-Hans": "把指针推到屏幕边缘，即可使用旁边的电脑。按 {shortcut} 可让键盘和鼠标回到这台电脑。",
+   "hi": "बगल के कंप्यूटर का उपयोग करने के लिए पॉइंटर को स्क्रीन के किनारे पर धकेलें। {shortcut} कीबोर्ड और माउस को इस कंप्यूटर पर वापस लाता है।",
+   "es": "Empuja el puntero contra el borde de la pantalla para usar el equipo de al lado. {shortcut} devuelve el teclado y el ratón a este equipo.",
+   "ar": "ادفع المؤشر نحو حافة الشاشة لاستخدام الحاسوب المجاور. {shortcut} يعيد لوحة المفاتيح والماوس إلى هذا الحاسوب.",
+   "fr": "Poussez le pointeur contre le bord de l'écran pour utiliser l'ordinateur d'à côté. {shortcut} ramène le clavier et la souris sur cet ordinateur.",
+   "bn": "পাশের কম্পিউটার ব্যবহার করতে পয়েন্টারটি স্ক্রিনের কিনারায় ঠেলুন। {shortcut} কিবোর্ড ও মাউসকে এই কম্পিউটারে ফিরিয়ে আনে।",
+   "pt-BR": "Empurre o ponteiro contra a borda da tela para usar o computador ao lado. {shortcut} traz o teclado e o mouse de volta para este computador.",
+   "ru": "Прижмите указатель к краю экрана, чтобы работать на соседнем компьютере. {shortcut} возвращает клавиатуру и мышь на этот компьютер.",
+   "id": "Dorong penunjuk ke tepi layar untuk memakai komputer di sebelahnya. {shortcut} mengembalikan keyboard dan mouse ke komputer ini."
+  },
+  "Wait for the other computer": {
+   "zh-Hans": "等待另一台电脑",
+   "hi": "दूसरे कंप्यूटर की प्रतीक्षा करें",
+   "es": "Esperar al otro equipo",
+   "ar": "انتظار الحاسوب الآخر",
+   "fr": "Attendre l'autre ordinateur",
+   "bn": "অন্য কম্পিউটারের জন্য অপেক্ষা করুন",
+   "pt-BR": "Aguardar o outro computador",
+   "ru": "Ждать другой компьютер",
+   "id": "Tunggu komputer lainnya"
+  },
+  "Call the other computer": {
+   "zh-Hans": "呼叫另一台电脑",
+   "hi": "दूसरे कंप्यूटर को कॉल करें",
+   "es": "Llamar al otro equipo",
+   "ar": "الاتصال بالحاسوب الآخر",
+   "fr": "Appeler l'autre ordinateur",
+   "bn": "অন্য কম্পিউটারকে কল করুন",
+   "pt-BR": "Chamar o outro computador",
+   "ru": "Вызвать другой компьютер",
+   "id": "Panggil komputer lainnya"
+  },
+  "On the other computer, choose Call the other computer and enter {address}.": {
+   "zh-Hans": "在另一台电脑上选择“呼叫另一台电脑”，并输入 {address}。",
+   "hi": "दूसरे कंप्यूटर पर «दूसरे कंप्यूटर को कॉल करें» चुनें और {address} दर्ज करें।",
+   "es": "En el otro equipo, elige «Llamar al otro equipo» e introduce {address}.",
+   "ar": "على الحاسوب الآخر، اختر «الاتصال بالحاسوب الآخر» وأدخل {address}.",
+   "fr": "Sur l'autre ordinateur, choisissez « Appeler l'autre ordinateur » et saisissez {address}.",
+   "bn": "অন্য কম্পিউটারে «অন্য কম্পিউটারকে কল করুন» বেছে নিয়ে {address} লিখুন।",
+   "pt-BR": "No outro computador, escolha “Chamar o outro computador” e digite {address}.",
+   "ru": "На другом компьютере выберите «Вызвать другой компьютер» и введите {address}.",
+   "id": "Di komputer lainnya, pilih “Panggil komputer lainnya” lalu masukkan {address}."
+  },
+  "{name}: both screens must show the same number. Confirm on both computers only if they match.": {
+   "zh-Hans": "{name}：两个屏幕必须显示相同的数字。只有数字一致时才在两台电脑上确认。",
+   "hi": "{name}: दोनों स्क्रीन पर एक ही संख्या दिखनी चाहिए। दोनों कंप्यूटरों पर तभी पुष्टि करें जब वे मेल खाएँ।",
+   "es": "{name}: ambas pantallas deben mostrar el mismo número. Confirma en los dos equipos solo si coinciden.",
+   "ar": "{name}: يجب أن تعرض الشاشتان الرقم نفسه. أكّد على الحاسوبين فقط إذا تطابقا.",
+   "fr": "{name} : les deux écrans doivent afficher le même nombre. Ne confirmez sur les deux ordinateurs que s'ils sont identiques.",
+   "bn": "{name}: দুটি স্ক্রিনে একই সংখ্যা দেখাতে হবে। মিললে তবেই দুটি কম্পিউটারে নিশ্চিত করুন।",
+   "pt-BR": "{name}: as duas telas devem mostrar o mesmo número. Confirme nos dois computadores somente se forem iguais.",
+   "ru": "{name}: на обоих экранах должно быть одно и то же число. Подтверждайте на обоих компьютерах, только если числа совпадают.",
+   "id": "{name}: kedua layar harus menampilkan angka yang sama. Konfirmasi di kedua komputer hanya jika cocok."
+  },
+  "They match": {
+   "zh-Hans": "数字一致",
+   "hi": "वे मेल खाती हैं",
+   "es": "Coinciden",
+   "ar": "متطابقان",
+   "fr": "Ils sont identiques",
+   "bn": "মিলেছে",
+   "pt-BR": "São iguais",
+   "ru": "Совпадают",
+   "id": "Cocok"
+  },
+  "Paired with {name}. Its keyboard and mouse cannot control this computer until you allow it below.": {
+   "zh-Hans": "已与 {name} 配对。在你于下方允许之前，它的键盘和鼠标无法控制这台电脑。",
+   "hi": "{name} के साथ पेयर हो गया। जब तक आप नीचे अनुमति नहीं देते, इसका कीबोर्ड और माउस इस कंप्यूटर को नियंत्रित नहीं कर सकते।",
+   "es": "Emparejado con {name}. Su teclado y su ratón no podrán controlar este equipo hasta que lo permitas abajo.",
+   "ar": "تم الاقتران مع {name}. لن تتمكن لوحة مفاتيحه وماوسه من التحكم بهذا الحاسوب حتى تسمح بذلك أدناه.",
+   "fr": "Appairé avec {name}. Son clavier et sa souris ne pourront pas contrôler cet ordinateur tant que vous ne l'autorisez pas ci-dessous.",
+   "bn": "{name}-এর সঙ্গে পেয়ার হয়েছে। আপনি নিচে অনুমতি না দেওয়া পর্যন্ত এর কিবোর্ড ও মাউস এই কম্পিউটার নিয়ন্ত্রণ করতে পারবে না।",
+   "pt-BR": "Emparelhado com {name}. O teclado e o mouse dele não poderão controlar este computador até você permitir abaixo.",
+   "ru": "Сопряжено с {name}. Его клавиатура и мышь не смогут управлять этим компьютером, пока вы не разрешите это ниже.",
+   "id": "Dipasangkan dengan {name}. Keyboard dan mouse-nya tidak dapat mengendalikan komputer ini sampai Anda mengizinkannya di bawah."
+  },
+  "No computer is paired yet.": {
+   "zh-Hans": "尚未配对任何电脑。",
+   "hi": "अभी तक कोई कंप्यूटर पेयर नहीं है।",
+   "es": "Aún no hay ningún equipo emparejado.",
+   "ar": "لا يوجد حاسوب مقترن بعد.",
+   "fr": "Aucun ordinateur n'est encore appairé.",
+   "bn": "এখনও কোনো কম্পিউটার পেয়ার করা হয়নি।",
+   "pt-BR": "Nenhum computador emparelhado ainda.",
+   "ru": "Пока нет сопряжённых компьютеров.",
+   "id": "Belum ada komputer yang dipasangkan."
+  },
+  "Its keyboard and mouse can control this computer": {
+   "zh-Hans": "它的键盘和鼠标可以控制这台电脑",
+   "hi": "इसका कीबोर्ड और माउस इस कंप्यूटर को नियंत्रित कर सकते हैं",
+   "es": "Su teclado y su ratón pueden controlar este equipo",
+   "ar": "يمكن للوحة مفاتيحه وماوسه التحكم بهذا الحاسوب",
+   "fr": "Son clavier et sa souris peuvent contrôler cet ordinateur",
+   "bn": "এর কিবোর্ড ও মাউস এই কম্পিউটার নিয়ন্ত্রণ করতে পারে",
+   "pt-BR": "O teclado e o mouse dele podem controlar este computador",
+   "ru": "Его клавиатура и мышь могут управлять этим компьютером",
+   "id": "Keyboard dan mouse-nya dapat mengendalikan komputer ini"
+  },
+  "Where it sits": {
+   "zh-Hans": "它的位置",
+   "hi": "यह कहाँ रखा है",
+   "es": "Dónde está",
+   "ar": "موضعه",
+   "fr": "Où il se trouve",
+   "bn": "এটি কোথায় আছে",
+   "pt-BR": "Onde ele fica",
+   "ru": "Где он стоит",
+   "id": "Letaknya"
+  },
+  "Not beside this computer": {
+   "zh-Hans": "不在这台电脑旁边",
+   "hi": "इस कंप्यूटर के बगल में नहीं",
+   "es": "No está junto a este equipo",
+   "ar": "ليس بجوار هذا الحاسوب",
+   "fr": "Pas à côté de cet ordinateur",
+   "bn": "এই কম্পিউটারের পাশে নয়",
+   "pt-BR": "Não está ao lado deste computador",
+   "ru": "Не рядом с этим компьютером",
+   "id": "Tidak di sebelah komputer ini"
+  },
+  "On the left": {
+   "zh-Hans": "在左边",
+   "hi": "बाईं ओर",
+   "es": "A la izquierda",
+   "ar": "على اليسار",
+   "fr": "À gauche",
+   "bn": "বাঁ দিকে",
+   "pt-BR": "À esquerda",
+   "ru": "Слева",
+   "id": "Di kiri"
+  },
+  "On the right": {
+   "zh-Hans": "在右边",
+   "hi": "दाईं ओर",
+   "es": "A la derecha",
+   "ar": "على اليمين",
+   "fr": "À droite",
+   "bn": "ডান দিকে",
+   "pt-BR": "À direita",
+   "ru": "Справа",
+   "id": "Di kanan"
+  },
+  "Above": {
+   "zh-Hans": "在上方",
+   "hi": "ऊपर",
+   "es": "Arriba",
+   "ar": "في الأعلى",
+   "fr": "Au-dessus",
+   "bn": "উপরে",
+   "pt-BR": "Acima",
+   "ru": "Сверху",
+   "id": "Di atas"
+  },
+  "Below": {
+   "zh-Hans": "在下方",
+   "hi": "नीचे",
+   "es": "Abajo",
+   "ar": "في الأسفل",
+   "fr": "En dessous",
+   "bn": "নিচে",
+   "pt-BR": "Abaixo",
+   "ru": "Снизу",
+   "id": "Di bawah"
+  },
+  "Forget": {
+   "zh-Hans": "忘记",
+   "hi": "भूल जाएँ",
+   "es": "Olvidar",
+   "ar": "نسيان",
+   "fr": "Oublier",
+   "bn": "ভুলে যান",
+   "pt-BR": "Esquecer",
+   "ru": "Забыть",
+   "id": "Lupakan"
+  },
+  "Click again to forget": {
+   "zh-Hans": "再点一次以忘记",
+   "hi": "भूलने के लिए फिर क्लिक करें",
+   "es": "Haz clic de nuevo para olvidar",
+   "ar": "انقر مجددًا للنسيان",
+   "fr": "Cliquez encore pour oublier",
+   "bn": "ভুলে যেতে আবার ক্লিক করুন",
+   "pt-BR": "Clique de novo para esquecer",
+   "ru": "Нажмите ещё раз, чтобы забыть",
+   "id": "Klik lagi untuk melupakan"
+  },
+  "Calling…": {
+   "zh-Hans": "正在呼叫…",
+   "hi": "कॉल हो रही है…",
+   "es": "Llamando…",
+   "ar": "جارٍ الاتصال…",
+   "fr": "Appel en cours…",
+   "bn": "কল করা হচ্ছে…",
+   "pt-BR": "Chamando…",
+   "ru": "Вызов…",
+   "id": "Memanggil…"
+  },
+  "Waiting for the other computer…": {
+   "zh-Hans": "正在等待另一台电脑…",
+   "hi": "दूसरे कंप्यूटर की प्रतीक्षा है…",
+   "es": "Esperando al otro equipo…",
+   "ar": "بانتظار الحاسوب الآخر…",
+   "fr": "En attente de l'autre ordinateur…",
+   "bn": "অন্য কম্পিউটারের অপেক্ষায়…",
+   "pt-BR": "Aguardando o outro computador…",
+   "ru": "Ожидание другого компьютера…",
+   "id": "Menunggu komputer lainnya…"
+  },
+  "Pair a computer": {
+   "zh-Hans": "配对一台电脑",
+   "hi": "कंप्यूटर पेयर करें",
+   "es": "Emparejar un equipo",
+   "ar": "اقتران حاسوب",
+   "fr": "Appairer un ordinateur",
+   "bn": "একটি কম্পিউটার পেয়ার করুন",
+   "pt-BR": "Emparelhar um computador",
+   "ru": "Сопрячь компьютер",
+   "id": "Pasangkan komputer"
+  },
+  "The keyboard and mouse are on this computer": {
+   "zh-Hans": "键盘和鼠标在这台电脑上",
+   "hi": "कीबोर्ड और माउस इस कंप्यूटर पर हैं",
+   "es": "El teclado y el ratón están en este equipo",
+   "ar": "لوحة المفاتيح والماوس على هذا الحاسوب",
+   "fr": "Le clavier et la souris sont sur cet ordinateur",
+   "bn": "কিবোর্ড ও মাউস এই কম্পিউটারে আছে",
+   "pt-BR": "O teclado e o mouse estão neste computador",
+   "ru": "Клавиатура и мышь на этом компьютере",
+   "id": "Keyboard dan mouse ada di komputer ini"
+  },
+  "Using {name}": {
+   "zh-Hans": "正在使用 {name}",
+   "hi": "{name} का उपयोग हो रहा है",
+   "es": "Usando {name}",
+   "ar": "جارٍ استخدام {name}",
+   "fr": "Utilisation de {name}",
+   "bn": "{name} ব্যবহার করা হচ্ছে",
+   "pt-BR": "Usando {name}",
+   "ru": "Управление: {name}",
+   "id": "Memakai {name}"
+  },
+  "{name} is using this computer": {
+   "zh-Hans": "{name} 正在使用这台电脑",
+   "hi": "{name} इस कंप्यूटर का उपयोग कर रहा है",
+   "es": "{name} está usando este equipo",
+   "ar": "{name} يستخدم هذا الحاسوب",
+   "fr": "{name} utilise cet ordinateur",
+   "bn": "{name} এই কম্পিউটার ব্যবহার করছে",
+   "pt-BR": "{name} está usando este computador",
+   "ru": "{name} управляет этим компьютером",
+   "id": "{name} sedang memakai komputer ini"
   }
  }
 }
