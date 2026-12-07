@@ -11341,6 +11341,28 @@
    "pt-BR": "{name} está usando este computador",
    "ru": "{name} управляет этим компьютером",
    "id": "{name} sedang memakai komputer ini"
+  },
+  "Share the clipboard with it": {
+   "zh-Hans": "与它共享剪贴板",
+   "hi": "इसके साथ क्लिपबोर्ड साझा करें",
+   "es": "Compartir el portapapeles con él",
+   "ar": "مشاركة الحافظة معه",
+   "fr": "Partager le presse-papiers avec lui",
+   "bn": "এর সঙ্গে ক্লিপবোর্ড ভাগ করুন",
+   "pt-BR": "Compartilhar a área de transferência com ele",
+   "ru": "Общий буфер обмена с ним",
+   "id": "Bagikan papan klip dengannya"
+  },
+  "What you copy follows the pointer: it reaches that computer when you go there, not before. Text and pictures; never files, or what a password manager marks private. Turn this on on both computers.": {
+   "zh-Hans": "你复制的内容跟随指针：只有当你移到那台电脑时才会传过去，不会提前。支持文字和图片；文件以及密码管理器标记为私密的内容绝不传送。请在两台电脑上都开启此项。",
+   "hi": "आप जो कॉपी करते हैं वह पॉइंटर के साथ चलता है: वह उस कंप्यूटर तक तभी पहुँचता है जब आप वहाँ जाते हैं, उससे पहले नहीं। टेक्स्ट और चित्र; फ़ाइलें या पासवर्ड मैनेजर द्वारा निजी चिह्नित सामग्री कभी नहीं। इसे दोनों कंप्यूटरों पर चालू करें।",
+   "es": "Lo que copias sigue al puntero: llega a ese equipo cuando vas a él, no antes. Texto e imágenes; nunca archivos ni lo que un gestor de contraseñas marca como privado. Actívalo en los dos equipos.",
+   "ar": "ما تنسخه يتبع المؤشر: يصل إلى ذلك الحاسوب عندما تنتقل إليه، لا قبل ذلك. نصوص وصور؛ لا ملفات أبدًا، ولا ما يعلّمه مدير كلمات المرور كخاص. فعّل هذا على الحاسوبين.",
+   "fr": "Ce que vous copiez suit le pointeur : il arrive sur cet ordinateur quand vous y allez, pas avant. Texte et images ; jamais de fichiers, ni ce qu'un gestionnaire de mots de passe marque comme privé. Activez-le sur les deux ordinateurs.",
+   "bn": "আপনি যা কপি করেন তা পয়েন্টারের সঙ্গে চলে: আপনি ওই কম্পিউটারে গেলে তবেই তা সেখানে পৌঁছায়, তার আগে নয়। টেক্সট ও ছবি; ফাইল বা পাসওয়ার্ড ম্যানেজার যা ব্যক্তিগত বলে চিহ্নিত করে তা কখনও নয়। দুটি কম্পিউটারেই এটি চালু করুন।",
+   "pt-BR": "O que você copia segue o ponteiro: chega àquele computador quando você vai até ele, não antes. Texto e imagens; nunca arquivos nem o que um gerenciador de senhas marca como privado. Ative isto nos dois computadores.",
+   "ru": "Скопированное следует за указателем: оно попадает на тот компьютер, когда вы переходите на него, не раньше. Текст и изображения; никогда файлы и то, что менеджер паролей помечает как личное. Включите это на обоих компьютерах.",
+   "id": "Yang Anda salin mengikuti penunjuk: sampai ke komputer itu saat Anda berpindah ke sana, bukan sebelumnya. Teks dan gambar; tidak pernah berkas, atau yang ditandai pribadi oleh pengelola kata sandi. Aktifkan ini di kedua komputer."
   }
  }
 }

@@ -13,11 +13,13 @@
 //   floods is slowed by its own connection's flow control;
 // - what goes to a peer leaves through a bounded outbox: a peer that stops
 //   reading is disconnected, the loop never waits on it;
-// - nothing runs on a timer unless this machine is driving or being driven.
+// - nothing runs on a timer unless this machine is driving or being driven;
+// - the clipboard is read, sent and written on tasks of their own (clips, at
+//   the end of this file): the loop only says when to ask for it.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -25,7 +27,7 @@ use tokio::sync::mpsc;
 
 use crate::identity::{Fingerprint, Identity};
 use crate::layout::{Layout, Machine};
-use crate::proto::{Caps, Datagram, Edge, Message, VERSION_MAJOR, VERSION_MINOR};
+use crate::proto::{clip_part_head, clip_parts, Caps, ClipAnswer, ClipKind, ClipLimits, ClipRequest, Datagram, Edge, Message, CLIP_PART_HEAD, MAX_CLIP_PARTS, VERSION_MAJOR, VERSION_MINOR};
 use crate::session::{Action, Inject, Input, Session, State};
 use crate::transport;
 use crate::Error;
@@ -38,6 +40,11 @@ const QUEUE: usize = 1024;
 const OUTBOX: usize = 256;
 /// How often the session's clock runs while it wants one.
 const TICK: Duration = Duration::from_millis(250);
+/// How long one clipboard may take to cross, a big picture included.
+const CLIP_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long after the pointer went back to the machine driving this one that
+/// machine may still be handed the clipboard: it asks as the pointer arrives.
+const CLIP_RETURN: Duration = Duration::from_secs(10);
 
 /// The system side of one machine: what withholds its own input and what acts
 /// on a peer's. Called from the loop, so each call must return at once: a back
@@ -50,6 +57,81 @@ pub trait Backend: Send + 'static {
     fn inject(&mut self, what: Inject);
 }
 
+/// One form of what was copied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipPart {
+    pub kind: ClipKind,
+    pub data: Vec<u8>,
+}
+
+/// What is on a clipboard, as it travels: one copy in one or more forms.
+/// Either text, with its formatted form beside it when the app that copied it
+/// gave one, or a picture.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Clip {
+    pub parts: Vec<ClipPart>,
+}
+
+impl Clip {
+    pub fn of(kind: ClipKind, data: Vec<u8>) -> Clip {
+        Clip { parts: vec![ClipPart { kind, data }] }
+    }
+
+    /// Adds a form, the builder's way.
+    pub fn with(mut self, kind: ClipKind, data: Vec<u8>) -> Clip {
+        self.parts.push(ClipPart { kind, data });
+        self
+    }
+
+    pub fn part(&self, kind: ClipKind) -> Option<&[u8]> {
+        self.parts.iter().find(|p| p.kind == kind).map(|p| p.data.as_slice())
+    }
+
+    /// What may travel of it under these limits: one form of each kind, none
+    /// empty or over its limit, and the formatted form only beside its text.
+    /// None when neither the text nor a picture is left.
+    fn within(self, limits: ClipLimits) -> Option<Clip> {
+        let mut kept: Vec<ClipPart> = Vec::new();
+        for part in self.parts {
+            let fits = !part.data.is_empty() && part.data.len() as u64 <= limits.of(part.kind) as u64;
+            if fits && kept.len() < MAX_CLIP_PARTS && !kept.iter().any(|k| k.kind == part.kind) {
+                kept.push(part);
+            }
+        }
+        let has = |kept: &[ClipPart], kind: ClipKind| kept.iter().any(|p| p.kind == kind);
+        if !has(&kept, ClipKind::Text) {
+            kept.retain(|p| p.kind != ClipKind::Html);
+        }
+        (has(&kept, ClipKind::Text) || has(&kept, ClipKind::Png)).then_some(Clip { parts: kept })
+    }
+
+    /// The bytes it takes in an answer, each form behind its head.
+    fn wire_len(&self) -> u64 {
+        self.parts.iter().map(|p| (CLIP_PART_HEAD + p.data.len()) as u64).sum()
+    }
+}
+
+/// This machine's clipboard. `read` and `write` may take time (a picture is
+/// encoded and decoded): they are called on threads of their own, never from
+/// the loop.
+pub trait Board: Send + Sync + 'static {
+    /// A number that changes each time the clipboard does. Costs nothing.
+    fn sequence(&self) -> u64;
+    /// What the clipboard holds, within the limits, in every form that
+    /// travels. None when it is empty, marked private by the app that copied
+    /// it, too big, or of a kind that does not travel.
+    fn read(&self, limits: ClipLimits) -> Option<Clip>;
+    /// Puts another machine's content on the clipboard. False if it could not.
+    fn write(&self, clip: Clip) -> bool;
+}
+
+/// The clipboard a node shares, and the most it takes from another machine.
+#[derive(Clone)]
+pub struct Clipboard {
+    pub board: Arc<dyn Board>,
+    pub limits: ClipLimits,
+}
+
 /// A paired machine as the loop knows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Known {
@@ -57,6 +139,10 @@ pub struct Known {
     pub fingerprint: Fingerprint,
     /// The user gave it the Control permission here.
     pub may_drive: bool,
+    /// The user gave it the Clipboard permission here: it is handed what is
+    /// copied here when the pointer goes there, and what is copied there is
+    /// put on this clipboard when the pointer comes from there.
+    pub may_clip: bool,
 }
 
 /// What the app shows.
@@ -76,11 +162,15 @@ pub struct Config {
     pub listen: SocketAddr,
     /// Answer addresses outside the local network too (a VPN's, for one).
     pub allow_public: bool,
+    /// None: this machine's clipboard stays out of it.
+    pub clipboard: Option<Clipboard>,
 }
 
 enum Event {
     Input(Input),
-    Up { machine: Machine, name: String, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8> },
+    Up { machine: Machine, name: String, caps: Caps, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8> },
+    /// Another machine's clipboard was put on this one's.
+    ClipArrived { from: Machine },
     Message { machine: Machine, link: usize, message: Message },
     Datagram { machine: Machine, link: usize, datagram: Datagram },
     Down { machine: Machine, link: usize },
@@ -113,10 +203,14 @@ impl Node {
         let mut session = Session::new(config.me);
         session.set_layout(layout);
 
-        tokio::spawn(accept_loop(endpoint.clone(), config.allow_public, known.clone(), config.name.clone(), net_tx.clone()));
+        let clips = config.clipboard.map(|c| Arc::new(Clips { board: c.board, limits: c.limits, known: known.clone(), open_to: Mutex::new(None), level: Mutex::new(HashMap::new()) }));
+        let caps = if clips.is_some() { Caps::CONTROL.with(Caps::CLIPBOARD) } else { Caps::CONTROL };
+        tokio::spawn(accept_loop(endpoint.clone(), config.allow_public, known.clone(), config.name.clone(), caps, net_tx.clone()));
         let running = Running {
             identity: Arc::new(config.identity),
             name: config.name,
+            caps,
+            clips,
             known,
             endpoint,
             session,
@@ -191,6 +285,8 @@ type Shared = Arc<RwLock<HashMap<Fingerprint, Known>>>;
 
 struct Peer {
     link: usize,
+    /// What it said it can do.
+    caps: Caps,
     /// This machine made the connection, rather than answered it.
     dialed: bool,
     conn: quinn::Connection,
@@ -200,6 +296,9 @@ struct Peer {
 struct Running {
     identity: Arc<Identity>,
     name: String,
+    /// What this machine says it can do.
+    caps: Caps,
+    clips: Option<Arc<Clips>>,
     known: Shared,
     endpoint: quinn::Endpoint,
     session: Session,
@@ -229,7 +328,9 @@ impl Running {
                 }
             }
             if self.session.state() != self.shown {
+                let before = self.shown;
                 self.shown = self.session.state();
+                self.pointer_moved(before, self.shown);
                 let _ = self.notices.send(Notice::State(self.shown));
             }
         }
@@ -248,11 +349,27 @@ impl Running {
                 let actions = self.session.local(input, now);
                 self.act(actions);
             }
-            Event::Up { machine, name, dialed, conn, send, recv, rest } => self.peer_up(machine, name, dialed, conn, send, recv, rest),
+            Event::Up { machine, name, caps, dialed, conn, send, recv, rest } => self.peer_up(machine, name, caps, dialed, conn, send, recv, rest),
             Event::Message { machine, link, message } => {
                 if self.peers.get(&machine).is_some_and(|p| p.link == link) {
+                    if message == Message::ClipChanged {
+                        // Only the machine driving this one says so usefully.
+                        if self.session.state() == State::Driven(machine) {
+                            self.ask_clipboard(machine);
+                        }
+                        return;
+                    }
                     let actions = self.session.message(machine, message, now);
                     self.act(actions);
+                }
+            }
+            Event::ClipArrived { from } => {
+                // The pointer went on to a third machine before the clipboard
+                // of the one it left got here: that machine asks again.
+                if let State::Driving(on) = self.session.state() {
+                    if on != from {
+                        self.act(vec![Action::Send(on, Message::ClipChanged)]);
+                    }
                 }
             }
             Event::Datagram { machine, link, datagram } => {
@@ -270,7 +387,7 @@ impl Running {
             Event::Connect { machine, addr } => {
                 let expected = self.known.read().ok().and_then(|k| k.values().find(|k| k.machine == machine).map(|k| k.fingerprint));
                 if let Some(expected) = expected {
-                    tokio::spawn(connect(self.identity.clone(), self.name.clone(), machine, addr, expected, self.net_tx.clone()));
+                    tokio::spawn(connect(self.identity.clone(), self.name.clone(), self.caps, machine, addr, expected, self.net_tx.clone()));
                 }
             }
             Event::SetKnown(list) => {
@@ -290,8 +407,41 @@ impl Running {
         }
     }
 
+    /// The pointer went from one machine to another: the clipboard follows it.
+    fn pointer_moved(&mut self, before: State, now: State) {
+        let Some(clips) = &self.clips else { return };
+        // Who may be handed this machine's clipboard: the machine the pointer
+        // is on, the one driving this machine, and for a moment the one the
+        // pointer just went back to.
+        let open = match (before, now) {
+            (_, State::Driving(m)) | (_, State::Driven(m)) => Some((m, None)),
+            (State::Driven(m), State::Local) => Some((m, Some(Instant::now() + CLIP_RETURN))),
+            (_, State::Local) => None,
+        };
+        if let Ok(mut open_to) = clips.open_to.lock() {
+            *open_to = open;
+        }
+        // The pointer came here from a machine, or left one this machine was
+        // driving: what was copied there is asked for.
+        let from = match (before, now) {
+            (_, State::Driven(m)) => Some(m),
+            (State::Driving(m), _) => Some(m),
+            _ => None,
+        };
+        if let Some(machine) = from {
+            self.ask_clipboard(machine);
+        }
+    }
+
+    fn ask_clipboard(&self, machine: Machine) {
+        let (Some(clips), Some(peer)) = (&self.clips, self.peers.get(&machine)) else { return };
+        if peer.caps.has(Caps::CLIPBOARD) && clips.may(machine) {
+            tokio::spawn(fetch_clipboard(clips.clone(), machine, peer.conn.clone(), self.net_tx.clone()));
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn peer_up(&mut self, machine: Machine, name: String, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8>) {
+    fn peer_up(&mut self, machine: Machine, name: String, caps: Caps, dialed: bool, conn: quinn::Connection, send: quinn::SendStream, recv: quinn::RecvStream, rest: Vec<u8>) {
         // Unpaired between its handshake and now: no.
         let Some(known) = self.known.read().ok().and_then(|k| k.values().find(|k| k.machine == machine).copied()) else {
             conn.close(1u32.into(), b"not paired");
@@ -314,7 +464,14 @@ impl Running {
         tokio::spawn(write_messages(send, waiting));
         tokio::spawn(read_messages(machine, link, conn.clone(), recv, rest, self.net_tx.clone()));
         tokio::spawn(read_datagrams(machine, link, conn.clone(), self.net_tx.clone()));
-        self.peers.insert(machine, Peer { link, dialed, conn, outbox });
+        if let Some(clips) = &self.clips {
+            // A new connection starts from nothing shared.
+            if let Ok(mut level) = clips.level.lock() {
+                level.remove(&machine);
+            }
+            tokio::spawn(serve_clipboard(clips.clone(), machine, conn.clone()));
+        }
+        self.peers.insert(machine, Peer { link, caps, dialed, conn, outbox });
         self.session.peer_connected(machine, may_drive);
         let _ = self.notices.send(Notice::PeerUp { machine, name });
     }
@@ -366,7 +523,7 @@ fn keeps_new(mine: &Fingerprint, theirs: &Fingerprint, current_dialed: bool, new
 
 // ── Tasks, one set per connection ─────────────────────────────────────────────
 
-async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Shared, name: String, net: mpsc::Sender<Event>) {
+async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Shared, name: String, caps: Caps, net: mpsc::Sender<Event>) {
     while let Some(incoming) = transport::accept(&endpoint, allow_public).await {
         let (known, name, net) = (known.clone(), name.clone(), net.clone());
         tokio::spawn(async move {
@@ -375,9 +532,9 @@ async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Share
                 conn.close(1u32.into(), b"not paired");
                 return;
             };
-            match greet(&conn, false, &name).await {
-                Ok((send, recv, name, rest)) => {
-                    let _ = net.send(Event::Up { machine, name, dialed: false, conn, send, recv, rest }).await;
+            match greet(&conn, false, &name, caps).await {
+                Ok((send, recv, name, caps, rest)) => {
+                    let _ = net.send(Event::Up { machine, name, caps, dialed: false, conn, send, recv, rest }).await;
                 }
                 Err(_) => conn.close(1u32.into(), b"no hello"),
             }
@@ -385,11 +542,11 @@ async fn accept_loop(endpoint: quinn::Endpoint, allow_public: bool, known: Share
     }
 }
 
-async fn connect(identity: Arc<Identity>, name: String, machine: Machine, addr: SocketAddr, expected: Fingerprint, net: mpsc::Sender<Event>) {
+async fn connect(identity: Arc<Identity>, name: String, caps: Caps, machine: Machine, addr: SocketAddr, expected: Fingerprint, net: mpsc::Sender<Event>) {
     let Ok(conn) = transport::connect(&identity, addr, expected).await else { return };
-    match greet(&conn, true, &name).await {
-        Ok((send, recv, name, rest)) => {
-            let _ = net.send(Event::Up { machine, name, dialed: true, conn, send, recv, rest }).await;
+    match greet(&conn, true, &name, caps).await {
+        Ok((send, recv, name, caps, rest)) => {
+            let _ = net.send(Event::Up { machine, name, caps, dialed: true, conn, send, recv, rest }).await;
         }
         Err(_) => conn.close(1u32.into(), b"no hello"),
     }
@@ -397,21 +554,22 @@ async fn connect(identity: Arc<Identity>, name: String, machine: Machine, addr: 
 
 /// Opens the stream messages travel on and exchanges Hello, within
 /// HELLO_TIMEOUT. The side that connected speaks first. Returns the stream, the
-/// other machine's name, and any bytes that arrived after its Hello.
-async fn greet(conn: &quinn::Connection, connected: bool, my_name: &str) -> Result<(quinn::SendStream, quinn::RecvStream, String, Vec<u8>), Error> {
+/// other machine's name and what it can do, and any bytes that arrived after
+/// its Hello.
+async fn greet(conn: &quinn::Connection, connected: bool, my_name: &str, my_caps: Caps) -> Result<(quinn::SendStream, quinn::RecvStream, String, Caps, Vec<u8>), Error> {
     let closed = |e: &dyn std::fmt::Display| Error::Closed(e.to_string());
     let exchange = async {
         let mut hello = Vec::new();
-        Message::Hello { major: VERSION_MAJOR, minor: VERSION_MINOR, caps: Caps::CONTROL, name: my_name.to_string() }.encode(&mut hello);
+        Message::Hello { major: VERSION_MAJOR, minor: VERSION_MINOR, caps: my_caps, name: my_name.to_string() }.encode(&mut hello);
         let (mut send, mut recv) = if connected { conn.open_bi().await.map_err(|e| closed(&e))? } else { conn.accept_bi().await.map_err(|e| closed(&e))? };
         if connected {
             send.write_all(&hello).await.map_err(|e| closed(&e))?;
         }
         let mut buf = Vec::new();
         let mut chunk = [0u8; 512];
-        let (name, used) = loop {
+        let (name, caps, used) = loop {
             match Message::decode(&buf).map_err(|m| Error::Protocol(m.0))? {
-                Some((Message::Hello { major, name, .. }, used)) if major == VERSION_MAJOR => break (name, used),
+                Some((Message::Hello { major, name, caps, .. }, used)) if major == VERSION_MAJOR => break (name, caps, used),
                 Some((Message::Hello { .. }, _)) => return Err(Error::Protocol("the other machine runs a version this one cannot talk to")),
                 Some(_) => return Err(Error::Protocol("something other than Hello came first")),
                 None => match recv.read(&mut chunk).await.map_err(|e| closed(&e))? {
@@ -423,7 +581,7 @@ async fn greet(conn: &quinn::Connection, connected: bool, my_name: &str) -> Resu
         if !connected {
             send.write_all(&hello).await.map_err(|e| closed(&e))?;
         }
-        Ok((send, recv, name, buf.split_off(used)))
+        Ok((send, recv, name, caps, buf.split_off(used)))
     };
     tokio::time::timeout(HELLO_TIMEOUT, exchange).await.map_err(|_| Error::Timeout)?
 }
@@ -478,6 +636,151 @@ async fn read_datagrams(machine: Machine, link: usize, conn: quinn::Connection, 
     }
 }
 
+// ── The clipboard ─────────────────────────────────────────────────────────────
+//
+// It follows the pointer and nothing else moves it. A machine the pointer
+// arrives on asks the machine it came from for its clipboard, on a stream of
+// its own; that machine answers only a machine that holds the Clipboard
+// permission and that the pointer is on. So what is copied on a machine
+// leaves it when the user goes to another machine, and not before.
+//
+// Nothing watches the clipboard: its sequence number says whether it changed
+// since a machine last had the same content, and the content is read only to
+// be sent.
+
+struct Clips {
+    board: Arc<dyn Board>,
+    limits: ClipLimits,
+    known: Shared,
+    /// The machine that may be handed this clipboard now, and until when
+    /// (None: for as long as the session stays as it is). Set by the loop.
+    open_to: Mutex<Option<(Machine, Option<Instant>)>>,
+    /// This clipboard's sequence when a machine and this one last held the
+    /// same content: it came from there, or went there.
+    level: Mutex<HashMap<Machine, u64>>,
+}
+
+impl Clips {
+    /// The user gave that machine the Clipboard permission here.
+    fn may(&self, machine: Machine) -> bool {
+        self.known.read().is_ok_and(|k| k.values().any(|k| k.machine == machine && k.may_clip))
+    }
+
+    fn open_to(&self, machine: Machine) -> bool {
+        match self.open_to.lock().ok().and_then(|o| *o) {
+            Some((open, until)) => open == machine && until.is_none_or(|t| Instant::now() < t),
+            None => false,
+        }
+    }
+
+    fn level(&self, machine: Machine) -> Option<u64> {
+        self.level.lock().ok().and_then(|l| l.get(&machine).copied())
+    }
+
+    fn set_level(&self, machine: Machine, sequence: u64) {
+        if let Ok(mut level) = self.level.lock() {
+            level.insert(machine, sequence);
+        }
+    }
+
+    /// What a machine that asks is told, the content to send after it, and
+    /// the sequence the content was read at when the clipboard held still.
+    async fn answer(&self, machine: Machine, asked: ClipLimits) -> (ClipAnswer, Option<Clip>, Option<u64>) {
+        let nothing = (ClipAnswer::Nothing, None, None);
+        if !self.may(machine) || !self.open_to(machine) {
+            return nothing;
+        }
+        let sequence = self.board.sequence();
+        if self.level(machine) == Some(sequence) {
+            return (ClipAnswer::Same, None, None);
+        }
+        let limits = ClipLimits { text: asked.text.min(self.limits.text), image: asked.image.min(self.limits.image) };
+        let board = self.board.clone();
+        let Ok(Some(clip)) = tokio::task::spawn_blocking(move || board.read(limits)).await else { return nothing };
+        // The limits are this file's to hold to, whatever the clipboard handed over.
+        let Some(clip) = clip.within(limits) else { return nothing };
+        let Ok(len) = u32::try_from(clip.wire_len()) else { return nothing };
+        let held_still = (self.board.sequence() == sequence).then_some(sequence);
+        (ClipAnswer::Content { parts: clip.parts.len() as u8, len }, Some(clip), held_still)
+    }
+}
+
+/// Answers the streams a connected machine opens, one at a time: a machine
+/// that opens many waits for each.
+async fn serve_clipboard(clips: Arc<Clips>, machine: Machine, conn: quinn::Connection) {
+    while let Ok((send, recv)) = conn.accept_bi().await {
+        let _ = tokio::time::timeout(CLIP_TIMEOUT, hand_over(&clips, machine, send, recv)).await;
+    }
+}
+
+async fn hand_over(clips: &Clips, machine: Machine, mut send: quinn::SendStream, mut recv: quinn::RecvStream) -> Option<()> {
+    let mut asked = [0u8; ClipRequest::LEN];
+    recv.read_exact(&mut asked).await.ok()?;
+    // A stream that asks for something this version does not know is dropped.
+    let request = ClipRequest::decode(&asked)?;
+    let (answer, clip, sequence) = clips.answer(machine, request.limits).await;
+    send.write_all(&answer.encode()).await.ok()?;
+    for part in clip.iter().flat_map(|c| &c.parts) {
+        send.write_all(&clip_part_head(part.kind, part.data.len() as u32)).await.ok()?;
+        send.write_all(&part.data).await.ok()?;
+    }
+    send.finish().ok()?;
+    // Read to the end by the other machine: from here both hold the same.
+    if let (Ok(None), Some(sequence)) = (send.stopped().await, sequence) {
+        clips.set_level(machine, sequence);
+    }
+    Some(())
+}
+
+/// Asks a machine for its clipboard and puts what comes on this one's.
+async fn fetch_clipboard(clips: Arc<Clips>, machine: Machine, conn: quinn::Connection, net: mpsc::Sender<Event>) {
+    let before = clips.board.sequence();
+    let Ok(Ok(Some(clip))) = tokio::time::timeout(CLIP_TIMEOUT, receive_clipboard(&conn, clips.limits)).await else { return };
+    let board = clips.board.clone();
+    let wrote = tokio::task::spawn_blocking(move || {
+        // Something was copied here while this was on its way: it stays.
+        if board.sequence() != before {
+            return None;
+        }
+        board.write(clip).then(|| board.sequence())
+    });
+    if let Ok(Some(sequence)) = wrote.await {
+        clips.set_level(machine, sequence);
+        let _ = net.send(Event::ClipArrived { from: machine }).await;
+    }
+}
+
+/// None when the other machine has nothing new for this one.
+async fn receive_clipboard(conn: &quinn::Connection, limits: ClipLimits) -> Result<Option<Clip>, Error> {
+    let closed = |e: &dyn std::fmt::Display| Error::Closed(e.to_string());
+    let (mut send, mut recv) = conn.open_bi().await.map_err(|e| closed(&e))?;
+    send.write_all(&ClipRequest { limits }.encode()).await.map_err(|e| closed(&e))?;
+    let _ = send.finish();
+    let mut head = [0u8; ClipAnswer::LEN];
+    recv.read_exact(&mut head).await.map_err(|e| closed(&e))?;
+    let ClipAnswer::Content { parts, len } = ClipAnswer::decode(&head) else { return Ok(None) };
+    // Everything here came from the network. The whole is held to what was
+    // asked for before a byte of content is read and counted as it arrives;
+    // then each form's length is held to its own limit (proto::clip_parts).
+    if len as u64 > limits.total() {
+        return Err(Error::Protocol("a clipboard bigger than asked for"));
+    }
+    let content = recv.read_to_end(len as usize).await.map_err(|e| closed(&e))?;
+    if content.len() != len as usize {
+        return Err(Error::Protocol("a clipboard shorter than announced"));
+    }
+    let mut clip = Clip::default();
+    for (kind, at) in clip_parts(&content, parts, limits).map_err(|m| Error::Protocol(m.0))? {
+        let data = &content[at];
+        if kind != ClipKind::Png && std::str::from_utf8(data).is_err() {
+            return Err(Error::Protocol("clipboard text that is not text"));
+        }
+        clip.parts.push(ClipPart { kind, data: data.to_vec() });
+    }
+    // Only forms this version does not know, or formatting without its text.
+    Ok(clip.within(limits))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,18 +821,115 @@ mod tests {
     }
 
     fn start(me: Machine, identity: Identity, known: Vec<Known>) -> Seat {
+        start_on(me, identity, known, layout(), None)
+    }
+
+    fn start_on(me: Machine, identity: Identity, known: Vec<Known>, layout: Layout, paper: Option<Arc<Paper>>) -> Seat {
         let (tx, did) = mpsc::unbounded_channel();
-        let config = Config { identity, name: format!("machine {me}"), me, listen: "127.0.0.1:0".parse().unwrap(), allow_public: false };
-        let (node, notices) = Node::start(config, known, layout(), Fake(tx)).unwrap();
+        let clipboard = paper.map(|board| Clipboard { board, limits: LIMITS });
+        let config = Config { identity, name: format!("machine {me}"), me, listen: "127.0.0.1:0".parse().unwrap(), allow_public: false, clipboard };
+        let (node, notices) = Node::start(config, known, layout, Fake(tx)).unwrap();
         Seat { node, did, notices }
     }
+
+    const LIMITS: ClipLimits = ClipLimits { text: 1 << 20, image: 1 << 20 };
+
+    #[derive(Default)]
+    struct Sheet {
+        sequence: u64,
+        clip: Option<Clip>,
+        private: bool,
+        reads: u32,
+        writes: u32,
+    }
+
+    /// A clipboard in memory.
+    #[derive(Default)]
+    struct Paper(Mutex<Sheet>);
+
+    impl Paper {
+        fn copy(&self, text: &str) {
+            let mut sheet = self.0.lock().unwrap();
+            sheet.sequence += 1;
+            sheet.clip = Some(Clip::of(ClipKind::Text, text.as_bytes().to_vec()));
+        }
+
+        fn copy_clip(&self, clip: Clip) {
+            let mut sheet = self.0.lock().unwrap();
+            sheet.sequence += 1;
+            sheet.clip = Some(clip);
+        }
+
+        fn clip(&self) -> Option<Clip> {
+            self.0.lock().unwrap().clip.clone()
+        }
+
+        fn text(&self) -> Option<String> {
+            self.clip().and_then(|c| c.part(ClipKind::Text).map(|t| String::from_utf8_lossy(t).into_owned()))
+        }
+
+        fn reads(&self) -> u32 {
+            self.0.lock().unwrap().reads
+        }
+
+        fn writes(&self) -> u32 {
+            self.0.lock().unwrap().writes
+        }
+    }
+
+    impl Board for Paper {
+        fn sequence(&self) -> u64 {
+            self.0.lock().unwrap().sequence
+        }
+
+        // The limits are the engine's to hold to: this clipboard hands over anything.
+        fn read(&self, _limits: ClipLimits) -> Option<Clip> {
+            let mut sheet = self.0.lock().unwrap();
+            sheet.reads += 1;
+            if sheet.private {
+                return None;
+            }
+            sheet.clip.clone()
+        }
+
+        fn write(&self, clip: Clip) -> bool {
+            let mut sheet = self.0.lock().unwrap();
+            sheet.sequence += 1;
+            sheet.writes += 1;
+            sheet.clip = Some(clip);
+            true
+        }
+    }
+
+    /// A and B connected, each allowed to drive the other, each with a clipboard.
+    async fn desk_with_clipboards(a_shares: bool, b_shares: bool) -> (Seat, Seat, Arc<Paper>, Arc<Paper>) {
+        let (id_a, id_b) = (Identity::generate(), Identity::generate());
+        let (fp_a, fp_b) = (id_a.fingerprint(), id_b.fingerprint());
+        let (paper_a, paper_b) = (Arc::new(Paper::default()), Arc::new(Paper::default()));
+        let mut a = start_on(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true, may_clip: a_shares }], layout(), Some(paper_a.clone()));
+        let mut b = start_on(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: true, may_clip: b_shares }], layout(), Some(paper_b.clone()));
+        a.node.connect(B, b.node.local_addr());
+        next(&mut a.notices).await;
+        next(&mut b.notices).await;
+        (a, b, paper_a, paper_b)
+    }
+
+    async fn until(what: &str, mut holds: impl FnMut() -> bool) {
+        let since = Instant::now();
+        while !holds() {
+            assert!(since.elapsed() < Duration::from_secs(5), "never: {what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    const BACK: Input = Input::PointerAtEdge { edge: Edge::Left, along: 12000, button_held: false };
 
     /// A and B, each knowing the other, A connected to B.
     async fn desk(a_may_drive_b: bool) -> (Seat, Seat) {
         let (id_a, id_b) = (Identity::generate(), Identity::generate());
         let (fp_a, fp_b) = (id_a.fingerprint(), id_b.fingerprint());
-        let mut a = start(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true }]);
-        let mut b = start(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: a_may_drive_b }]);
+        let mut a = start(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true, may_clip: false }]);
+        let mut b = start(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: a_may_drive_b, may_clip: false }]);
         a.node.connect(B, b.node.local_addr());
         assert_eq!(next(&mut a.notices).await, Notice::PeerUp { machine: B, name: "machine 2".into() });
         assert_eq!(next(&mut b.notices).await, Notice::PeerUp { machine: A, name: "machine 1".into() });
@@ -598,6 +998,174 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_clipboard_follows_the_pointer_there_and_back() {
+        let (mut a, mut b, paper_a, paper_b) = desk_with_clipboards(true, true).await;
+        paper_a.copy("copied on A");
+        // Copying sends nothing: the pointer has not moved.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!((paper_a.reads(), paper_b.text()), (0, None));
+
+        a.node.input(PUSH);
+        until("B has what A copied", || paper_b.text().as_deref() == Some("copied on A")).await;
+
+        // Back on A with nothing new copied on B: nothing travels.
+        b.node.input(BACK);
+        assert_eq!(next(&mut a.notices).await, Notice::State(State::Driving(B)));
+        assert_eq!(next(&mut a.notices).await, Notice::State(State::Local));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!((paper_a.writes(), paper_b.reads()), (0, 0));
+
+        // To B again, where something is copied, and back.
+        tokio::time::sleep(crate::session::SETTLE).await;
+        a.node.input(PUSH);
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Driven(A)));
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Local));
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Driven(A)));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!((paper_a.reads(), paper_b.writes()), (1, 1), "what B already had was not sent again");
+        paper_b.copy("copied on B");
+        b.node.input(BACK);
+        until("A has what B copied", || paper_a.text().as_deref() == Some("copied on B")).await;
+        let _ = (&mut a.did, &mut b.did);
+    }
+
+    #[tokio::test]
+    async fn what_is_copied_on_a_driven_machine_reaches_the_next_one_in_the_row() {
+        // A has the keyboard; B sits beside it and C beside B.
+        const C: Machine = 3;
+        let row = || {
+            let mut row = layout();
+            row.place(C, Rect { x: 3000, y: 0, width: 1000, height: 1000 });
+            row
+        };
+        let ids = [Identity::generate(), Identity::generate(), Identity::generate()];
+        let fp: Vec<Fingerprint> = ids.iter().map(|i| i.fingerprint()).collect();
+        let papers = [Arc::new(Paper::default()), Arc::new(Paper::default()), Arc::new(Paper::default())];
+        let knows = |machine: Machine| Known { machine, fingerprint: fp[machine as usize - 1], may_drive: true, may_clip: true };
+        let [id_a, id_b, id_c] = ids;
+        let mut a = start_on(A, id_a, vec![knows(B), knows(C)], row(), Some(papers[0].clone()));
+        let b = start_on(B, id_b, vec![knows(A)], row(), Some(papers[1].clone()));
+        let c = start_on(C, id_c, vec![knows(A)], row(), Some(papers[2].clone()));
+        a.node.connect(B, b.node.local_addr());
+        a.node.connect(C, c.node.local_addr());
+        next(&mut a.notices).await;
+        next(&mut a.notices).await;
+
+        papers[0].copy("copied on A");
+        a.node.input(PUSH);
+        until("B has what A copied", || papers[1].text().as_deref() == Some("copied on A")).await;
+        // Copied on B, then straight on to C without going back to A: A fetches
+        // it from B as the pointer leaves, and tells C to ask again.
+        papers[1].copy("copied on B");
+        b.node.input(Input::PointerAtEdge { edge: Edge::Right, along: 20000, button_held: false });
+        until("C has what B copied", || papers[2].text().as_deref() == Some("copied on B")).await;
+        assert_eq!(papers[0].text().as_deref(), Some("copied on B"));
+    }
+
+    #[tokio::test]
+    async fn a_clipboard_is_handed_only_to_a_machine_that_may_have_it() {
+        // A does not share with B: B asks, and is handed nothing.
+        let (a, mut b, paper_a, paper_b) = desk_with_clipboards(false, true).await;
+        paper_a.copy("stays on A");
+        a.node.input(PUSH);
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Driven(A)));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!((paper_a.reads(), paper_b.text()), (0, None));
+
+        // B does not share with A: it does not even ask.
+        let (a, mut b, paper_a, paper_b) = desk_with_clipboards(true, false).await;
+        paper_a.copy("not wanted on B");
+        a.node.input(PUSH);
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Driven(A)));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!((paper_a.reads(), paper_b.text()), (0, None));
+    }
+
+    #[tokio::test]
+    async fn what_is_marked_private_does_not_leave() {
+        let (a, mut b, paper_a, paper_b) = desk_with_clipboards(true, true).await;
+        paper_a.copy("a password");
+        paper_a.0.lock().unwrap().private = true;
+        a.node.input(PUSH);
+        assert_eq!(next(&mut b.notices).await, Notice::State(State::Driven(A)));
+        until("A was asked", || paper_a.reads() == 1).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(paper_b.text(), None);
+    }
+
+    #[tokio::test]
+    async fn only_the_machine_the_pointer_is_on_is_handed_the_clipboard() {
+        let paper = Arc::new(Paper::default());
+        paper.copy("hello");
+        let known = vec![Known { machine: B, fingerprint: Identity::generate().fingerprint(), may_drive: true, may_clip: true }];
+        let clips = Clips {
+            board: paper.clone(),
+            limits: LIMITS,
+            known: Arc::new(RwLock::new(known.into_iter().map(|k| (k.fingerprint, k)).collect())),
+            open_to: Mutex::new(None),
+            level: Mutex::new(HashMap::new()),
+        };
+        let open = |to: Option<(Machine, Option<Instant>)>| *clips.open_to.lock().unwrap() = to;
+        let content = ClipAnswer::Content { parts: 1, len: 10 };
+
+        // The pointer is here: nobody is handed anything, and nothing is read.
+        assert_eq!(clips.answer(B, LIMITS).await.0, ClipAnswer::Nothing);
+        // It is on B: B, and no other machine.
+        open(Some((B, None)));
+        assert_eq!(clips.answer(B, LIMITS).await, (content, Some(Clip::of(ClipKind::Text, b"hello".to_vec())), Some(1)));
+        assert_eq!(clips.answer(3, LIMITS).await.0, ClipAnswer::Nothing);
+        // It went back to B a moment ago, then long ago.
+        open(Some((B, Some(Instant::now() + Duration::from_secs(5)))));
+        assert_eq!(clips.answer(B, LIMITS).await.0, content);
+        open(Some((B, Some(Instant::now() - Duration::from_secs(1)))));
+        assert_eq!(clips.answer(B, LIMITS).await.0, ClipAnswer::Nothing);
+        assert_eq!(paper.reads(), 2);
+
+        // More than B takes, or than this machine gives: nothing.
+        open(Some((B, None)));
+        assert_eq!(clips.answer(B, ClipLimits { text: 4, image: 0 }).await.0, ClipAnswer::Nothing);
+        // Once B has it, it is not sent again until something else is copied.
+        clips.set_level(B, 1);
+        assert_eq!(clips.answer(B, LIMITS).await.0, ClipAnswer::Same);
+        paper.copy("more");
+        assert_eq!(clips.answer(B, LIMITS).await.0, ClipAnswer::Content { parts: 1, len: 9 });
+    }
+
+    #[tokio::test]
+    async fn text_travels_with_its_formatting_and_a_picture_alone() {
+        let (mut a, mut b, paper_a, paper_b) = desk_with_clipboards(true, true).await;
+        let formatted = Clip::of(ClipKind::Text, "Total\t42".into()).with(ClipKind::Html, "<table><tr><td>Total</td><td><b>42</b></td></tr></table>".into());
+        paper_a.copy_clip(formatted.clone());
+        a.node.input(PUSH);
+        until("B has the text and its formatting", || paper_b.clip() == Some(formatted.clone())).await;
+
+        // A picture copied on B comes back as it is, byte for byte.
+        let picture = Clip::of(ClipKind::Png, (0..=255u8).cycle().take(300_000).collect());
+        paper_b.copy_clip(picture.clone());
+        b.node.input(BACK);
+        until("A has the picture", || paper_a.clip() == Some(picture.clone())).await;
+        let _ = (&mut a.notices, &mut b.notices);
+    }
+
+    #[test]
+    fn what_does_not_fit_is_left_behind_form_by_form() {
+        let limits = ClipLimits { text: 8, image: 8 };
+        let text = |t: &str| Clip::of(ClipKind::Text, t.into());
+        // Formatting too big for the limit: the text goes without it.
+        assert_eq!(text("short").with(ClipKind::Html, "<b>much too long</b>".into()).within(limits), Some(text("short")));
+        // Text too big: its formatting does not go alone.
+        assert_eq!(text("much too long").with(ClipKind::Html, "<b>x</b>".into()).within(limits), None);
+        assert_eq!(Clip::of(ClipKind::Html, "<b>x</b>".into()).within(limits), None);
+        // The same form twice, an empty one, nothing at all.
+        assert_eq!(text("one").with(ClipKind::Text, "two".into()).within(limits), Some(text("one")));
+        assert_eq!(text("").within(limits), None);
+        assert_eq!(Clip::default().within(limits), None);
+        let both = text("hi").with(ClipKind::Html, "<i>hi</i>".into());
+        assert_eq!(both.clone().within(ClipLimits { text: 9, image: 0 }), Some(both.clone()));
+        assert_eq!(both.wire_len(), 5 + 2 + 5 + 9);
+    }
+
+    #[tokio::test]
     async fn a_machine_without_the_permission_gets_the_pointer_sent_back() {
         let (mut a, mut b) = desk(false).await;
         a.node.input(PUSH);
@@ -647,7 +1215,7 @@ mod tests {
         let id_b = Identity::generate();
         let fp_b = id_b.fingerprint();
         let mut b = start(B, id_b, Vec::new());
-        let mut stranger = start(A, Identity::generate(), vec![Known { machine: B, fingerprint: fp_b, may_drive: true }]);
+        let mut stranger = start(A, Identity::generate(), vec![Known { machine: B, fingerprint: fp_b, may_drive: true, may_clip: false }]);
         stranger.node.connect(B, b.node.local_addr());
         nothing(&mut b.notices).await;
         nothing(&mut stranger.notices).await;
@@ -681,8 +1249,8 @@ mod tests {
         for _ in 0..5 {
             let (id_a, id_b) = (Identity::generate(), Identity::generate());
             let (fp_a, fp_b) = (id_a.fingerprint(), id_b.fingerprint());
-            let mut a = start(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true }]);
-            let mut b = start(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: true }]);
+            let mut a = start(A, id_a, vec![Known { machine: B, fingerprint: fp_b, may_drive: true, may_clip: false }]);
+            let mut b = start(B, id_b, vec![Known { machine: A, fingerprint: fp_a, may_drive: true, may_clip: false }]);
             a.node.connect(B, b.node.local_addr());
             b.node.connect(A, a.node.local_addr());
             // Let both calls land and the surplus connection go.

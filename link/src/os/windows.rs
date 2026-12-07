@@ -172,6 +172,78 @@ extern "system" {
 extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     fn GetCurrentThreadId() -> u32;
+    fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+    fn GlobalUnlock(memory: *mut c_void) -> i32;
+    fn GlobalSize(memory: *mut c_void) -> usize;
+}
+
+#[cfg_attr(windows, link(name = "user32"))]
+extern "system" {
+    fn GetClipboardSequenceNumber() -> u32;
+    fn RegisterClipboardFormatW(name: *const u16) -> u32;
+    fn IsClipboardFormatAvailable(format: u32) -> i32;
+    fn OpenClipboard(owner: *mut c_void) -> i32;
+    fn CloseClipboard() -> i32;
+    fn GetClipboardData(format: u32) -> *mut c_void;
+}
+
+/// A number that changes each time something is copied on this PC.
+pub fn clipboard_sequence() -> u64 {
+    unsafe { GetClipboardSequenceNumber() as u64 }
+}
+
+/// The app that copied what is on the clipboard marked it as not to be kept
+/// or sent elsewhere: the formats password managers set (Microsoft documents
+/// them under "Cloud Clipboard and Clipboard History Formats"). The first two
+/// say so by being there; the other two carry a number, 0 for "no". Mouse
+/// Without Borders and the Synergy family look at none of them, and send
+/// passwords to every machine.
+pub fn clipboard_private() -> bool {
+    let format = |name: &str| {
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    };
+    unsafe {
+        for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] {
+            let marker = format(name);
+            if marker != 0 && IsClipboardFormatAvailable(marker) != 0 {
+                return true;
+            }
+        }
+        let valued: Vec<u32> = ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"].into_iter().map(format).filter(|f| *f != 0 && IsClipboardFormatAvailable(*f) != 0).collect();
+        if valued.is_empty() {
+            return false;
+        }
+        // Another program may hold the clipboard for a moment: a few tries,
+        // as every program that reads it must make.
+        let mut open = false;
+        for attempt in 0..5 {
+            if OpenClipboard(std::ptr::null_mut()) != 0 {
+                open = true;
+                break;
+            }
+            if attempt < 4 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        if !open {
+            // Can't tell: better not to hand it over.
+            return true;
+        }
+        let mut private = false;
+        for marker in valued {
+            let memory = GetClipboardData(marker);
+            if !memory.is_null() && GlobalSize(memory) >= 4 {
+                let value = GlobalLock(memory);
+                if !value.is_null() {
+                    private |= (value as *const u32).read_unaligned() == 0;
+                    GlobalUnlock(memory);
+                }
+            }
+        }
+        CloseClipboard();
+        private
+    }
 }
 
 // Hook kinds.

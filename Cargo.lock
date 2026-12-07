@@ -771,7 +771,9 @@ dependencies = [
 name = "ciel-link"
 version = "0.4.3"
 dependencies = [
+ "arboard",
  "bytes",
+ "image",
  "keyring",
  "quinn",
  "rcgen",

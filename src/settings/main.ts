@@ -1045,6 +1045,11 @@ function linkRows(): HTMLElement[] {
         h("label", { text: t("Its keyboard and mouse can control this computer") }),
         toggle(peer.control, (v) => void Bridge.linkPeerUpdate(peer.id, { control: v }).then(refreshSoon)),
       ),
+      h("div", { class: "row" },
+        h("label", { text: t("Share the clipboard with it") }),
+        toggle(peer.clipboard, (v) => void Bridge.linkPeerUpdate(peer.id, { clipboard: v }).then(refreshSoon)),
+      ),
+      h("div", { class: "hint", text: t("What you copy follows the pointer: it reaches that computer when you go there, not before. Text and pictures; never files, or what a password manager marks private. Turn this on on both computers.") }),
       h("div", { class: "row" }, h("label", { style: "min-width:104px", text: t("Where it sits") }), side),
       h("div", { class: "row" }, h("label", { style: "min-width:104px", text: t("Address") }), address, saveAddress),
     ];

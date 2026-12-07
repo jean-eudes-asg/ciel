@@ -369,7 +369,7 @@ export const Bridge = {
   /** The paired computers, and whether Link listens. */
   linkInfo: () => call<LinkInfo>("link_info"),
   /** Changes one paired computer: what it may do, its side, its address. */
-  linkPeerUpdate: (id: string, change: { control?: boolean; side?: LinkSide; address?: string }) =>
+  linkPeerUpdate: (id: string, change: { control?: boolean; clipboard?: boolean; side?: LinkSide; address?: string }) =>
     call<boolean>("link_peer_update", { id, ...change }),
   /** Forgets a paired computer. */
   linkUnpair: (id: string) => call<boolean>("link_unpair", { id }),
@@ -492,6 +492,8 @@ export interface LinkPeer {
   name: string;
   /** Its keyboard and mouse may control this computer. */
   control: boolean;
+  /** The clipboard is shared with it, both ways. */
+  clipboard: boolean;
   side: LinkSide;
   /** Where to find it on the network, or empty. */
   address: string;

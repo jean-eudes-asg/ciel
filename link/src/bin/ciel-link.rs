@@ -24,9 +24,9 @@ use std::time::{Duration, Instant};
 
 use ciel_link::identity::{Identity, Permissions, TrustList};
 use ciel_link::layout::{Layout, Machine, Rect};
-use ciel_link::node::{Backend, Config, Known, Node, Notice};
+use ciel_link::node::{Backend, Clipboard, Config, Known, Node, Notice};
 use ciel_link::pairing;
-use ciel_link::proto::Edge;
+use ciel_link::proto::{ClipLimits, Edge};
 use ciel_link::session::{Inject, State};
 
 #[cfg(target_os = "macos")]
@@ -120,8 +120,9 @@ fn print_peers(list: &TrustList) {
     }
     for (i, peer) in list.peers().iter().enumerate() {
         let may = if peer.permissions.has(Permissions::CONTROL) { "may drive this machine" } else { "may not drive this machine" };
+        let clip = if peer.permissions.has(Permissions::CLIPBOARD) { ", shares the clipboard" } else { "" };
         let fingerprint = peer.fingerprint.to_string();
-        println!("{}  {}  {}…  {may}", i + 1, peer.name, &fingerprint[..16]);
+        println!("{}  {}  {}…  {may}{clip}", i + 1, peer.name, &fingerprint[..16]);
     }
 }
 
@@ -257,11 +258,14 @@ async fn run(args: &[String]) -> Result<(), Failure> {
         .peers()
         .iter()
         .enumerate()
-        .map(|(i, p)| Known { machine: (i + 1) as Machine, fingerprint: p.fingerprint, may_drive: p.permissions.has(Permissions::CONTROL) })
+        .map(|(i, p)| Known { machine: (i + 1) as Machine, fingerprint: p.fingerprint, may_drive: p.permissions.has(Permissions::CONTROL), may_clip: p.permissions.has(Permissions::CLIPBOARD) })
         .collect();
-    let config = Config { identity, name: my_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], port)), allow_public: args.iter().any(|a| a == "--public") };
-
     let real = cfg!(any(target_os = "macos", windows)) && !dry;
+    // The clipboard follows the pointer to the machines given the permission
+    // (`allow <n> clipboard`); a dry run leaves this machine's alone.
+    let clipboard = if real { system_clipboard() } else { None };
+    let config = Config { identity, name: my_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], port)), allow_public: args.iter().any(|a| a == "--public"), clipboard };
+
     let (node, mut notices) = start(config, known, layout, real).map_err(|e| format!("could not start: {e}"))?;
     println!("This machine: {fingerprint}");
     println!("Listening on UDP {port}. {} paired machine(s).", list.peers().len());
@@ -368,12 +372,41 @@ fn start(config: Config, known: Vec<Known>, layout: Layout, real: bool) -> Resul
     Node::start(config, known, layout, Console { moves: 0 })
 }
 
+/// The most this machine takes from another's clipboard: the design's defaults.
+const CLIP_LIMITS: ClipLimits = ClipLimits { text: 1 << 20, image: 32 << 20 };
+
+fn system_clipboard() -> Option<Clipboard> {
+    #[cfg(any(target_os = "macos", windows))]
+    return Some(Clipboard { board: std::sync::Arc::new(ciel_link::os::board::SystemBoard), limits: CLIP_LIMITS });
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
+/// What this machine would hand over right now: its kind and size, never its
+/// content.
+fn print_clipboard() -> Result<(), Failure> {
+    let clipboard = system_clipboard().ok_or("no clipboard on this system yet")?;
+    println!("sequence {}", clipboard.board.sequence());
+    match clipboard.board.read(CLIP_LIMITS) {
+        Some(clip) => {
+            for part in &clip.parts {
+                println!("{:?}, {} bytes", part.kind, part.data.len());
+            }
+        }
+        None => println!("nothing to hand over: empty, files, marked private, or over the limits"),
+    }
+    Ok(())
+}
+
 const USAGE: &str = "usage:
   ciel-link id
   ciel-link pair listen [port]
   ciel-link pair call <host:port>
   ciel-link peers
-  ciel-link allow <n> | deny <n> | unpair <n>
+  ciel-link allow <n> [clipboard] | deny <n> [clipboard] | unpair <n>
+      allow <n> lets machine n drive this one; allow <n> clipboard shares the clipboard with it.
+  ciel-link clipboard
+      what this machine would hand over now: its kind and size, not its content.
   ciel-link run [--port P] [--connect <n>@<host:port>:<side>]... [--place <n>:<side>]... [--seconds S] [--public] [--dry]
       <side> is left, right, top or bottom: where machine n sits beside this one.
       --connect dials it; --place only puts it there, for a machine that dials this one.";
@@ -396,10 +429,16 @@ async fn command(args: Vec<String>) -> Result<(), Failure> {
             confirm(offer).await?;
         }
         ["peers"] => print_peers(&load_peers()),
+        ["clipboard"] => print_clipboard()?,
         [verb @ ("allow" | "deny"), ..] => {
             let mut list = load_peers();
             let peer = numbered(&list, args.get(1))?;
-            let permissions = if *verb == "allow" { peer.permissions.with(Permissions::CONTROL) } else { peer.permissions.without(Permissions::CONTROL) };
+            let which = match args.get(2).map(String::as_str) {
+                None => Permissions::CONTROL,
+                Some("clipboard") => Permissions::CLIPBOARD,
+                Some(_) => return Err(USAGE.into()),
+            };
+            let permissions = if *verb == "allow" { peer.permissions.with(which) } else { peer.permissions.without(which) };
             list.set_permissions(&peer.fingerprint, permissions);
             save_peers(&list)?;
             print_peers(&list);

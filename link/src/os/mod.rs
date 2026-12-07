@@ -2,6 +2,8 @@
 // acts on a peer's. One back end per system; what they share (the key table,
 // the arithmetic of screen edges) is plain code tested everywhere.
 
+#[cfg(any(target_os = "macos", windows))]
+pub mod board;
 pub mod edge;
 pub mod keys;
 pub mod motion;

@@ -8,6 +8,10 @@
 // Pointer movement and scroll go as datagrams instead: nine bytes, no length.
 // One lost on the way is not sent again.
 //
+// The clipboard travels on a stream of its own, opened by the machine that
+// asks for it: nine bytes of request, six of answer, then the content if there
+// is any. Megabytes of picture never hold up a key press.
+//
 // Everything read here came from the network. Each length and index is checked
 // before it is used, and nothing in this file can panic on any input.
 
@@ -129,6 +133,9 @@ pub enum Message {
     Heartbeat(u32),
     /// A clean goodbye.
     Bye,
+    /// "What I would hand you from my clipboard changed": sent to the machine
+    /// the sender is driving, which asks for the clipboard again.
+    ClipChanged,
     /// A type this version does not know: skipped.
     Unknown(u8),
 }
@@ -147,6 +154,7 @@ const RELEASE_ALL: u8 = 7;
 const HEARTBEAT: u8 = 8;
 const BYE: u8 = 9;
 const RECALL: u8 = 10;
+const CLIP_CHANGED: u8 = 11;
 
 /// `name` cut to MAX_NAME bytes without splitting a character.
 fn clip(name: &str) -> &str {
@@ -172,6 +180,7 @@ impl Message {
             Message::Heartbeat(_) => HEARTBEAT,
             Message::Bye => BYE,
             Message::Recall => RECALL,
+            Message::ClipChanged => CLIP_CHANGED,
             Message::Unknown(_) => return,
         };
         let start = out.len();
@@ -210,7 +219,7 @@ impl Message {
             }
             Message::Button { button, down } => out.extend_from_slice(&[*button, *down as u8]),
             Message::Heartbeat(n) => out.extend_from_slice(&n.to_le_bytes()),
-            Message::ReleaseAll | Message::Recall | Message::Bye | Message::Unknown(_) => {}
+            Message::ReleaseAll | Message::Recall | Message::Bye | Message::ClipChanged | Message::Unknown(_) => {}
         }
         let len = (out.len() - start - 3) as u16;
         out[start + 1..start + 3].copy_from_slice(&len.to_le_bytes());
@@ -265,6 +274,7 @@ impl Message {
             HEARTBEAT => Message::Heartbeat(r.u32()?),
             BYE => Message::Bye,
             RECALL => Message::Recall,
+            CLIP_CHANGED => Message::ClipChanged,
             other => Message::Unknown(other),
         };
         Ok(Some((message, 3 + len)))
@@ -319,6 +329,174 @@ impl<'a> Reader<'a> {
     fn i32(&mut self) -> Result<i32, Malformed> {
         Ok(i32::from_le_bytes(self.array()?))
     }
+}
+
+// ── The clipboard's stream ────────────────────────────────────────────────────
+
+/// One way of writing down what was copied. A copy travels as several: the
+/// plain text and, beside it, the same text with its formatting, so that it
+/// pastes as a table into a spreadsheet and as words into a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipKind {
+    /// UTF-8, lines ending in LF.
+    Text,
+    /// A picture, as a PNG file.
+    Png,
+    /// The formatted form of Text, as HTML in UTF-8. Never travels alone.
+    Html,
+}
+
+impl ClipKind {
+    fn code(self) -> u8 {
+        match self {
+            ClipKind::Text => 1,
+            ClipKind::Png => 2,
+            ClipKind::Html => 3,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<ClipKind> {
+        Some(match code {
+            1 => ClipKind::Text,
+            2 => ClipKind::Png,
+            3 => ClipKind::Html,
+            _ => return None,
+        })
+    }
+}
+
+/// The most forms one copy travels in.
+pub const MAX_CLIP_PARTS: usize = 8;
+/// Before each form: one byte of kind, four of length.
+pub const CLIP_PART_HEAD: usize = 5;
+
+/// The most bytes a machine takes, by kind. It says so when it asks, so that
+/// nothing bigger is sent, and counts again as the content arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipLimits {
+    /// For the text, and again for its formatted form.
+    pub text: u32,
+    pub image: u32,
+}
+
+impl ClipLimits {
+    pub fn of(self, kind: ClipKind) -> u32 {
+        match kind {
+            ClipKind::Text | ClipKind::Html => self.text,
+            ClipKind::Png => self.image,
+        }
+    }
+
+    /// The most bytes a whole answer's content can be: every kind at its
+    /// limit, and the room forms of kinds added later take before they are
+    /// skipped. Nothing longer is read.
+    pub fn total(self) -> u64 {
+        2 * self.text as u64 + self.image as u64 + (MAX_CLIP_PARTS * CLIP_PART_HEAD) as u64
+    }
+}
+
+/// "Hand me your clipboard": the first bytes on a stream a machine opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipRequest {
+    pub limits: ClipLimits,
+}
+
+const ASK_CLIPBOARD: u8 = 1;
+
+impl ClipRequest {
+    pub const LEN: usize = 9;
+
+    pub fn encode(&self) -> [u8; Self::LEN] {
+        let mut out = [ASK_CLIPBOARD; Self::LEN];
+        out[1..5].copy_from_slice(&self.limits.text.to_le_bytes());
+        out[5..9].copy_from_slice(&self.limits.image.to_le_bytes());
+        out
+    }
+
+    /// None for a stream that asks for something this version does not know.
+    pub fn decode(bytes: &[u8; Self::LEN]) -> Option<ClipRequest> {
+        let mut r = Reader(bytes);
+        if r.u8().ok()? != ASK_CLIPBOARD {
+            return None;
+        }
+        Some(ClipRequest { limits: ClipLimits { text: r.u32().ok()?, image: r.u32().ok()? } })
+    }
+}
+
+/// The answer to a ClipRequest. After `Content`, `len` bytes follow: `parts`
+/// forms of the same copy, each behind its `clip_part_head`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipAnswer {
+    /// Nothing to hand over: an empty clipboard, content marked private or
+    /// over the limits, or a machine that may not have it.
+    Nothing,
+    /// What the asking machine already has: it came from there, or went there.
+    Same,
+    Content { parts: u8, len: u32 },
+}
+
+impl ClipAnswer {
+    pub const LEN: usize = 6;
+
+    pub fn encode(&self) -> [u8; Self::LEN] {
+        let (status, parts, len) = match *self {
+            ClipAnswer::Nothing => (0, 0, 0),
+            ClipAnswer::Same => (1, 0, 0),
+            ClipAnswer::Content { parts, len } => (2, parts, len),
+        };
+        let mut out = [status, parts, 0, 0, 0, 0];
+        out[2..6].copy_from_slice(&len.to_le_bytes());
+        out
+    }
+
+    /// An answer this version cannot read is Nothing.
+    pub fn decode(bytes: &[u8; Self::LEN]) -> ClipAnswer {
+        let len = u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]);
+        match (bytes[0], bytes[1]) {
+            (1, _) => ClipAnswer::Same,
+            (2, parts) if parts > 0 && len > 0 => ClipAnswer::Content { parts, len },
+            _ => ClipAnswer::Nothing,
+        }
+    }
+}
+
+/// What goes before one form of a copy in an answer's content.
+pub fn clip_part_head(kind: ClipKind, len: u32) -> [u8; CLIP_PART_HEAD] {
+    let mut out = [kind.code(), 0, 0, 0, 0];
+    out[1..5].copy_from_slice(&len.to_le_bytes());
+    out
+}
+
+/// The forms in an answer's content, as the kind of each and where its bytes
+/// are in `content`. A kind this version does not know is skipped by its
+/// length. Every length here was written by another machine: each is held to
+/// what is left of `content` and to the limit of its kind before it is used,
+/// and the forms must fill `content` exactly.
+pub fn clip_parts(content: &[u8], parts: u8, limits: ClipLimits) -> Result<Vec<(ClipKind, std::ops::Range<usize>)>, Malformed> {
+    if parts as usize > MAX_CLIP_PARTS {
+        return Err(Malformed("a clipboard in more forms than allowed"));
+    }
+    let mut found: Vec<(ClipKind, std::ops::Range<usize>)> = Vec::new();
+    let mut at = 0usize;
+    for _ in 0..parts {
+        let head = content.get(at..).and_then(|rest| rest.first_chunk::<CLIP_PART_HEAD>()).ok_or(Malformed("a clipboard cut short"))?;
+        let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        let start = at + CLIP_PART_HEAD;
+        let end = start.checked_add(len).filter(|end| *end <= content.len()).ok_or(Malformed("a clipboard form longer than what was sent"))?;
+        at = end;
+        let Some(kind) = ClipKind::from_code(head[0]) else { continue };
+        if len == 0 || len as u64 > limits.of(kind) as u64 {
+            return Err(Malformed("a clipboard form bigger than asked for"));
+        }
+        if found.iter().any(|(k, _)| *k == kind) {
+            return Err(Malformed("a clipboard with the same form twice"));
+        }
+        found.push((kind, start..end));
+    }
+    if at != content.len() {
+        return Err(Malformed("bytes after a clipboard's last form"));
+    }
+    Ok(found)
 }
 
 // ── Datagrams ─────────────────────────────────────────────────────────────────
@@ -389,6 +567,7 @@ mod tests {
             Message::ReleaseAll,
             Message::Heartbeat(u32::MAX),
             Message::Recall,
+            Message::ClipChanged,
             Message::Bye,
         ]
     }
@@ -482,6 +661,75 @@ mod tests {
     }
 
     #[test]
+    fn the_clipboard_stream_comes_back_as_it_was_sent() {
+        let ask = ClipRequest { limits: ClipLimits { text: 1 << 20, image: 32 << 20 } };
+        assert_eq!(ClipRequest::decode(&ask.encode()), Some(ask));
+        // A stream that asks for something else is not a clipboard request.
+        let mut other = ask.encode();
+        other[0] = 9;
+        assert_eq!(ClipRequest::decode(&other), None);
+
+        for answer in [ClipAnswer::Nothing, ClipAnswer::Same, ClipAnswer::Content { parts: 2, len: 12 }, ClipAnswer::Content { parts: 1, len: u32::MAX }] {
+            assert_eq!(ClipAnswer::decode(&answer.encode()), answer);
+        }
+        // A status from a later version, or content said to be empty: nothing this machine can use.
+        assert_eq!(ClipAnswer::decode(&[7, 1, 4, 0, 0, 0]), ClipAnswer::Nothing);
+        assert_eq!(ClipAnswer::decode(&[2, 0, 4, 0, 0, 0]), ClipAnswer::Nothing);
+        assert_eq!(ClipAnswer::decode(&[2, 1, 0, 0, 0, 0]), ClipAnswer::Nothing);
+        assert_eq!(ask.limits.of(ClipKind::Text), 1 << 20);
+        assert_eq!(ask.limits.of(ClipKind::Html), 1 << 20);
+        assert_eq!(ask.limits.of(ClipKind::Png), 32 << 20);
+    }
+
+    fn content(parts: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (kind, data) in parts {
+            out.push(*kind);
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+        }
+        out
+    }
+
+    #[test]
+    fn a_copy_travels_in_several_forms_and_unknown_ones_are_skipped() {
+        let limits = ClipLimits { text: 16, image: 32 };
+        assert_eq!(clip_part_head(ClipKind::Html, 7), [3, 7, 0, 0, 0]);
+        // Text, a form from a later version, then HTML.
+        let sent = content(&[(1, b"hello"), (200, b"\x01\x02\x03"), (3, b"<b>hello</b>")]);
+        let found = clip_parts(&sent, 3, limits).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].0, &sent[found[0].1.clone()]), (ClipKind::Text, &b"hello"[..]));
+        assert_eq!((found[1].0, &sent[found[1].1.clone()]), (ClipKind::Html, &b"<b>hello</b>"[..]));
+        assert_eq!(clip_parts(&content(&[(2, &[9; 32])]), 1, limits).unwrap()[0].0, ClipKind::Png);
+    }
+
+    #[test]
+    fn a_clipboard_that_lies_about_its_sizes_is_refused() {
+        let limits = ClipLimits { text: 8, image: 8 };
+        let refused = |sent: &[u8], parts: u8| clip_parts(sent, parts, limits).is_err();
+        let good = content(&[(1, b"hello")]);
+        assert!(!refused(&good, 1));
+        // Fewer or more forms than announced, and bytes left over.
+        assert!(refused(&good, 2));
+        assert!(refused(&content(&[(1, b"a"), (3, b"b")]), 1));
+        assert!(refused(&[good.as_slice(), b"x"].concat(), 1));
+        // A length that runs past the end, up to the largest there is.
+        assert!(refused(&[1, 6, 0, 0, 0, b'h', b'e', b'l', b'l', b'o'], 1));
+        assert!(refused(&[1, 0xFF, 0xFF, 0xFF, 0xFF, b'h'], 1));
+        // Cut inside a head.
+        assert!(refused(&[1, 5, 0], 1));
+        // Bigger than asked for, empty, the same form twice, too many forms.
+        assert!(refused(&content(&[(1, b"123456789")]), 1));
+        assert!(refused(&content(&[(1, b"")]), 1));
+        assert!(refused(&content(&[(1, b"a"), (1, b"b")]), 2));
+        assert!(refused(&content(&[(200, &b"x"[..]); 9]), 9));
+        // A kind added later may be any size that fits what was sent.
+        assert_eq!(clip_parts(&content(&[(200, &[0; 64][..])]), 1, limits), Ok(Vec::new()));
+        assert_eq!(ClipLimits { text: 10, image: 100 }.total(), 160);
+    }
+
+    #[test]
     fn caps_combine() {
         let mine = Caps::CONTROL.with(Caps::CLIPBOARD).with(Caps::SCREEN);
         let theirs = Caps::CONTROL.with(Caps::FILES);
@@ -516,6 +764,10 @@ mod tests {
                 assert!(used <= buf.len());
             }
             let _ = Datagram::decode(&buf);
+            let limits = ClipLimits { text: next() as u32 % 64, image: next() as u32 % 64 };
+            if let Ok(found) = clip_parts(&buf, next() as u8 % 12, limits) {
+                assert!(found.iter().all(|(_, at)| at.end <= buf.len() && at.start < at.end));
+            }
         }
     }
 }

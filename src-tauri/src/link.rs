@@ -31,9 +31,9 @@ use std::time::Duration;
 
 use ciel_link::identity::{Fingerprint, Identity};
 use ciel_link::layout::{Layout, Machine, Rect};
-use ciel_link::node::{Config, Known, Node, Notice};
+use ciel_link::node::{Clipboard, Config, Known, Node, Notice};
 use ciel_link::pairing;
-use ciel_link::proto::{clean_name, Edge};
+use ciel_link::proto::{clean_name, ClipLimits, Edge};
 use ciel_link::session::State as Holder;
 use serde::Serialize;
 use serde_json::json;
@@ -69,6 +69,9 @@ pub struct Peer {
     pub name: String,
     /// Its keyboard and mouse may control this computer.
     pub control: bool,
+    /// The clipboard is shared with it: what is copied here goes there with
+    /// the pointer, and what is copied there comes here with it.
+    pub clipboard: bool,
     /// Which side of this computer it sits on, if the user said.
     pub side: Option<Edge>,
     /// Where to find it on the network, or empty: it then has to call this one.
@@ -105,18 +108,21 @@ pub fn clean_address(text: &str) -> Option<String> {
     (text.len() <= 255 && text.chars().all(allowed)).then(|| text.to_string())
 }
 
-/// One computer per line: fingerprint, 1 or 0 for control, side, address (- for
-/// none), name. A line that does not parse pairs nobody, and a second line for
-/// the same computer is ignored.
+/// One computer per line: fingerprint, what it may do (1 for control plus 2
+/// for the clipboard, so 0 to 3), side, address (- for none), name. A line that
+/// does not parse pairs nobody, and a second line for the same computer is
+/// ignored.
 pub fn parse_peers(text: &str) -> Vec<Peer> {
     let mut peers: Vec<Peer> = Vec::new();
     for line in text.lines() {
         let mut parts = line.splitn(5, ' ');
-        let (Some(fingerprint), Some(control), Some(side), Some(address)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        let (Some(fingerprint), Some(may), Some(side), Some(address)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
         let Ok(fingerprint) = fingerprint.parse::<Fingerprint>() else { continue };
-        let control = match control {
-            "1" => true,
-            "0" => false,
+        let (control, clipboard) = match may {
+            "0" => (false, false),
+            "1" => (true, false),
+            "2" => (false, true),
+            "3" => (true, true),
             _ => continue,
         };
         let Some(side) = side_of(side) else { continue };
@@ -124,7 +130,7 @@ pub fn parse_peers(text: &str) -> Vec<Peer> {
         if peers.iter().any(|p| p.fingerprint == fingerprint) {
             continue;
         }
-        peers.push(Peer { fingerprint, name: clean_name(parts.next().unwrap_or("")), control, side, address });
+        peers.push(Peer { fingerprint, name: clean_name(parts.next().unwrap_or("")), control, clipboard, side, address });
     }
     peers
 }
@@ -132,7 +138,7 @@ pub fn parse_peers(text: &str) -> Vec<Peer> {
 pub fn peers_text(peers: &[Peer]) -> String {
     peers
         .iter()
-        .map(|p| format!("{} {} {} {} {}\n", p.fingerprint, p.control as u8, side_name(p.side), if p.address.is_empty() { "-" } else { &p.address }, clean_name(&p.name)))
+        .map(|p| format!("{} {} {} {} {}\n", p.fingerprint, p.control as u8 | (p.clipboard as u8) << 1, side_name(p.side), if p.address.is_empty() { "-" } else { &p.address }, clean_name(&p.name)))
         .collect()
 }
 
@@ -161,7 +167,7 @@ fn machines(peers: &[Peer]) -> (Vec<Known>, Layout) {
     let mut known = Vec::new();
     for (i, peer) in peers.iter().enumerate() {
         let machine = (i + 1) as Machine;
-        known.push(Known { machine, fingerprint: peer.fingerprint, may_drive: peer.control });
+        known.push(Known { machine, fingerprint: peer.fingerprint, may_drive: peer.control, may_clip: peer.clipboard });
         let at = match peer.side {
             None => continue,
             Some(Edge::Left) => (-(SIZE as i32), 0),
@@ -316,6 +322,20 @@ fn in_runtime<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
+/// The most this computer takes from another's clipboard: the design's
+/// defaults, to become settings.
+const CLIP_LIMITS: ClipLimits = ClipLimits { text: 1 << 20, image: 32 << 20 };
+
+/// This computer's clipboard, for the engine. It is read only when the pointer
+/// goes to a computer the clipboard is shared with, and what the app that
+/// copied it marked private is never handed over (ciel_link::os::board).
+fn system_clipboard() -> Option<Clipboard> {
+    #[cfg(any(target_os = "macos", windows))]
+    return Some(Clipboard { board: Arc::new(ciel_link::os::board::SystemBoard), limits: CLIP_LIMITS });
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn start_node(config: Config, known: Vec<Known>, layout: Layout) -> Result<(Node, UnboundedReceiver<Notice>), ciel_link::Error> {
     #[cfg(target_os = "macos")]
@@ -418,7 +438,7 @@ fn start(app: &AppHandle) {
         let tried = identity(app).map_err(Ok).and_then(|identity| {
             let fingerprint = identity.fingerprint().to_string();
             let (known, layout) = machines(&peers);
-            let config = Config { identity, name: machine_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], LINK_PORT)), allow_public: false };
+            let config = Config { identity, name: machine_name(), me: 0, listen: SocketAddr::from(([0, 0, 0, 0], LINK_PORT)), allow_public: false, clipboard: system_clipboard() };
             in_runtime(|| start_node(config, known, layout)).map(|(node, notices)| (node, notices, fingerprint)).map_err(Err)
         });
         match tried {
@@ -551,6 +571,7 @@ pub struct LinkPeer {
     id: String,
     name: String,
     control: bool,
+    clipboard: bool,
     side: &'static str,
     address: String,
     connected: bool,
@@ -588,21 +609,25 @@ pub fn link_info() -> LinkInfo {
         peers: peers
             .iter()
             .enumerate()
-            .map(|(i, p)| LinkPeer { id: p.fingerprint.to_string(), name: p.name.clone(), control: p.control, side: side_name(p.side), address: p.address.clone(), connected: running && live.up.contains(&((i + 1) as Machine)) })
+            .map(|(i, p)| LinkPeer { id: p.fingerprint.to_string(), name: p.name.clone(), control: p.control, clipboard: p.clipboard, side: side_name(p.side), address: p.address.clone(), connected: running && live.up.contains(&((i + 1) as Machine)) })
             .collect(),
     }
 }
 
 /// Changes one paired computer: whether its keyboard and mouse may control
-/// this computer, which side it sits on, where to find it. Each is one click in
-/// Settings. A side given to one computer is taken from another that had it.
+/// this computer, whether the clipboard is shared with it, which side it sits
+/// on, where to find it. Each is one click in Settings. A side given to one
+/// computer is taken from another that had it.
 #[tauri::command]
-pub fn link_peer_update(app: AppHandle, shared: tauri::State<crate::Shared>, id: String, control: Option<bool>, side: Option<String>, address: Option<String>) -> bool {
+pub fn link_peer_update(app: AppHandle, shared: tauri::State<crate::Shared>, id: String, control: Option<bool>, clipboard: Option<bool>, side: Option<String>, address: Option<String>) -> bool {
     let Ok(fingerprint) = id.parse::<Fingerprint>() else { return false };
     let mut peers = load_peers();
     let Some(at) = peers.iter().position(|p| p.fingerprint == fingerprint) else { return false };
     if let Some(control) = control {
         peers[at].control = control;
+    }
+    if let Some(clipboard) = clipboard {
+        peers[at].clipboard = clipboard;
     }
     if let Some(side) = side {
         let Some(side) = side_of(&side) else { return false };
@@ -771,7 +796,7 @@ pub fn link_pair_answer(app: AppHandle, shared: tauri::State<crate::Shared>, acc
                         known.name = name.clone();
                         known.address = address;
                     }
-                    None => peers.push(Peer { fingerprint: paired.fingerprint, name: name.clone(), control: false, side: None, address }),
+                    None => peers.push(Peer { fingerprint: paired.fingerprint, name: name.clone(), control: false, clipboard: false, side: None, address }),
                 }
                 if let Err(e) = save_peers(&peers) {
                     log::line(format!("link: the paired computers could not be saved ({e})"));
@@ -798,7 +823,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str) -> Peer {
-        Peer { fingerprint: Identity::generate().fingerprint(), name: name.into(), control: false, side: None, address: String::new() }
+        Peer { fingerprint: Identity::generate().fingerprint(), name: name.into(), control: false, clipboard: false, side: None, address: String::new() }
     }
 
     #[test]
@@ -808,11 +833,17 @@ mod tests {
         a.side = Some(Edge::Right);
         a.address = "192.168.1.20".into();
         let mut b = peer("");
+        b.clipboard = true;
         b.side = Some(Edge::Top);
         b.address = "[fd00::2]:47800".into();
-        let c = peer("Portable de Théo");
+        let mut c = peer("Portable de Théo");
+        c.control = true;
+        c.clipboard = true;
         let peers = vec![a, b, c];
         assert_eq!(parse_peers(&peers_text(&peers)), peers);
+        // A file written before the clipboard existed: 1 was control alone.
+        let old = format!("{} 1 right 192.168.1.20 PC du salon\n", peers[0].fingerprint);
+        assert_eq!(parse_peers(&old), vec![peers[0].clone()]);
     }
 
     #[test]
@@ -820,7 +851,7 @@ mod tests {
         let good = peer("Bureau");
         let fp = good.fingerprint;
         let text = format!(
-            "{fp} 0 none - Bureau\nnot a line\n{fp} 1 left 10.0.0.2 the same computer, a second time\nabcd 1 none - short fingerprint\n{} 2 none - control is neither yes nor no\n{} 1 sideways - no such side\n{} 1 left bad/address name\n",
+            "{fp} 0 none - Bureau\nnot a line\n{fp} 1 left 10.0.0.2 the same computer, a second time\nabcd 1 none - short fingerprint\n{} 4 none - what it may do is not a number this version knows\n{} 1 sideways - no such side\n{} 1 left bad/address name\n",
             peer("x").fingerprint,
             peer("y").fingerprint,
             peer("z").fingerprint
@@ -834,7 +865,7 @@ mod tests {
         let peers = vec![peer("a"), peer("b")];
         let (known, layout) = machines(&peers);
         assert_eq!(known.len(), 2);
-        assert!(known.iter().all(|k| !k.may_drive));
+        assert!(known.iter().all(|k| !k.may_drive && !k.may_clip));
         // Neither has a side: no edge of this computer leads anywhere.
         assert_eq!(layout.exits(0), 0);
     }
