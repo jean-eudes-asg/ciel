@@ -313,6 +313,19 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Wakes the task that calls the paired computers: one went away, or Link stopped.
 static REDIAL: LazyLock<Arc<Notify>> = LazyLock::new(|| Arc::new(Notify::new()));
 
+/// Waits for something the async runtime has yet to do, such as an engine
+/// just stopped letting go of its port. On one of the runtime's own threads a
+/// plain sleep would hold up the very task waited for: a task woken from a
+/// runtime thread is next in line on that thread, and no other thread takes
+/// it. So the thread first hands its work to another one.
+fn pause(time: Duration) {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => tokio::task::block_in_place(|| std::thread::sleep(time)),
+        _ => std::thread::sleep(time),
+    }
+}
+
 /// Runs `f` where the engine can open its sockets: inside the async runtime.
 fn in_runtime<T>(f: impl FnOnce() -> T) -> T {
     if tokio::runtime::Handle::try_current().is_ok() {
@@ -432,7 +445,8 @@ fn start(app: &AppHandle) {
     let peers = load_peers();
     // An engine just stopped lets go of the port a few milliseconds later
     // (measured in the engine's tests): a port still taken is tried again for
-    // a second before it counts as another program's.
+    // a second before it counts as another program's. The wait is `pause`:
+    // after a pairing this runs on one of the runtime's threads.
     let mut tries = 0;
     let started = loop {
         let tried = identity(app).map_err(Ok).and_then(|identity| {
@@ -446,7 +460,7 @@ fn start(app: &AppHandle) {
             Err(Ok(said)) => break Err(said),
             Err(Err(e)) if port_taken(&e) && tries < 40 => {
                 tries += 1;
-                std::thread::sleep(Duration::from_millis(25));
+                pause(Duration::from_millis(25));
             }
             Err(Err(e)) => break Err(describe(&e, LINK_PORT)),
         }
@@ -729,7 +743,7 @@ pub fn link_pair_listen(app: AppHandle) -> Result<String, String> {
                 break;
             }
             Err(e) if attempt == 9 => return Err(describe(&e, PAIR_PORT)),
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => pause(Duration::from_millis(50)),
         }
     }
     let Some(endpoint) = endpoint else { return Err(t("Link could not start.")) };
@@ -824,6 +838,36 @@ mod tests {
 
     fn peer(name: &str) -> Peer {
         Peer { fingerprint: Identity::generate().fingerprint(), name: name.into(), control: false, clipboard: false, side: None, address: String::new() }
+    }
+
+    /// What happened on Windows after the first pairing from Settings: the
+    /// engine was stopped and started again from a task of the runtime, the
+    /// wait for its port slept on that thread, and the engine, which stops on
+    /// a message, never ran: "port in use" after forty tries.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_wait_on_a_runtime_thread_lets_what_it_woke_run() {
+        use std::sync::atomic::AtomicBool;
+        let waits = tokio::spawn(async {
+            let (stop, mut stopped) = tokio::sync::mpsc::unbounded_channel::<()>();
+            let gone = Arc::new(AtomicBool::new(false));
+            let flag = gone.clone();
+            tokio::spawn(async move {
+                stopped.recv().await;
+                flag.store(true, Ordering::SeqCst);
+            });
+            // The task is waiting for its message, as a running engine is.
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            stop.send(()).unwrap();
+            let mut waits = 0;
+            while !gone.load(Ordering::SeqCst) && waits < 40 {
+                waits += 1;
+                pause(Duration::from_millis(5));
+            }
+            waits
+        })
+        .await
+        .unwrap();
+        assert!(waits < 40, "the stopped task never ran while its stopper waited");
     }
 
     #[test]

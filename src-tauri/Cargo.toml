@@ -30,7 +30,7 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
+tokio = { version = "1", features = ["net", "io-util", "sync", "time", "rt", "rt-multi-thread", "macros"] }
 # Ciel Link's engine (../link): the Link pill only starts it, keeps its key in
 # the keychain and shows its state (src/link.rs).
 ciel-link = { path = "../link" }
