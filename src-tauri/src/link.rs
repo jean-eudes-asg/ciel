@@ -712,10 +712,12 @@ fn pairing_failed(app: &AppHandle, doing: &str, error: &ciel_link::Error) {
     pairing_step(app, "failed", None, None, Some(words));
 }
 
-/// Ends any pairing under way and returns what ends the new one.
+/// Ends any pairing under way and returns what ends the new one. The offer
+/// goes while PAIRING is held, as `offered` stores one: an offer that arrives
+/// as its pairing ends is either dropped here or never stored.
 fn new_pairing() -> Arc<Notify> {
-    *OFFER.lock().unwrap() = None;
     let mut current = PAIRING.lock().unwrap();
+    *OFFER.lock().unwrap() = None;
     current.notify_waiters();
     *current = Arc::new(Notify::new());
     current.clone()
@@ -738,7 +740,15 @@ async fn over(mine: Arc<Notify>) {
 /// the pairing socket open.
 fn offered(app: &AppHandle, offer: pairing::Offer, address: String, mine: Arc<Notify>) {
     let (code, name) = (offer.code_text(), offer.peer_name.clone());
-    *OFFER.lock().unwrap() = Some((offer, address));
+    {
+        // Cancelled, or another pairing begun, while the exchange finished:
+        // the offer is dropped, and no digits come up.
+        let current = PAIRING.lock().unwrap();
+        if !Arc::ptr_eq(&mine, &current) {
+            return;
+        }
+        *OFFER.lock().unwrap() = Some((offer, address));
+    }
     pairing_step(app, "code", Some(code), Some(name), None);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -844,8 +854,12 @@ async fn answered(offer: pairing::Offer, accept: bool, mine: Arc<Notify>) -> Opt
 /// computer pair them, and the new computer starts with no permission.
 #[tauri::command]
 pub fn link_pair_answer(app: AppHandle, shared: tauri::State<crate::Shared>, accept: bool) {
-    let Some((offer, address)) = OFFER.lock().unwrap().take() else { return };
-    let mine = PAIRING.lock().unwrap().clone();
+    // The offer and the pairing it belongs to, taken together.
+    let (offer, address, mine) = {
+        let current = PAIRING.lock().unwrap();
+        let Some((offer, address)) = OFFER.lock().unwrap().take() else { return };
+        (offer, address, current.clone())
+    };
     let settings = shared.settings.lock().unwrap().clone();
     tauri::async_runtime::spawn(async move {
         match answered(offer, accept, mine).await {
