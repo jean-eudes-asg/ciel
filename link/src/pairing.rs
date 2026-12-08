@@ -136,6 +136,21 @@ pub struct Offer {
     conn: quinn::Connection,
     send: quinn::SendStream,
     recv: quinn::RecvStream,
+    /// The listener's socket, which this pairing is the last user of.
+    socket: Option<quinn::Endpoint>,
+}
+
+/// An offer that goes away, answered or not, ends the pairing on the network
+/// too: the other machine sees it at once, and the listener's port comes back.
+/// Left to itself the socket would stay open for as long as the connection
+/// lingered, taking calls nobody answers.
+impl Drop for Offer {
+    fn drop(&mut self) {
+        self.conn.close(0u32.into(), b"pairing over");
+        if let Some(socket) = &self.socket {
+            socket.close(0u32.into(), b"pairing over");
+        }
+    }
 }
 
 impl Offer {
@@ -172,22 +187,50 @@ impl Offer {
             }
         }
         match theirs {
-            Ok(true) => Ok(Peer { fingerprint: self.peer, name: self.peer_name, permissions: Permissions::NONE }),
+            Ok(true) => Ok(Peer { fingerprint: self.peer, name: std::mem::take(&mut self.peer_name), permissions: Permissions::NONE }),
             Ok(false) => Err(Error::Rejected),
             Err(e) => Err(e),
         }
     }
 }
 
+/// The socket `listener` opens, for a program that holds one without naming
+/// the network library.
+pub type Socket = quinn::Endpoint;
+
 /// Opens the socket a machine listens on while its pairing screen is open. Any
 /// key gets through the handshake here, which is why this is not the link's
-/// socket and speaks another protocol. Close it when the screen closes.
-pub fn listener(identity: &Identity, addr: SocketAddr) -> Result<quinn::Endpoint, Error> {
+/// socket and speaks another protocol. It serves one `receive`, which closes it.
+pub fn listener(identity: &Identity, addr: SocketAddr) -> Result<Socket, Error> {
     Ok(quinn::Endpoint::server(transport::server_config(identity, ALPN_PAIR, Arc::new(|_| true))?, addr)?)
 }
 
-/// Waits for one machine to call and runs the exchange up to the digits.
+/// Closes the listener's socket unless an offer took it over: when the wait
+/// fails, and when it is dropped half way.
+struct Closing<'a> {
+    socket: &'a quinn::Endpoint,
+    kept: bool,
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        if !self.kept {
+            self.socket.close(0u32.into(), b"pairing over");
+        }
+    }
+}
+
+/// Waits for one machine to call and runs the exchange up to the digits. The
+/// socket is closed when this ends without an offer, whether it failed or was
+/// dropped; with an offer, it closes when the offer goes.
 pub async fn receive(endpoint: &quinn::Endpoint, identity: &Identity, my_name: &str) -> Result<Offer, Error> {
+    let mut closing = Closing { socket: endpoint, kept: false };
+    let offer = exchange(endpoint, identity, my_name).await?;
+    closing.kept = true;
+    Ok(offer)
+}
+
+async fn exchange(endpoint: &quinn::Endpoint, identity: &Identity, my_name: &str) -> Result<Offer, Error> {
     let incoming = transport::accept(endpoint, false).await.ok_or_else(|| Error::Closed("the pairing socket was closed".into()))?;
     let (conn, peer) = transport::handshake(incoming).await?;
     let (mut send, mut recv) = tokio::time::timeout(STEP, conn.accept_bi()).await.map_err(|_| Error::Timeout)?.map_err(|e| Error::Closed(e.to_string()))?;
@@ -208,7 +251,7 @@ pub async fn receive(endpoint: &quinn::Endpoint, identity: &Identity, my_name: &
     frame.extend_from_slice(&mine);
     write(&mut send, &frame).await?;
 
-    Ok(Offer { code: code(&identity.fingerprint(), &peer, &mine, &theirs), peer_name, peer, role: Role::Listener, conn, send, recv })
+    Ok(Offer { code: code(&identity.fingerprint(), &peer, &mine, &theirs), peer_name, peer, role: Role::Listener, conn, send, recv, socket: Some(endpoint.clone()) })
 }
 
 /// Calls a machine whose pairing screen is open and runs the exchange up to
@@ -238,7 +281,7 @@ pub async fn call(identity: &Identity, addr: SocketAddr, my_name: &str) -> Resul
         return Err(Error::Protocol("the other machine changed its number after seeing ours"));
     }
 
-    Ok(Offer { code: code(&peer, &identity.fingerprint(), &theirs, &mine), peer_name, peer, role: Role::Caller, conn, send, recv })
+    Ok(Offer { code: code(&peer, &identity.fingerprint(), &theirs, &mine), peer_name, peer, role: Role::Caller, conn, send, recv, socket: None })
 }
 
 #[cfg(test)]
@@ -296,6 +339,49 @@ mod tests {
         // The roles are not interchangeable, nor are the numbers.
         assert_ne!(commitment(&x), commitment(&y));
         assert_ne!(commitment(&x), x);
+    }
+
+    /// How long until `addr` can be listened on again.
+    async fn free_after(addr: SocketAddr) -> Duration {
+        let since = std::time::Instant::now();
+        while std::net::UdpSocket::bind(addr).is_err() {
+            assert!(since.elapsed() < Duration::from_secs(10), "the pairing port never came back");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        since.elapsed()
+    }
+
+    #[tokio::test]
+    async fn an_offer_left_unanswered_gives_the_port_back_and_tells_the_other_machine() {
+        let (a, b) = (Identity::generate(), Identity::generate());
+        let endpoint = listener(&a, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = endpoint.local_addr().unwrap();
+        let (at_a, at_b) = tokio::join!(receive(&endpoint, &a, "Bureau"), call(&b, addr, "Portable"));
+        let (at_a, at_b) = (at_a.unwrap(), at_b.unwrap());
+        drop(endpoint);
+        // The caller said yes and waits for the listener, whose user walks away:
+        // the digits leave the screen, the offer is dropped.
+        let waiting = tokio::spawn(at_b.answer(true));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(at_a);
+        let said = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the caller was left waiting").unwrap();
+        assert!(said.is_err(), "nobody said yes on the listener");
+        assert!(free_after(addr).await < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_a_call_that_is_given_up_gives_the_port_back() {
+        let a = Identity::generate();
+        let endpoint = listener(&a, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = endpoint.local_addr().unwrap();
+        let b = Identity::generate();
+        // A caller that connects and says nothing, then the user cancels.
+        let silent = tokio::spawn(async move { transport::dial(&b, addr, ALPN_PAIR, Arc::new(|_| true)).await });
+        let gave_up = tokio::time::timeout(Duration::from_millis(300), receive(&endpoint, &a, "Bureau")).await;
+        assert!(gave_up.is_err(), "nobody finished a call");
+        drop(endpoint);
+        assert!(free_after(addr).await < Duration::from_secs(2));
+        let _ = silent.await;
     }
 
     #[tokio::test]

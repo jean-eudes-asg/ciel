@@ -700,9 +700,11 @@ fn pairing_step(app: &AppHandle, stage: &'static str, code: Option<String>, name
     let _ = app.emit("link-pairing", PairingStep { stage, code, name, error });
 }
 
-fn pairing_failed(app: &AppHandle, error: &ciel_link::Error) {
-    log::line(format!("link: pairing failed ({error})"));
+/// `doing` is for the log alone: which half of a pairing went wrong.
+fn pairing_failed(app: &AppHandle, doing: &str, error: &ciel_link::Error) {
+    log::line(format!("link: pairing failed while {doing} ({error})"));
     let words = match error {
+        _ if port_taken(error) => tf("Port {port} is already in use", &[("port", &PAIR_PORT.to_string())]),
         ciel_link::Error::Rejected => t("One of the two computers said no."),
         ciel_link::Error::Timeout | ciel_link::Error::Connect(_) => t("The other computer did not answer."),
         _ => t("The pairing did not go through."),
@@ -719,10 +721,54 @@ fn new_pairing() -> Arc<Notify> {
     current.clone()
 }
 
-fn offered(app: &AppHandle, offer: pairing::Offer, address: String) {
+/// Returns once the pairing `mine` belongs to is no longer the one under way:
+/// another began, or the user cancelled. Every wait of a pairing races this,
+/// so that none outlives it holding the pairing socket.
+async fn over(mine: Arc<Notify>) {
+    // Asked for before the look: a pairing ended in between is not missed.
+    let told = mine.notified();
+    if !Arc::ptr_eq(&mine, &PAIRING.lock().unwrap()) {
+        return;
+    }
+    told.await
+}
+
+/// The digits are on the screen. They stay there for as long as an answer is
+/// waited for anywhere else, no longer: an offer nobody answers would keep
+/// the pairing socket open.
+fn offered(app: &AppHandle, offer: pairing::Offer, address: String, mine: Arc<Notify>) {
     let (code, name) = (offer.code_text(), offer.peer_name.clone());
     *OFFER.lock().unwrap() = Some((offer, address));
     pairing_step(app, "code", Some(code), Some(name), None);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::select! {
+            _ = tokio::time::sleep(pairing::ANSWER_TIMEOUT) => {
+                let unanswered = Arc::ptr_eq(&mine, &PAIRING.lock().unwrap()) && OFFER.lock().unwrap().take().is_some();
+                if unanswered {
+                    pairing_failed(&app, "showing the digits", &ciel_link::Error::Timeout);
+                }
+            }
+            _ = over(mine.clone()) => {}
+        }
+    });
+}
+
+/// Opens the pairing socket. The socket of a pairing just ended lets go once
+/// its connection has closed, which takes a few seconds when the other
+/// computer went silent: a port still taken is tried again for that long.
+async fn pairing_socket(identity: &Identity) -> Result<pairing::Socket, ciel_link::Error> {
+    let mut tries = 0;
+    loop {
+        match pairing::listener(identity, SocketAddr::from(([0, 0, 0, 0], PAIR_PORT))) {
+            Ok(opened) => return Ok(opened),
+            Err(e) if port_taken(&e) && tries < 80 => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Waits two minutes for another computer to call. Returns this computer's
@@ -733,32 +779,23 @@ pub fn link_pair_listen(app: AppHandle) -> Result<String, String> {
         return Err(t("Link does not work on Linux yet."));
     }
     let identity = identity(&app)?;
-    let cancelled = new_pairing();
-    // The socket of a pairing just cancelled takes a moment to let go.
-    let mut endpoint = None;
-    for attempt in 0..10 {
-        match in_runtime(|| pairing::listener(&identity, SocketAddr::from(([0, 0, 0, 0], PAIR_PORT)))) {
-            Ok(opened) => {
-                endpoint = Some(opened);
-                break;
-            }
-            Err(e) if attempt == 9 => return Err(describe(&e, PAIR_PORT)),
-            Err(_) => pause(Duration::from_millis(50)),
-        }
-    }
-    let Some(endpoint) = endpoint else { return Err(t("Link could not start.")) };
+    let mine = new_pairing();
     let name = machine_name();
     tauri::async_runtime::spawn(async move {
+        let waiting = async {
+            let socket = pairing_socket(&identity).await?;
+            // Given up after two minutes, the wait closes its socket.
+            tokio::time::timeout(pairing::ANSWER_TIMEOUT, pairing::receive(&socket, &identity, &name)).await.unwrap_or(Err(ciel_link::Error::Timeout))
+        };
         tokio::select! {
-            got = tokio::time::timeout(pairing::ANSWER_TIMEOUT, pairing::receive(&endpoint, &identity, &name)) => match got {
-                Ok(Ok(offer)) => {
+            got = waiting => match got {
+                Ok(offer) => {
                     let address = offer.remote_address().ip().to_string();
-                    offered(&app, offer, address);
+                    offered(&app, offer, address, mine.clone());
                 }
-                Ok(Err(e)) => pairing_failed(&app, &e),
-                Err(_) => pairing_failed(&app, &ciel_link::Error::Timeout),
+                Err(e) => pairing_failed(&app, "waiting for a call", &e),
             },
-            _ = cancelled.notified() => {}
+            _ = over(mine.clone()) => {}
         }
     });
     Ok(match local_ip() {
@@ -775,7 +812,7 @@ pub fn link_pair_call(app: AppHandle, address: String) -> Result<(), String> {
     }
     let address = clean_address(&address).filter(|a| !a.is_empty()).ok_or_else(|| t("Enter the other computer's address."))?;
     let identity = identity(&app)?;
-    let cancelled = new_pairing();
+    let mine = new_pairing();
     let name = machine_name();
     tauri::async_runtime::spawn(async move {
         let call = async {
@@ -784,13 +821,23 @@ pub fn link_pair_call(app: AppHandle, address: String) -> Result<(), String> {
         };
         tokio::select! {
             got = call => match got {
-                Ok(offer) => offered(&app, offer, host_of(&address)),
-                Err(e) => pairing_failed(&app, &e),
+                Ok(offer) => offered(&app, offer, host_of(&address), mine.clone()),
+                Err(e) => pairing_failed(&app, "calling", &e),
             },
-            _ = cancelled.notified() => {}
+            _ = over(mine.clone()) => {}
         }
     });
     Ok(())
+}
+
+/// The user's answer, raced against the end of its pairing. None when the
+/// pairing ended first: the offer goes with the wait, which the other computer
+/// sees as a no. A yes waits up to two minutes for the other computer's own.
+async fn answered(offer: pairing::Offer, accept: bool, mine: Arc<Notify>) -> Option<Result<ciel_link::identity::Peer, ciel_link::Error>> {
+    tokio::select! {
+        got = offer.answer(accept) => Some(got),
+        _ = over(mine) => None,
+    }
 }
 
 /// The user's answer to the digits. Only a yes here and a yes on the other
@@ -798,10 +845,12 @@ pub fn link_pair_call(app: AppHandle, address: String) -> Result<(), String> {
 #[tauri::command]
 pub fn link_pair_answer(app: AppHandle, shared: tauri::State<crate::Shared>, accept: bool) {
     let Some((offer, address)) = OFFER.lock().unwrap().take() else { return };
+    let mine = PAIRING.lock().unwrap().clone();
     let settings = shared.settings.lock().unwrap().clone();
     tauri::async_runtime::spawn(async move {
-        match offer.answer(accept).await {
-            Ok(paired) => {
+        match answered(offer, accept, mine).await {
+            None => {}
+            Some(Ok(paired)) => {
                 let mut peers = load_peers();
                 let name = clean_name(&paired.name);
                 match peers.iter_mut().find(|p| p.fingerprint == paired.fingerprint) {
@@ -820,13 +869,14 @@ pub fn link_pair_answer(app: AppHandle, shared: tauri::State<crate::Shared>, acc
                 pairing_step(&app, "paired", None, Some(name), None);
                 restart(&app, &settings);
             }
-            Err(e) => pairing_failed(&app, &e),
+            Some(Err(e)) => pairing_failed(&app, "answering", &e),
         }
     });
 }
 
-/// Ends the pairing under way: the socket closes, and an offer waiting for an
-/// answer is dropped, which the other computer sees as a no.
+/// Ends the pairing under way: the socket closes, and an offer on the screen
+/// or an answer still waited for is dropped, which the other computer sees as
+/// a no.
 #[tauri::command]
 pub fn link_pair_cancel() {
     new_pairing();
@@ -868,6 +918,35 @@ mod tests {
         .await
         .unwrap();
         assert!(waits < 40, "the stopped task never ran while its stopper waited");
+    }
+
+    /// What made pairing fail several times in a row between a Mac and a PC:
+    /// a yes on one computer waited two minutes for the other's, nothing could
+    /// end that wait, and it held the pairing socket, so the next "wait for the
+    /// other computer" found the port taken and the other's calls went unanswered.
+    #[tokio::test]
+    async fn a_yes_that_waits_for_the_other_computer_ends_with_its_pairing() {
+        let (a, b) = (Identity::generate(), Identity::generate());
+        let socket = pairing::listener(&a, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = socket.local_addr().unwrap();
+        let (here, there) = tokio::join!(pairing::receive(&socket, &a, "Bureau"), pairing::call(&b, addr, "Portable"));
+        // The other computer's digits stay on its screen, unanswered.
+        let (here, _there) = (here.unwrap(), there.unwrap());
+        drop(socket);
+
+        let waiting = tokio::spawn(answered(here, true, new_pairing()));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(!waiting.is_finished(), "a yes waits for the other computer's");
+
+        // Cancel, or another pairing begun.
+        new_pairing();
+        let got = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the wait outlived its pairing").unwrap();
+        assert!(got.is_none());
+        let since = std::time::Instant::now();
+        while std::net::UdpSocket::bind(addr).is_err() {
+            assert!(since.elapsed() < Duration::from_secs(4), "the pairing port stayed taken");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     #[test]

@@ -1100,6 +1100,13 @@ function linkRows(): HTMLElement[] {
       yes.addEventListener("click", () => {
         void Bridge.linkPairAnswer(true);
         say(t("Waiting for the other computer…"));
+        // The other computer may never answer: the wait can be given up.
+        const giveUp = h("button", { text: t("Cancel") });
+        giveUp.addEventListener("click", () => {
+          void Bridge.linkPairCancel();
+          clear(pairing);
+        });
+        pairing.append(h("div", { class: "row" }, giveUp));
       });
       no.addEventListener("click", () => {
         void Bridge.linkPairAnswer(false);
