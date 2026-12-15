@@ -63,6 +63,8 @@ export type ModelState =
 export interface ModelsStatus {
   parakeet: ModelState;
   downloadMb: number;
+  diarizer: ModelState;
+  diarizerMb: number;
   /** Kitten, the voice « OK Ciel » can answer in, downloaded on its own. */
   kitten: ModelState;
   kittenMb: number;
@@ -307,8 +309,8 @@ export const FlowBridge = {
   runningApps: () => call<{ id: string; name: string }[]>("flow_running_apps"),
   copy: (text: string) => call<boolean>("flow_copy", { text }),
   pasteAgain: () => call<void>("flow_paste_again"),
-  download: () => call<void>("flow_models_download"),
-  removeModels: () => call<void>("flow_models_remove"),
+  download: (speakers = false) => call<void>("flow_models_download", { speakers }),
+  removeModels: (speakers = false) => call<void>("flow_models_remove", { speakers }),
   downloadKitten: () => call<void>("voice_kitten_download"),
   removeKitten: () => call<void>("voice_kitten_remove"),
   downloadKokoro: () => call<void>("voice_kokoro_download"),

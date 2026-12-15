@@ -12045,6 +12045,17 @@
    "pt-BR": "Não foi possível salvar as configurações: {error}",
    "ru": "Не удалось сохранить настройки: {error}",
    "id": "Gagal menyimpan pengaturan: {error}"
+  },
+  "Speaker identification": {
+   "zh-Hans": "说话人识别",
+   "hi": "वक्ता की पहचान",
+   "es": "Identificación de hablantes",
+   "ar": "تمييز المتحدثين",
+   "fr": "Identification des intervenants",
+   "bn": "বক্তা শনাক্তকরণ",
+   "pt-BR": "Identificação de falantes",
+   "ru": "Распознавание говорящих",
+   "id": "Identifikasi pembicara"
   }
  }
 }

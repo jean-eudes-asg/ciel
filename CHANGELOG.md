@@ -10,8 +10,17 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Changed
 
+- You can download the dictation and speaker identification models separately.
+  If a model or voice download is interrupted, it picks up where it stopped.
 - Settings changed in two windows at once no longer overwrite each other.
   Ciel tells you when a setting could not be saved.
+
+### Fixed
+
+- Linux: « OK Ciel » kept quiet for good after the sound server restarted,
+  as it may when the computer wakes from sleep: no brief, nothing said when
+  an agent finished, and « OK Ciel » no longer heard. Ciel opens the
+  microphone again once the sound server is back.
 
 ## [0.5.2] - 2026-11-30
 
