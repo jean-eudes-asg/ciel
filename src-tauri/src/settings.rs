@@ -535,6 +535,37 @@ pub fn load() -> Settings {
     load_from(&settings_path())
 }
 
+#[derive(Deserialize)]
+pub struct PreferenceChange {
+    path: Vec<String>,
+    #[serde(default)]
+    value: Option<Value>,
+    #[serde(default)]
+    remove: bool,
+}
+
+pub fn apply_changes(current: &Settings, changes: Vec<PreferenceChange>) -> Result<Settings, String> {
+    let mut snapshot = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    for change in changes {
+        let Some((key, parents)) = change.path.split_last() else { return Err("Empty preference path".into()) };
+        if matches!(change.path[0].as_str(), "desktopCloud" | "hooksInstalled" | "planRelayInstalled") {
+            continue;
+        }
+        let mut target = &mut snapshot;
+        for part in parents {
+            let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+            target = fields.entry(part).or_insert_with(|| Value::Object(Map::new()));
+        }
+        let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+        if change.remove {
+            fields.remove(key);
+        } else {
+            fields.insert(key.clone(), change.value.unwrap_or(Value::Null));
+        }
+    }
+    serde_json::from_value(snapshot).map_err(|e| e.to_string())
+}
+
 pub fn save(settings: &Settings) -> std::io::Result<()> {
     let dir = config_dir();
     crate::platform::ensure_private_dir(&dir)?;
@@ -766,6 +797,24 @@ fn save_to(path: &Path, settings: &Settings) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn edits_from_separate_windows_merge_without_changing_native_state() {
+        let patch = |v: Value| serde_json::from_value::<Vec<PreferenceChange>>(v).unwrap();
+        let mut original = Settings::default();
+        original.hooks_installed = true;
+        let first = apply_changes(&original, patch(json!([
+            {"path": ["tools", "clipboard"], "value": true}
+        ]))).unwrap();
+        let second = apply_changes(&first, patch(json!([
+            {"path": ["language"], "value": "tr"},
+            {"path": ["hooksInstalled"], "value": false}
+        ]))).unwrap();
+        assert!(second.tools.clipboard);
+        assert!(second.hooks_installed);
+        assert_eq!(second.language, "tr");
+        assert!(apply_changes(&second, patch(json!([{"path": ["language"], "value": 12}]))).is_err());
+    }
 
     /// A settings.json in which no value is the default one.
     // Two #: the colours in it are written "#RRGGBB".

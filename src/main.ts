@@ -1,7 +1,8 @@
 // Entry point: boot the bridge, wire the island, start the greeting.
 
+import "./settings/save-error.css";
 import "./style.css";
-import { Bridge, IS_TAURI, onEvent } from "./core/bridge";
+import { receivePreferences, Bridge, IS_TAURI, onEvent } from "./core/bridge";
 import { Sound } from "./core/sound";
 import { State, type Settings } from "./core/state";
 import { Island } from "./island/island";
@@ -47,13 +48,13 @@ async function main() {
 
   const boot = await Bridge.boot();
   if (boot) {
-    State.settings = { ...State.settings, ...boot.settings };
+    State.settings = receivePreferences({ ...State.settings, ...boot.settings });
   }
   // A language change redraws the island in place: the texts given as tl(…)
   // relabel themselves (views/dom.ts) and the views redraw the rest on this
   // sync. Nothing is rebuilt, so tasks, steps and the chat stay as they are.
   onLanguageChange(() => State.notify());
-  applyLanguage();
+  await applyLanguage();
   // Rust shows the tray and its errors in the same language as the webview.
   void Bridge.setSystemLanguages(systemLanguages());
   island.applySettings();
@@ -129,7 +130,7 @@ async function main() {
   // The settings window writes preferences; apply them here without a restart.
   await onEvent<Settings>("settings-changed", (s) => {
     const previousMain = State.mainPillId;
-    State.settings = { ...State.settings, ...s };
+    State.settings = receivePreferences({ ...State.settings, ...s });
     applyLanguage();
     island.applySettings();
     State.loadIntegrationTasks();

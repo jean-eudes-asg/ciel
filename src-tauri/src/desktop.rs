@@ -593,12 +593,9 @@ async fn fly(app: &AppHandle, d: &Desktop, to: (f64, f64), ms: u64, ease: fn(f64
 /// Saves what changed about him in the preferences.
 fn remember(app: &AppHandle, change: impl FnOnce(&mut settings::DesktopCloudPref)) {
     let Some(shared) = app.try_state::<crate::Shared>() else { return };
-    let snapshot = {
-        let mut s = shared.settings.lock().unwrap();
-        change(&mut s.desktop_cloud);
-        s.clone()
-    };
-    if let Err(err) = settings::save(&snapshot) {
+    let mut current = shared.settings.lock().unwrap();
+    change(&mut current.desktop_cloud);
+    if let Err(err) = settings::save(&current) {
         crate::log::line(format!("could not save settings: {err}"));
     }
 }

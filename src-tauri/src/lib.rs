@@ -88,6 +88,7 @@ use settings::Settings;
 
 pub struct Shared {
     pub settings: Mutex<Settings>,
+    preference_write: Mutex<()>,
     pub gate: Arc<PollGate>,
 }
 
@@ -126,24 +127,24 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
-    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed) = {
+fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::PreferenceChange>) -> Result<(), String> {
+    let _write = shared.preference_write.lock().unwrap();
+    let (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed) = {
         let mut current = shared.settings.lock().unwrap();
+        let on_error = |error| {
+            let _ = app.emit("settings-changed", &*current);
+            error
+        };
+        let settings = settings::apply_changes(&current, changes).map_err(on_error)?;
+        settings::save(&settings).map_err(|error| on_error(error.to_string()))?;
         let screen_changed = current.screen != settings.screen;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
         let panel_changed = current.hide_gnome_panel != settings.hide_gnome_panel;
-        // Where Ciel sits on the desktop is desktop.rs's to say, not a webview's.
-        let mut settings = settings.clone();
-        settings.desktop_cloud = current.desktop_cloud.clone();
-        *current = settings;
-        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed)
+        *current = settings.clone();
+        (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed)
     };
-    let settings = shared.settings.lock().unwrap().clone();
-    if let Err(err) = settings::save(&settings) {
-        log::line(format!("could not save settings: {err}"));
-    }
     // A development build never writes the login item: it would start
     // target/debug/ciel at login, with no dev server to load its pages from.
     if autostart_changed && !cfg!(debug_assertions) {
@@ -196,6 +197,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     dock::sync(&app, &settings.dock);
     // Keep the other window in step (island ⇄ settings window).
     let _ = app.emit("settings-changed", settings);
+    Ok(())
 }
 
 /// The island reports the system's languages at launch, for "System" in
@@ -445,6 +447,7 @@ fn hooks_apply(
     // The fingerprint comes from the preview the user actually looked at, so a
     // settings.json that changed in between is refused rather than overwritten.
     let backup = hooks::write(install, &fingerprint)?;
+    let _write = shared.preference_write.lock().unwrap();
     let updated = {
         let mut current = shared.settings.lock().unwrap();
         current.hooks_installed = install;
@@ -498,6 +501,7 @@ fn status_line_apply(
     fingerprint: String,
 ) -> Result<String, String> {
     let backup = hooks::status_line_write(install, &fingerprint)?;
+    let _write = shared.preference_write.lock().unwrap();
     let updated = {
         let mut current = shared.settings.lock().unwrap();
         current.plan_relay_installed = install;
@@ -865,6 +869,7 @@ pub fn run() {
     builder
         .manage(Shared {
             settings: Mutex::new(loaded.clone()),
+            preference_write: Mutex::new(()),
             gate: gate.clone(),
         })
         .manage(Pending::default())

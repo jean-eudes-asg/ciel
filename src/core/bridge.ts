@@ -5,7 +5,9 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Settings } from "./state";
+import { DEFAULT_SETTINGS, type Settings } from "./state";
+import { PreferenceWriter } from "./preference-changes";
+import { t } from "../i18n/i18n";
 import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
@@ -68,12 +70,35 @@ export interface BootInfo {
   clicksOutside: boolean;
 }
 
+let preferences: PreferenceWriter<Settings> | undefined;
+function preferenceWriter() {
+  return preferences ??= new PreferenceWriter(DEFAULT_SETTINGS,
+    (changes) => callOrThrow("save_settings", { changes }), (error, snapshot) => {
+      if (!gate) emitLocal("settings-changed", snapshot);
+      if (typeof document === "undefined") return;
+      document.querySelector?.("#preferences-error")?.remove();
+      const notice = document.createElement("div");
+      notice.id = "preferences-error";
+      notice.setAttribute("role", "alert");
+      notice.textContent = t("Could not save settings: {error}", { error: String(error) });
+      (document.getElementById("island") ?? document.body).append(notice);
+      window.setTimeout(() => notice.remove(), 6000);
+    });
+}
+
+export function receivePreferences(snapshot: Settings): Settings {
+  return preferenceWriter().receive(snapshot);
+}
+
 export const Bridge = {
   boot: () => call<BootInfo>("boot"),
   /** The system's languages as the webview sees them, for Rust's own texts (i18n.rs). */
   setSystemLanguages: (languages: string[]) => call<void>("set_system_languages", { languages }),
 
-  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  saveSettings: (settings: Settings) => {
+    if (gate || !IS_TAURI) return Promise.resolve();
+    return preferenceWriter().save(settings);
+  },
 
   /** Shrink the window down to the invisible wake strip (hidden) or back to full. */
   setCollapsed: (collapsed: boolean) => call<void>("set_collapsed", { collapsed }),

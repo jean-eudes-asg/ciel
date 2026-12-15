@@ -72,7 +72,7 @@ test("with a key, the models are listed and picking one saves it", async () => {
   assert.deepEqual(models(), ["Claude Opus 5", "Claude Sonnet 5"]);
   view.el.find(".picker-model")[1].fire("click");
   assert.equal(State.settings.model, "claude-sonnet-5");
-  assert.equal(sent("save_settings").at(-1).settings.model, "claude-sonnet-5");
+  assert.equal(sent("save_settings").flatMap(call => call.changes).findLast(c => c.path.join(".") === "model")?.value, "claude-sonnet-5");
   assert.ok(!$(".chat-body").classList.contains("picking"));
   assert.equal($(".model-name").textContent, "claude-sonnet-5");
 });
@@ -89,7 +89,7 @@ test("switching provider saves it and asks the new provider only", async () => {
   assert.deepEqual(sent("chat_models"), [{ provider: "google" }]);
   // The saved model was not offered: the flash one is kept instead, and saved.
   assert.equal(State.settings.chatModels.google, "gemini-2.5-flash");
-  assert.equal(sent("save_settings").at(-1).settings.chatModels.google, "gemini-2.5-flash");
+  assert.equal(sent("save_settings").flatMap(call => call.changes).findLast(c => c.path.join(".") === "chatModels.google")?.value, "gemini-2.5-flash");
   assert.deepEqual(models(), ["gemini-2.5-flash"]);
 });
 

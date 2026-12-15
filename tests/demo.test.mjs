@@ -588,8 +588,8 @@ test("nothing the demo does reaches a command that writes", async () => {
     assert.deepEqual(sent(cmd), [], cmd);
   }
   await stop(session);
-  // Once it is over, the bridge talks to Rust again.
-  await Bridge.saveSettings(State.settings);
+  // Once it is over, a changed preference reaches Rust again.
+  await Bridge.saveSettings({ ...State.settings, language: "tr" });
   assert.equal(sent("save_settings").length, 1);
 });
 

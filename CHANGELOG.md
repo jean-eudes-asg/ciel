@@ -8,6 +8,11 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 - Turkish (Türkçe) is Ciel's 11th interface language.
 
+### Changed
+
+- Settings changed in two windows at once no longer overwrite each other.
+  Ciel tells you when a setting could not be saved.
+
 ## [0.5.2] - 2026-11-30
 
 ### Fixed
