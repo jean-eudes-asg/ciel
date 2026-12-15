@@ -244,9 +244,9 @@ own.
 ### The Ciel window
 
 Pitch black or white, in five places: **Today**, **Island**, **Voice**, **Sky**
-and **Preferences**. The interface is in 10 languages: English, 简体中文,
-हिन्दी, Español, العربية, Français, বাংলা, Português (Brasil), Русский and
-Bahasa Indonesia.
+and **Preferences**. The interface is in 11 languages: English, 简体中文,
+हिन्दी, Español, العربية, Français, বাংলা, Português (Brasil), Русский,
+Bahasa Indonesia and Türkçe.
 
 ## Supported agents
 
@@ -337,7 +337,7 @@ end with no framework. It uses no CPU while the island is hidden.
 | `src-tauri/` | The Rust backend: windows, the pipe, AI providers, pollers, dictation (`flow/`), notes, « OK Ciel » (`voice/`), wallpaper |
 | `hook/` | `ciel-hook`, the relay every agent's hooks call |
 | `extension/` | Ciel for Chrome |
-| `src/i18n/` | Every interface string, in 10 languages |
+| `src/i18n/` | Every interface string, in 11 languages |
 | `scripts/` | Generators for the icons and the sounds, and release packaging |
 | `site/` | The website, drawn with the real sky renderer |
 | `dev/` | Preview pages for development, not shipped |
@@ -386,7 +386,7 @@ so we can agree on the shape of it.
 Before you open a pull request:
 
 - Run the tests: `npm test && npx tsc --noEmit && cargo test --workspace`.
-- Put every new interface string in `src/i18n/` in all 10 languages.
+- Put every new interface string in `src/i18n/` in all 11 languages.
 - Add a line to [`CHANGELOG.md`](CHANGELOG.md) for anything a user would notice.
 - Keep the project's rules, written out in [`CLAUDE.md`](CLAUDE.md): no
   telemetry, keys only in the OS keychain, never block an agent, nothing

@@ -1,3 +1,4 @@
+import { localeCatalogs } from "./scripts/locale-catalog.mjs";
 import { defineConfig, type Plugin } from "vite";
 import { existsSync, mkdirSync, readdirSync, copyFileSync, createReadStream } from "node:fs";
 import { resolve, join, extname } from "node:path";
@@ -43,7 +44,7 @@ function sharedSounds(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [sharedSounds()],
+  plugins: [localeCatalogs(), sharedSounds()],
   clearScreen: false,
   server: {
     port: 1420,

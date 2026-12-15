@@ -22,7 +22,7 @@ import { onLanguageChange, resolveLanguage, setLanguage, systemLanguages } from 
 
 /** Shows the language Settings asks for ("" = the system's, when Ciel has it). */
 function applyLanguage() {
-  setLanguage(resolveLanguage(State.settings.language, systemLanguages()));
+  return setLanguage(resolveLanguage(State.settings.language, systemLanguages()));
 }
 
 async function main() {

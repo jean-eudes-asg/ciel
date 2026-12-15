@@ -13,7 +13,8 @@ chat, dictate and drop files. It is a fork of Coucou's Windows/Linux app (MIT).
   hooks talk to, the Claude API, pollers, dictation (`flow/`), notes, « OK Ciel » (`voice/`).
 - `hook/` — `ciel-hook`, the relay every agent's hooks call.
 - `src/i18n/strings.json` and `extra.json` — every interface string, keyed by its
-  English text, in 10 languages. A new string goes into one of them in every language.
+  English text, in 10 languages; `tr.json` holds Turkish, the 11th. A new string
+  goes into one of the first two in every language, and into `tr.json`.
 - `scripts/gen-icons.mjs`, `scripts/gen-sounds.mjs` — the icon and the 29 sounds,
   generated in code. Never commit art or sounds from elsewhere.
 - `dev/*.html` — preview pages (`npx vite`), not shipped.

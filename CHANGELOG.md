@@ -2,6 +2,12 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Turkish (Türkçe) is Ciel's 11th interface language.
+
 ## [0.5.2] - 2026-11-30
 
 ### Fixed
