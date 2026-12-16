@@ -6,6 +6,12 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Added
 
+- The small island moves out of the way when the pointer comes from below or
+  the side, so you can click a tab or title bar underneath. Push the pointer
+  against the top edge to bring it back. Alt over the island also moves it
+  aside on Windows, X11 and GNOME Wayland (version 9 of Ciel's extension).
+  The island comes back and stays in place while a notification is showing
+  or an approval is waiting. You can turn step-aside off in General settings.
 - Turkish (Türkçe) is Ciel's 11th interface language.
 - On GNOME, turn on « Ciel's window animations » in the dock settings and windows
   grow from their dock icon when they open and go back into it when minimized

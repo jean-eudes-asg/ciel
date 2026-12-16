@@ -81,6 +81,7 @@ const IFACE = `<node>
     <method name="PointerWatch"><arg type="b" name="on" direction="in"/><arg type="b" direction="out"/></method>
     <signal name="DockChanged"><arg type="s" name="what"/></signal>
     <signal name="Pointer"><arg type="i" name="x"/><arg type="i" name="y"/></signal>
+    <signal name="Alt"><arg type="b" name="down"/></signal>
     <property name="Version" type="u" access="read"/>
   </interface>
 </node>`;
@@ -818,8 +819,9 @@ const POINTER_MS = 33;
 
 /** Where the pointer is, told to Ciel each time it moved. */
 class Pointer {
-    constructor(emit) {
+    constructor(emit, emitAlt) {
         this._emit = emit;
+        this._emitAlt = emitAlt;
         this._timer = 0;
         this._owner = 0;
         this._sender = null;
@@ -841,12 +843,29 @@ class Pointer {
         // Ciel gone without saying so: nothing goes on running here.
         this._owner = Gio.DBus.session.watch_name(sender, Gio.BusNameWatcherFlags.NONE, null, () => this.watch(false));
         let last = null;
+        const m = Clutter.ModifierType;
+        const others = m.SHIFT_MASK | m.CONTROL_MASK | m.MOD3_MASK | m.MOD4_MASK | m.MOD5_MASK |
+            m.SUPER_MASK | m.HYPER_MASK | m.META_MASK;
+        let altWasDown = true;
+        let alone = false;
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, POINTER_MS, () => {
-            const [x, y] = global.get_pointer();
-            if (!Main.sessionMode.isLocked && (x !== last?.[0] || y !== last?.[1])) {
+            const [x, y, mask] = global.get_pointer();
+            const alt = !!(mask & m.MOD1_MASK);
+            if (Main.sessionMode.isLocked) {
+                altWasDown = alt;
+                alone = false;
+                last = null;
+                return GLib.SOURCE_CONTINUE;
+            }
+            if (x !== last?.[0] || y !== last?.[1]) {
                 last = [x, y];
                 this._emit(x, y);
             }
+            const pressedAlone = alt && !(mask & others) && (!altWasDown || alone);
+            if (pressedAlone !== alone)
+                this._emitAlt(pressedAlone);
+            alone = pressedAlone;
+            altWasDown = alt;
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -910,10 +929,11 @@ export default class CielExtension extends Extension {
                 this._pointer.watch(on, invocation.get_sender());
                 invocation.return_value(new GLib.Variant('(b)', [true]));
             },
-            Version: 8,
+            Version: 9,
         });
-        this._pointer = new Pointer((x, y) =>
-            this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])));
+        this._pointer = new Pointer(
+            (x, y) => this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])),
+            down => this._dbus?.emit_signal('Alt', new GLib.Variant('(b)', [down])));
         this._dock = new Dock(what =>
             this._dbus?.emit_signal('DockChanged', new GLib.Variant('(s)', [what])));
         this._dbus.export(Gio.DBus.session, PATH);

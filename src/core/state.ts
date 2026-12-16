@@ -167,6 +167,7 @@ export interface Settings {
   openOnHover: boolean;
   /** A press outside the open island folds it (on Wayland: the pointer leaving). */
   closeOnClickOutside: boolean;
+  stepAside: boolean;
   /** Once a day, Ciel asks its latest release whether a newer version is out (off by default). */
   checkUpdates: boolean;
   absenceInterval: number;
@@ -302,6 +303,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoCloseInterval: 15,
   openOnHover: false,
   closeOnClickOutside: true,
+  stepAside: true,
   checkUpdates: false,
   absenceInterval: 180,
   activeIntegrations: [

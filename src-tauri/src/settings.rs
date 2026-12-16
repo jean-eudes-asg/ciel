@@ -24,6 +24,7 @@ pub struct Settings {
     /// the clicks in other windows: there the island folds once the pointer
     /// has left it for a moment.
     pub close_on_click_outside: bool,
+    pub step_aside: bool,
     /// Once a day, Ciel asks its latest release whether a newer version is out
     /// (updates.rs). Off by default: the network only reaches what the user
     /// turned on.
@@ -460,6 +461,7 @@ impl Default for Settings {
             auto_close_interval: 15.0,
             open_on_hover: false,
             close_on_click_outside: true,
+            step_aside: true,
             check_updates: false,
             absence_interval: 180.0,
             active_integrations: vec![
@@ -826,6 +828,7 @@ mod tests {
   "autoCloseInterval": 30.0,
   "openOnHover": true,
   "closeOnClickOutside": false,
+  "stepAside": false,
   "checkUpdates": true,
   "absenceInterval": 60.0,
   "activeIntegrations": ["integration_notion"],
@@ -1320,6 +1323,7 @@ mod tests {
                 "autoCloseInterval",
                 "openOnHover",
                 "closeOnClickOutside",
+                "stepAside",
                 "checkUpdates",
                 "absenceInterval",
                 "activeIntegrations",

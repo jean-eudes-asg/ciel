@@ -217,6 +217,9 @@ pub const DOCK_VERSION: u32 = 5;
 /// The first version that says when the pointer reaches the bottom of a screen (the dock's auto-hide).
 pub const AUTO_HIDE_VERSION: u32 = 6;
 pub const ICON_GEOMETRY_VERSION: u32 = 8;
+/// The pointer watch reports a press of Alt on its own.
+#[cfg(target_os = "linux")]
+pub const POINTER_ALT_VERSION: u32 = 9;
 
 #[tauri::command]
 pub fn gnome_extension_status() -> ExtStatus {

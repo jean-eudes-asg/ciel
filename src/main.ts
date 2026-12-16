@@ -63,7 +63,8 @@ async function main() {
   if (boot) island.setClicksOutside(boot.clicksOutside);
   await island.desktop.init();
 
-  await onEvent<{ x: number; y: number }>("cursor", ({ x, y }) => island.onCursor(x, y));
+  await onEvent<{ x: number; y: number; altPressed?: boolean; screenTop?: number }>("cursor",
+    ({ x, y, altPressed, screenTop }) => island.onCursor(x, y, altPressed, screenTop));
   await onEvent("pressed-outside", () => island.pressedOutside());
   await onEvent<boolean>("pointer-inside", (inside) => island.setPointerInside(inside));
 

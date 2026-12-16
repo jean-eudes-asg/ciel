@@ -12133,6 +12133,28 @@
    "pt-BR": "Inicie uma nova sessão do Claude Code.",
    "ru": "Начните новый сеанс Claude Code.",
    "id": "Mulai sesi Claude Code baru."
+  },
+  "Step aside for what is under the island": {
+   "zh-Hans": "让岛避开，方便操作下方的内容",
+   "hi": "आइलैंड के नीचे की चीज़ों तक पहुँचने के लिए उसे हटाएँ",
+   "es": "Apartar la isla para acceder a lo que hay debajo",
+   "ar": "إزاحة الجزيرة للوصول إلى ما تحتها",
+   "fr": "Écarter l'île pour accéder à ce qui se trouve dessous",
+   "bn": "দ্বীপের নিচের জিনিসে পৌঁছাতে দ্বীপটি সরিয়ে দিন",
+   "pt-BR": "Afastar a ilha para acessar o que está por baixo",
+   "ru": "Сдвигать островок, чтобы открыть доступ к окнам под ним",
+   "id": "Geser pulau agar bagian di bawahnya dapat diakses"
+  },
+  "While it is small, the island slides away when the pointer comes from below or the side, or when you press Alt over it. Push the pointer against the top of the screen to reach it.": {
+   "zh-Hans": "岛缩小时，如果指针从下方或侧面移入，或在指针位于岛上时按下 Alt 键，岛就会滑开。将指针推到屏幕顶边即可再次使用岛。",
+   "hi": "जब आइलैंड छोटा हो, तो पॉइंटर को नीचे या किनारे से लाने पर वह खिसक जाता है। पॉइंटर उसके ऊपर रखकर Alt दबाने पर भी ऐसा होता है। आइलैंड तक पहुँचने के लिए पॉइंटर को स्क्रीन के ऊपरी किनारे तक ले जाएँ।",
+   "es": "Cuando la isla es pequeña, se aparta si el puntero llega desde abajo o desde un lado, o si pulsas Alt con el puntero encima. Lleva el puntero hasta el borde superior de la pantalla para volver a la isla.",
+   "ar": "عندما تكون الجزيرة صغيرة، تنزاح إذا اقترب المؤشر من الأسفل أو من الجانب، أو إذا ضغطت على Alt والمؤشر فوقها. للوصول إليها مجددا، حرك المؤشر حتى يلامس الحافة العلوية للشاشة.",
+   "fr": "Quand l'île est petite, elle s'écarte si le pointeur arrive par le bas ou par le côté, ou si vous appuyez sur Alt en la survolant. Poussez le pointeur contre le bord supérieur de l'écran pour la retrouver.",
+   "bn": "দ্বীপটি ছোট থাকলে পয়েন্টার নিচ থেকে বা পাশ থেকে এলে এটি সরে যায়। পয়েন্টার দ্বীপের ওপর রেখে Alt চাপলেও এটি সরে যায়। দ্বীপটিতে আবার পৌঁছাতে পয়েন্টারটি পর্দার ওপরের কিনারায় নিয়ে যান।",
+   "pt-BR": "Quando a ilha está pequena, ela se afasta se o ponteiro vier de baixo ou de um dos lados, ou se você pressionar Alt com o ponteiro sobre ela. Leve o ponteiro até a borda superior da tela para voltar à ilha.",
+   "ru": "В компактном виде островок отодвигается, когда указатель подходит снизу или сбоку, а также если навести на него указатель и нажать Alt. Чтобы вернуться к островку, подведите указатель к верхнему краю экрана.",
+   "id": "Saat berukuran kecil, pulau akan bergeser jika penunjuk datang dari bawah atau samping, atau jika Anda menekan Alt saat penunjuk berada di atasnya. Gerakkan penunjuk hingga menyentuh tepi atas layar untuk kembali ke pulau."
   }
  }
 }

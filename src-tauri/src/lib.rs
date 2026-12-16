@@ -157,8 +157,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         }
     }
     if screen_changed {
-        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-        island::apply_geometry(&app, &settings.screen, collapsed);
+        island::apply_geometry(&app, &settings.screen, &shared.gate);
     }
     integrations::settings_saved(&app, &settings.active_integrations);
     spotify::sync(&app, &settings.active_integrations);
@@ -220,13 +219,12 @@ fn language_changed(app: &AppHandle) {
     }
 }
 
-/// Hidden island → shrink the window to the invisible wake strip and park the
-/// cursor poll; anything else → full panel and 60 Hz polling.
+/// Only hiding the island parks the cursor poll and the Linux pointer watch.
 #[tauri::command]
 fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool) {
     let pref = shared.settings.lock().unwrap().screen.clone();
     shared.gate.collapsed.store(collapsed, Ordering::Relaxed);
-    island::apply_geometry(&app, &pref, collapsed);
+    island::apply_geometry(&app, &pref, &shared.gate);
     // The wake strip must always take the mouse, and a resize invalidates the flag.
     island::refresh_click_through(&app, &shared.gate);
     shared.gate.set_active(!collapsed);
@@ -237,20 +235,27 @@ fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool) {
 /// open_height). Collapsed, the next opening uses it.
 #[tauri::command]
 fn set_panel_height(app: AppHandle, shared: State<Shared>, height: f64) {
-    if !island::set_open_height(height) || shared.gate.collapsed.load(Ordering::Relaxed) {
+    if !island::set_open_height(height) || shared.gate.uses_strip() {
         return;
     }
     let pref = shared.settings.lock().unwrap().screen.clone();
-    island::apply_geometry(&app, &pref, false);
+    island::apply_geometry(&app, &pref, &shared.gate);
     island::refresh_click_through(&app, &shared.gate);
 }
 
 /// The front end pushes the island shape; Rust decides click-through from it.
 #[tauri::command]
-fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64) {
-    shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height });
-    // Without the cursor poll the input region is the click-through: it follows the island.
-    if !platform::CURSOR_POLL {
+fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64, aside: Option<bool>) {
+    let aside_changed = shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height, aside: aside.unwrap_or(false) });
+    // Mutter can keep sending clicks to XWayland after just an input shape
+    // change. Resizing makes it pick the surface under the pointer again.
+    #[cfg(target_os = "linux")]
+    if aside_changed && !shared.gate.collapsed.load(Ordering::Relaxed) {
+        let pref = shared.settings.lock().unwrap().screen.clone();
+        island::apply_geometry(&app, &pref, &shared.gate);
+    }
+    // Hand the mouse over even if the pointer is standing still.
+    if aside_changed || !platform::CURSOR_POLL {
         island::refresh_click_through(&app, &shared.gate);
     }
 }
@@ -267,8 +272,7 @@ fn focus_window(app: AppHandle, focused: bool) {
 #[tauri::command]
 fn reposition(app: AppHandle, shared: State<Shared>) {
     let pref = shared.settings.lock().unwrap().screen.clone();
-    let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-    island::apply_geometry(&app, &pref, collapsed);
+    island::apply_geometry(&app, &pref, &shared.gate);
 }
 
 /// The panel is laid out in CSS px against the window's own scale. If the webview
@@ -1109,6 +1113,7 @@ pub fn run() {
             // Every window made so far, before the island is placed and drawn.
             capture::sync(&handle, loaded.hide_from_screen_sharing);
 
+            gate.collapsed.store(false, Ordering::Relaxed);
             if let Some(win) = island::window(&handle) {
                 // Where Tauri takes the drop itself (Linux), its paths are the
                 // ones ingest_file may copy (files.rs).
@@ -1120,7 +1125,7 @@ pub fn run() {
                 platform::make_non_activating(&win);
                 #[cfg(windows)]
                 webview_drop::install(&handle);
-                island::apply_geometry(&handle, &loaded.screen, false);
+                island::apply_geometry(&handle, &loaded.screen, &gate);
                 let _ = win.show();
             }
             screensaver::start(&handle);
@@ -1140,14 +1145,12 @@ pub fn run() {
                     let _ = app.run_on_main_thread(move || {
                         let shared = handle.state::<Shared>();
                         let pref = shared.settings.lock().unwrap().screen.clone();
-                        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-                        island::apply_geometry(&handle, &pref, collapsed);
+                        island::apply_geometry(&handle, &pref, &shared.gate);
                     });
                 };
                 platform::watch_monitors(place.clone());
                 platform::watch_workarea(place);
             }
-            gate.collapsed.store(false, Ordering::Relaxed);
             // Nothing drawn yet, so nothing takes the mouse until the page
             // reports the island's shape.
             if !platform::CURSOR_POLL {
