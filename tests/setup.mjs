@@ -5,11 +5,13 @@
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
+import { localeCatalog } from "../scripts/locale-catalog.mjs";
 import { internals } from "./tauri.mjs";
 
 // The sources import each other without an extension, which Vite resolves.
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith("virtual:ciel-locale/")) return { url: specifier, shortCircuit: true };
     const ours = !context.parentURL?.includes("/node_modules/");
     if (ours && specifier.startsWith(".") && !/\.(?:[cm]?[jt]s|json)$/.test(specifier)) {
       return nextResolve(`${specifier}.ts`, context);
@@ -19,6 +21,9 @@ registerHooks({
   // Vite imports JSON (src/i18n/*.json) without `with { type: "json" }`;
   // Node would refuse it, so it is handed over as a module.
   load(url, context, nextLoad) {
+    if (url.startsWith("virtual:ciel-locale/")) {
+      return { format: "module", source: "export default " + JSON.stringify(localeCatalog(url.split("/")[1])), shortCircuit: true };
+    }
     if (url.startsWith("file:") && url.endsWith(".json") && !url.includes("/node_modules/")) {
       const source = readFileSync(fileURLToPath(url), "utf8");
       return { format: "module", source: `export default ${source};`, shortCircuit: true };

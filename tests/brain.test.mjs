@@ -1,3 +1,5 @@
+import { loadCatalog } from "../src/i18n/i18n.ts";
+await loadCatalog("fr");
 // Ciel's brain as the Ciel window shows it (src/core/brain.ts): the setting's
 // three values, what thinks now, and where what Ciel asks goes.
 

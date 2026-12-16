@@ -24,6 +24,7 @@ pub struct Settings {
     /// the clicks in other windows: there the island folds once the pointer
     /// has left it for a moment.
     pub close_on_click_outside: bool,
+    pub step_aside: bool,
     /// Once a day, Ciel asks its latest release whether a newer version is out
     /// (updates.rs). Off by default: the network only reaches what the user
     /// turned on.
@@ -186,6 +187,7 @@ pub struct DockPrefs {
     /// GNOME: each screen's dock stays out of sight until the pointer reaches
     /// the bottom of that screen. No room is kept for it then.
     pub auto_hide: bool,
+    pub window_animations: bool,
     /// The dock's own pins, shortcuts (.lnk) and programs (.exe) in their
     /// order. None until the user pins, unpins or moves one: the taskbar's.
     /// Windows only: on GNOME the pins are GNOME's favourites.
@@ -202,6 +204,7 @@ impl Default for DockPrefs {
             widgets: false,
             music: true,
             auto_hide: false,
+            window_animations: false,
             pins: None,
         }
     }
@@ -458,6 +461,7 @@ impl Default for Settings {
             auto_close_interval: 15.0,
             open_on_hover: false,
             close_on_click_outside: true,
+            step_aside: true,
             check_updates: false,
             absence_interval: 180.0,
             active_integrations: vec![
@@ -533,6 +537,37 @@ fn settings_path() -> PathBuf {
 
 pub fn load() -> Settings {
     load_from(&settings_path())
+}
+
+#[derive(Deserialize)]
+pub struct PreferenceChange {
+    path: Vec<String>,
+    #[serde(default)]
+    value: Option<Value>,
+    #[serde(default)]
+    remove: bool,
+}
+
+pub fn apply_changes(current: &Settings, changes: Vec<PreferenceChange>) -> Result<Settings, String> {
+    let mut snapshot = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    for change in changes {
+        let Some((key, parents)) = change.path.split_last() else { return Err("Empty preference path".into()) };
+        if matches!(change.path[0].as_str(), "desktopCloud" | "hooksInstalled" | "planRelayInstalled") {
+            continue;
+        }
+        let mut target = &mut snapshot;
+        for part in parents {
+            let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+            target = fields.entry(part).or_insert_with(|| Value::Object(Map::new()));
+        }
+        let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+        if change.remove {
+            fields.remove(key);
+        } else {
+            fields.insert(key.clone(), change.value.unwrap_or(Value::Null));
+        }
+    }
+    serde_json::from_value(snapshot).map_err(|e| e.to_string())
 }
 
 pub fn save(settings: &Settings) -> std::io::Result<()> {
@@ -767,6 +802,24 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
+    #[test]
+    fn edits_from_separate_windows_merge_without_changing_native_state() {
+        let patch = |v: Value| serde_json::from_value::<Vec<PreferenceChange>>(v).unwrap();
+        let mut original = Settings::default();
+        original.hooks_installed = true;
+        let first = apply_changes(&original, patch(json!([
+            {"path": ["tools", "clipboard"], "value": true}
+        ]))).unwrap();
+        let second = apply_changes(&first, patch(json!([
+            {"path": ["language"], "value": "tr"},
+            {"path": ["hooksInstalled"], "value": false}
+        ]))).unwrap();
+        assert!(second.tools.clipboard);
+        assert!(second.hooks_installed);
+        assert_eq!(second.language, "tr");
+        assert!(apply_changes(&second, patch(json!([{"path": ["language"], "value": 12}]))).is_err());
+    }
+
     /// A settings.json in which no value is the default one.
     // Two #: the colours in it are written "#RRGGBB".
     const CUSTOM: &str = r##"{
@@ -775,6 +828,7 @@ mod tests {
   "autoCloseInterval": 30.0,
   "openOnHover": true,
   "closeOnClickOutside": false,
+  "stepAside": false,
   "checkUpdates": true,
   "absenceInterval": 60.0,
   "activeIntegrations": ["integration_notion"],
@@ -833,7 +887,7 @@ mod tests {
     "worldClocks": [{ "name": "Cotonou", "tz": "Africa/Porto-Novo" }]
   },
   "dock": {
-    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true,
+    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true, "windowAnimations": true,
     "pins": ["C:\\Users\\me\\Pinned\\Files.lnk", "C:\\Tools\\editor.exe"]
   },
   "windowTheme": "white",
@@ -1269,6 +1323,7 @@ mod tests {
                 "autoCloseInterval",
                 "openOnHover",
                 "closeOnClickOutside",
+                "stepAside",
                 "checkUpdates",
                 "absenceInterval",
                 "activeIntegrations",

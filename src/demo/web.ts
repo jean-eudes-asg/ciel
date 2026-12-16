@@ -30,13 +30,13 @@ import { readParams } from "./params";
 import { startDemo, type DemoSession } from "./session";
 import { isScene } from "./timeline";
 
-function main() {
+async function main() {
   const root = document.getElementById("root");
   if (!root) return;
   const params = readParams(location.search);
   document.documentElement.classList.add("ciel-demo");
   if (params.transparent) document.documentElement.dataset.bg = "transparent";
-  setLanguage(resolveLanguage(params.lang, systemLanguages()));
+  await setLanguage(resolveLanguage(params.lang, systemLanguages()));
 
   const island = new Island(root);
   // The Finance pill's label and its card's reading, through the gate.

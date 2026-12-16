@@ -226,11 +226,21 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
 
 /// The same with `model`, waited for up to `timeout`; `what` names it in the log.
 pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: Duration, what: &str) -> Option<String> {
+    answer(super::one_answer_arguments_with(system, model), prompt, what, timeout)
+}
+
+/// The user's Gmail read for `prompt` (morning.rs), within `within`.
+#[cfg(feature = "morning")]
+pub fn read_gmail(prompt: &str, within: Duration) -> Option<String> {
+    answer(super::gmail_arguments(), prompt, "the morning mail", within)
+}
+
+fn answer(args: Vec<String>, prompt: &str, what: &str, within: Duration) -> Option<String> {
     let path = find()?;
     let dir = crate::settings::local_dir().join("Agent");
     crate::platform::ensure_private_dir(&dir).ok()?;
     let mut child = match command(&path)
-        .args(super::one_answer_arguments_with(system, model))
+        .args(args)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -239,7 +249,7 @@ pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: Duration,
     {
         Ok(child) => child,
         Err(err) => {
-            crate::log::line(format!("agent: Claude Code didn't start for an answer: {err}"));
+            crate::log::line(format!("agent: Claude Code didn't start for {what}: {err}"));
             return None;
         }
     };
@@ -256,7 +266,7 @@ pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: Duration,
         let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(timeout);
+    let text = rx.recv_timeout(within);
     if text.is_err() {
         let _ = child.kill();
     }

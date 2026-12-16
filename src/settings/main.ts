@@ -3,13 +3,15 @@
 // The window's frame and the voice pages live in ../hub; the island's settings
 // are drawn here, one page at a time, and so is the setup (./setup.ts).
 
+import "./save-error.css";
 import "./settings.css";
-import { Bridge, onEvent, type AlertsInfo, type HookPreview, type HookStatus, type ShortcutsReport } from "../core/bridge";
+import { receivePreferences, Bridge, onEvent, type AlertsInfo, type HookPreview, type HookStatus, type ShortcutsReport } from "../core/bridge";
 import { CUSTOM_SERVER_KEY, providerDef, urlExposure } from "../core/providers";
 import {
   ISLAND_SHORTCUTS, SHORTCUTS, SHORTCUT_TEXT, activeKeys, displayKeys, duplicates, effective,
   recordPress, type Binding,
 } from "../core/shortcuts";
+import { preferenceChanges } from "../core/preference-changes";
 import { DEFAULT_SETTINGS, type Settings, type SpeakUp, type Period } from "../core/state";
 import { isFullPath, type FinanceFolderInfo } from "../core/finance";
 import { SOUND_NAMES, Sound } from "../core/sound";
@@ -93,8 +95,16 @@ function dockSection(): HTMLElement {
   };
   // GNOME: the dock hears of the apps and windows from Ciel's extension, version 5 on.
   const needs = h("div", { class: "hint", hidden: true });
+  const animations = h("span", { hidden: true });
   if (gnome) {
     void Bridge.gnomeExtensionStatus().then((ext) => {
+      if (ext?.available) {
+        animations.replaceWith(
+          h("div", { class: "row" }, h("label", { text: t("Ciel's window animations") }),
+            toggle(dock().windowAnimations, (v) => set({ windowAnimations: v }))),
+          h("div", { class: "hint", text: t("Windows grow from their dock icons and flow back when minimized or closed.") }),
+        );
+      }
       if (ext?.dock) return;
       needs.hidden = false;
       needs.textContent = !ext?.available ? t("On Linux, the dock needs GNOME.")
@@ -133,7 +143,7 @@ function dockSection(): HTMLElement {
     ), h("div", {
       class: "hint",
       text: t("It comes up when the pointer reaches the bottom of its screen, and goes once the pointer has left it. Windows then take the whole screen."),
-    })] : []),
+    }), animations] : []),
     h("div", { class: "row" },
       h("label", { text: t("Music in the dock") }),
       toggle(dock().music, (v) => set({ music: v })),
@@ -1680,6 +1690,11 @@ function generalSection(): HTMLElement {
         : t("Wayland shows no app the clicks in other windows: the open island folds a moment after the pointer leaves it instead."),
     }),
     h("div", { class: "row" },
+      h("label", { text: t("Step aside for what is under the island") }),
+      toggle(settings.stepAside, (v) => { settings.stepAside = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("While it is small, the island slides away when the pointer comes from below or the side, or when you press Alt over it. Push the pointer against the top of the screen to reach it.") }),
+    h("div", { class: "row" },
       h("label", { text: t("Island lives on") }),
       screen,
     ),
@@ -2133,13 +2148,13 @@ function applyDirection() {
 async function main() {
   const boot = await Bridge.boot();
   if (boot) {
-    settings = { ...settings, ...boot.settings };
+    settings = receivePreferences({ ...settings, ...boot.settings });
     setClockFormat(settings.clockFormat);
     followSound();
     version = boot.version;
     clicksOutside = boot.clicksOutside;
   }
-  setLanguage(resolveLanguage(settings.language, systemLanguages()));
+  await setLanguage(resolveLanguage(settings.language, systemLanguages()));
   applyDirection();
   applyTheme(settings.windowTheme ?? "black");
   hub = await startHub(windowRoot, {
@@ -2162,7 +2177,10 @@ async function main() {
   void onEvent<ShortcutsReport>("shortcuts-status", (fresh) => shortcutsListener?.report(fresh));
   void onEvent<Settings>("settings-changed", (s) => {
     const before = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;
-    settings = { ...settings, ...s };
+    const next = receivePreferences({ ...settings, ...s });
+    const changed = preferenceChanges(settings, next).length > 0;
+    settings = next;
+    if (changed) hub?.redraw();
     shortcutsListener?.settingsChanged();
     for (const redraw of declaredViews) redraw();
     const after = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;

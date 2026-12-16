@@ -56,7 +56,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "French"],
+        "languages": ["English", "French", "Turkish"],
         "installerHooks": "nsis/hooks.nsh"
       }
     }

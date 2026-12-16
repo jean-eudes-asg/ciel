@@ -12,7 +12,7 @@ import { installFakeDom } from "./fakedom.mjs";
 installFakeDom();
 
 const {
-  LANGUAGES, LANGUAGE_CODES, N_, dayMonth, isComplete, isRtl, labels, language, lookup, monthShort,
+  LANGUAGES, LANGUAGE_CODES, N_, dayMonth, loadCatalog, isRtl, labels, language, lookup, monthShort,
   onLanguageChange, resolveLanguage, setLanguage, t, tl, tn, weekdayShort,
 } = await import("../src/i18n/i18n.ts");
 const { h, relabel, liveTextCount } = await import("../src/views/dom.ts");
@@ -21,7 +21,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const WINDOWS = join(here, "..");
 const MAC = JSON.parse(readFileSync(join(WINDOWS, "src/i18n/strings.json"), "utf8"));
 const EXTRA = JSON.parse(readFileSync(join(WINDOWS, "src/i18n/extra.json"), "utf8"));
+const TURKISH = JSON.parse(readFileSync(join(WINDOWS, "src/i18n/tr.json"), "utf8"));
 const OTHERS = LANGUAGE_CODES.filter((l) => l !== "en");
+
+await Promise.all(OTHERS.map(loadCatalog));
 
 /** Runs `fn` in `lang`, then puts English back for the other tests. */
 function inLanguage(lang, fn) {
@@ -76,6 +79,10 @@ test("plurals follow each language's rules", () => {
     assert.equal(files(5), "5 репозиториев");
     assert.equal(files(21), "21 репозиторий");
   });
+  inLanguage("tr", () => {
+    for (const n of [0, 1, 7]) assert.equal(files(n), n + " depo");
+    assert.equal(t("{name} connected in {project}", { name: "Codex", project: "ciel" }), "Codex, ciel projesinde bağlandı");
+  });
   inLanguage("zh-Hans", () => assert.equal(files(7), "7 个仓库"));
   // The Mac's plural entry: Spanish one/other.
   inLanguage("es", () => {
@@ -110,13 +117,14 @@ test("System follows the system's language when Ciel has it, else English", () =
   assert.equal(resolveLanguage("", ["ar-EG"]), "ar");
   assert.equal(resolveLanguage("", ["de-DE"]), "en");
   assert.equal(resolveLanguage("", []), "en");
+  assert.equal(resolveLanguage("", ["tr-TR"]), "tr");
   // A picked language wins; one this build doesn't know means System.
   assert.equal(resolveLanguage("ru", ["fr-FR"]), "ru");
   assert.equal(resolveLanguage("xx", ["bn-IN"]), "bn");
 });
 
-test("the picker offers the Mac's ten languages, Arabic reads right to left", () => {
-  assert.deepEqual(LANGUAGES.map((l) => l.code), ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id"]);
+test("the picker offers the supported languages, Arabic reads right to left", () => {
+  assert.deepEqual(LANGUAGES.map((l) => l.code), ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id", "tr"]);
   assert.equal(isRtl("ar"), true);
   assert.equal(OTHERS.some((l) => l !== "ar" && isRtl(l)), false);
 });
@@ -154,7 +162,7 @@ for (const [name, table] of [["strings.json", MAC.strings], ["extra.json", EXTRA
   test(`${name}: every string in every language, with the key's placeholders`, () => {
     for (const [key, entry] of Object.entries(table)) {
       for (const lang of OTHERS) {
-        const value = entry[lang];
+        const value = lang === "tr" ? TURKISH[key] : entry[lang];
         assert.ok(value !== undefined, `${name}: ${JSON.stringify(key)} has no ${lang}`);
         const forms = typeof value === "string" ? [value] : Object.values(value);
         for (const form of forms) {
@@ -218,7 +226,7 @@ function usedKeys() {
 test("every string the code shows is translated in every language", () => {
   const keys = usedKeys();
   assert.ok(keys.size > 300, `only ${keys.size} keys found — has the scan broken?`);
-  const missing = [...keys].filter(([key]) => !isComplete(key)).map(([key, path]) => `${path}: ${JSON.stringify(key)}`);
+  const missing = [...keys].filter(([key]) => !OTHERS.every((lang) => lookup(key, lang) !== undefined)).map(([key, path]) => `${path}: ${JSON.stringify(key)}`);
   assert.deepEqual(missing, []);
   // And the hand-written table carries nothing the code no longer uses.
   const unused = Object.keys(EXTRA.strings).filter((key) => !keys.has(key));
@@ -252,7 +260,7 @@ const NOT_TEXT = new Set([
 test("no known user-facing English literal outside t() in the views and settings", () => {
   const translated = new Set(
     [...Object.entries(MAC.strings), ...Object.entries(EXTRA.strings)]
-      .filter(([key, entry]) => OTHERS.some((l) => typeof entry[l] !== "string" || entry[l] !== key))
+      .filter(([key, entry]) => OTHERS.some((l) => (l === "tr" ? TURKISH[key] : entry[l]) !== key))
       .map(([key]) => key),
   );
   const offenders = [];

@@ -97,6 +97,7 @@ function agentBlock(initial: AgentHookStatus): HTMLElement {
       }));
     }
     body.append(h("span", { class: "path", text: status.path }));
+    if (status.installed) body.append(h("div", { class: "hint", text: status.note }));
   }
 
   async function showPreview(install: boolean) {

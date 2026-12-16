@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const {
-  agentsLine, commandName, crewNow, dockLyric, dockSnapshot, dropIndex, playedAt, hour12, magnifyLayout, magnifyScale, untilNextMinute, volumeLevel, EMPTY_SNAPSHOT, MAGNIFY,
+  agentsLine, commandName, crewNow, dockLyric, dockSnapshot, dropIndex, pinDropIndex, sweepMagnifyAmount, playedAt, hour12, magnifyLayout, magnifyScale, untilNextMinute, volumeLevel, EMPTY_SNAPSHOT, MAGNIFY,
 } = await import("../src/core/dock.ts");
 
 const row = (phase, agent = "Claude Code", over = {}) => ({
@@ -124,6 +124,15 @@ test("grown icons make room, the point under the pointer stays put", () => {
   assert.deepEqual(magnifyLayout([], 10), { shifts: [], growLeft: 0, growRight: 0 });
 });
 
+test("fast sweeps reduce magnification and a slow pointer gets the full lens", () => {
+  assert.equal(sweepMagnifyAmount(0), 1);
+  assert.equal(sweepMagnifyAmount(0.25), 1);
+  assert.ok(sweepMagnifyAmount(0.8) < 1);
+  assert.ok(sweepMagnifyAmount(0.8) > sweepMagnifyAmount(1.5));
+  assert.equal(sweepMagnifyAmount(1.5), sweepMagnifyAmount(10));
+  assert.ok(sweepMagnifyAmount(10) > 0);
+});
+
 test("a dragged pin goes before the first pin right of the pointer, else last", () => {
   const centres = [20, 62, 104];
   assert.equal(dropIndex(centres, 5), 0);
@@ -131,6 +140,20 @@ test("a dragged pin goes before the first pin right of the pointer, else last", 
   assert.equal(dropIndex(centres, 90), 2);
   assert.equal(dropIndex(centres, 200), 3);
   assert.equal(dropIndex([], 10), 0);
+});
+
+test("pins make room in app order in either direction, including for an unpinned app", () => {
+  for (const dir of [1, -1]) {
+    const centres = [20, 62, 104, 146].map(x => x * dir);
+    const drop = (from, pinned, x) => pinDropIndex(centres, from, pinned, x * dir, 40);
+    assert.equal(drop(0, 3, 114), 2);
+    assert.equal(drop(2, 3, 10), 0);
+    assert.equal(drop(3, 2, 45), 1);
+    assert.equal(drop(3, 2, 85), 2);
+    assert.equal(drop(3, 2, 146), -1);
+    assert.equal(drop(3, 0, 20), 0);
+    assert.equal(drop(3, 0, 146), -1);
+  }
 });
 
 test("the sound icon: off when muted or silent, then three steps", () => {

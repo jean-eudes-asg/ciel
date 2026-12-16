@@ -12034,6 +12034,127 @@
    "pt-BR": "Ele aparece quando o ponteiro chega à parte de baixo da tela dele e some assim que o ponteiro sai. As janelas passam a ocupar a tela inteira.",
    "ru": "Он появляется, когда указатель доходит до нижнего края его экрана, и уходит, как только указатель его покинет. Окна тогда занимают весь экран.",
    "id": "Dock muncul saat penunjuk mencapai bagian bawah layarnya, dan pergi begitu penunjuk meninggalkannya. Jendela lalu memakai seluruh layar."
+  },
+  "{agent} has finished \"{title}\".": {
+   "zh-Hans": "{agent} 已完成“{title}”。",
+   "hi": "{agent} ने “{title}” पूरा कर लिया।",
+   "es": "{agent} ha terminado «{title}».",
+   "ar": "أنهى {agent} «{title}».",
+   "fr": "{agent} a terminé « {title} ».",
+   "bn": "{agent} “{title}” শেষ করেছে।",
+   "pt-BR": "{agent} terminou “{title}”.",
+   "ru": "{agent} закончил «{title}».",
+   "id": "{agent} telah menyelesaikan “{title}”."
+  },
+  "{agent} needs you in \"{title}\".": {
+   "zh-Hans": "{agent} 在 “{title}” 中需要你。",
+   "hi": "{agent} को “{title}” में आपकी ज़रूरत है।",
+   "es": "{agent} te necesita en «{title}».",
+   "ar": "{agent} يحتاج إليك في «{title}».",
+   "fr": "{agent} a besoin de vous dans « {title} ».",
+   "bn": "“{title}”-এ {agent}-এর আপনাকে দরকার।",
+   "pt-BR": "{agent} precisa de você em “{title}”.",
+   "ru": "{agent} ждёт вас в «{title}».",
+   "id": "{agent} membutuhkan Anda di “{title}”."
+  },
+  "{agent} asks, in \"{title}\": {what}. Allow it?": {
+   "zh-Hans": "{agent} 在 “{title}” 中请求：{what}。允许吗？",
+   "hi": "{agent} “{title}” में पूछ रहा है: {what}। अनुमति दें?",
+   "es": "{agent} pide, en «{title}»: {what}. ¿Lo permito?",
+   "ar": "يطلب {agent} في «{title}»: {what}. هل أسمح بذلك؟",
+   "fr": "{agent} demande, dans « {title} » : {what}. J'autorise ?",
+   "bn": "{agent} “{title}”-এ চাইছে: {what}। অনুমতি দেব?",
+   "pt-BR": "{agent} pede, em “{title}”: {what}. Posso permitir?",
+   "ru": "{agent} просит в «{title}»: {what}. Разрешить?",
+   "id": "{agent} meminta, di “{title}”: {what}. Izinkan?"
+  },
+  "Waiting for an event from {name}": {
+   "zh-Hans": "正在等待 {name} 的事件",
+   "hi": "{name} से इवेंट का इंतज़ार है",
+   "es": "Esperando un evento de {name}",
+   "ar": "في انتظار حدث من {name}",
+   "fr": "En attente d’un événement de {name}",
+   "bn": "{name} থেকে একটি ইভেন্টের অপেক্ষায়",
+   "pt-BR": "Aguardando um evento de {name}",
+   "ru": "Ожидание события от {name}",
+   "id": "Menunggu peristiwa dari {name}"
+  },
+  "{name} connected in {project}": {
+   "zh-Hans": "{name} 已在 {project} 中连接",
+   "hi": "{project} में {name} जुड़ा है",
+   "es": "{name} se ha conectado en {project}",
+   "ar": "اتصل {name} في {project}",
+   "fr": "{name} connecté dans {project}",
+   "bn": "{project} প্রকল্পে {name} সংযুক্ত",
+   "pt-BR": "{name} conectado em {project}",
+   "ru": "{name} подключён в проекте {project}",
+   "id": "{name} terhubung di {project}"
+  },
+  "{name} connected": {
+   "zh-Hans": "{name} 已连接",
+   "hi": "{name} जुड़ा है",
+   "es": "{name} conectado",
+   "ar": "تم توصيل {name}",
+   "fr": "{name} connecté",
+   "bn": "{name} সংযুক্ত",
+   "pt-BR": "{name} conectado",
+   "ru": "{name} подключён",
+   "id": "{name} terhubung"
+  },
+  "Could not save settings: {error}": {
+   "zh-Hans": "无法保存设置：{error}",
+   "hi": "सेटिंग सहेजी नहीं जा सकीं: {error}",
+   "es": "No se pudieron guardar los ajustes: {error}",
+   "ar": "تعذّر حفظ الإعدادات: {error}",
+   "fr": "Impossible d’enregistrer les réglages : {error}",
+   "bn": "সেটিংস সংরক্ষণ করা যায়নি: {error}",
+   "pt-BR": "Não foi possível salvar as configurações: {error}",
+   "ru": "Не удалось сохранить настройки: {error}",
+   "id": "Gagal menyimpan pengaturan: {error}"
+  },
+  "Speaker identification": {
+   "zh-Hans": "说话人识别",
+   "hi": "वक्ता की पहचान",
+   "es": "Identificación de hablantes",
+   "ar": "تمييز المتحدثين",
+   "fr": "Identification des intervenants",
+   "bn": "বক্তা শনাক্তকরণ",
+   "pt-BR": "Identificação de falantes",
+   "ru": "Распознавание говорящих",
+   "id": "Identifikasi pembicara"
+  },
+  "Start a new Claude Code session.": {
+   "zh-Hans": "启动新的 Claude Code 会话。",
+   "hi": "एक नया Claude Code सत्र शुरू करें।",
+   "es": "Inicia una nueva sesión de Claude Code.",
+   "ar": "ابدأ جلسة Claude Code جديدة.",
+   "fr": "Démarrez une nouvelle session Claude Code.",
+   "bn": "একটি নতুন Claude Code সেশন শুরু করুন।",
+   "pt-BR": "Inicie uma nova sessão do Claude Code.",
+   "ru": "Начните новый сеанс Claude Code.",
+   "id": "Mulai sesi Claude Code baru."
+  },
+  "Step aside for what is under the island": {
+   "zh-Hans": "让岛避开，方便操作下方的内容",
+   "hi": "आइलैंड के नीचे की चीज़ों तक पहुँचने के लिए उसे हटाएँ",
+   "es": "Apartar la isla para acceder a lo que hay debajo",
+   "ar": "إزاحة الجزيرة للوصول إلى ما تحتها",
+   "fr": "Écarter l'île pour accéder à ce qui se trouve dessous",
+   "bn": "দ্বীপের নিচের জিনিসে পৌঁছাতে দ্বীপটি সরিয়ে দিন",
+   "pt-BR": "Afastar a ilha para acessar o que está por baixo",
+   "ru": "Сдвигать островок, чтобы открыть доступ к окнам под ним",
+   "id": "Geser pulau agar bagian di bawahnya dapat diakses"
+  },
+  "While it is small, the island slides away when the pointer comes from below or the side, or when you press Alt over it. Push the pointer against the top of the screen to reach it.": {
+   "zh-Hans": "岛缩小时，如果指针从下方或侧面移入，或在指针位于岛上时按下 Alt 键，岛就会滑开。将指针推到屏幕顶边即可再次使用岛。",
+   "hi": "जब आइलैंड छोटा हो, तो पॉइंटर को नीचे या किनारे से लाने पर वह खिसक जाता है। पॉइंटर उसके ऊपर रखकर Alt दबाने पर भी ऐसा होता है। आइलैंड तक पहुँचने के लिए पॉइंटर को स्क्रीन के ऊपरी किनारे तक ले जाएँ।",
+   "es": "Cuando la isla es pequeña, se aparta si el puntero llega desde abajo o desde un lado, o si pulsas Alt con el puntero encima. Lleva el puntero hasta el borde superior de la pantalla para volver a la isla.",
+   "ar": "عندما تكون الجزيرة صغيرة، تنزاح إذا اقترب المؤشر من الأسفل أو من الجانب، أو إذا ضغطت على Alt والمؤشر فوقها. للوصول إليها مجددا، حرك المؤشر حتى يلامس الحافة العلوية للشاشة.",
+   "fr": "Quand l'île est petite, elle s'écarte si le pointeur arrive par le bas ou par le côté, ou si vous appuyez sur Alt en la survolant. Poussez le pointeur contre le bord supérieur de l'écran pour la retrouver.",
+   "bn": "দ্বীপটি ছোট থাকলে পয়েন্টার নিচ থেকে বা পাশ থেকে এলে এটি সরে যায়। পয়েন্টার দ্বীপের ওপর রেখে Alt চাপলেও এটি সরে যায়। দ্বীপটিতে আবার পৌঁছাতে পয়েন্টারটি পর্দার ওপরের কিনারায় নিয়ে যান।",
+   "pt-BR": "Quando a ilha está pequena, ela se afasta se o ponteiro vier de baixo ou de um dos lados, ou se você pressionar Alt com o ponteiro sobre ela. Leve o ponteiro até a borda superior da tela para voltar à ilha.",
+   "ru": "В компактном виде островок отодвигается, когда указатель подходит снизу или сбоку, а также если навести на него указатель и нажать Alt. Чтобы вернуться к островку, подведите указатель к верхнему краю экрана.",
+   "id": "Saat berukuran kecil, pulau akan bergeser jika penunjuk datang dari bawah atau samping, atau jika Anda menekan Alt saat penunjuk berada di atasnya. Gerakkan penunjuk hingga menyentuh tepi atas layar untuk kembali ke pulau."
   }
  }
 }

@@ -287,7 +287,13 @@ pub fn dock_state() -> DockState {
 /// The page's bar is this wide (CSS pixels, its icons at rest): the window
 /// takes its size, with the room around it.
 #[tauri::command]
-pub fn dock_fit(width: f64) {
+pub fn dock_fit(window: tauri::WebviewWindow, width: f64, icons: Option<std::collections::BTreeMap<String, [i32; 4]>>) {
+    #[cfg(target_os = "linux")]
+    if let Some(icons) = icons {
+        imp::icon_layout(&window, icons);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, icons);
     imp::fit(width);
 }
 

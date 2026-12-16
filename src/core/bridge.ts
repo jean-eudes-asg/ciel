@@ -5,7 +5,9 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Settings } from "./state";
+import { DEFAULT_SETTINGS, type Settings } from "./state";
+import { PreferenceWriter } from "./preference-changes";
+import { t } from "../i18n/i18n";
 import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
@@ -68,12 +70,35 @@ export interface BootInfo {
   clicksOutside: boolean;
 }
 
+let preferences: PreferenceWriter<Settings> | undefined;
+function preferenceWriter() {
+  return preferences ??= new PreferenceWriter(DEFAULT_SETTINGS,
+    (changes) => callOrThrow("save_settings", { changes }), (error, snapshot) => {
+      if (!gate) emitLocal("settings-changed", snapshot);
+      if (typeof document === "undefined") return;
+      document.querySelector?.("#preferences-error")?.remove();
+      const notice = document.createElement("div");
+      notice.id = "preferences-error";
+      notice.setAttribute("role", "alert");
+      notice.textContent = t("Could not save settings: {error}", { error: String(error) });
+      (document.getElementById("island") ?? document.body).append(notice);
+      window.setTimeout(() => notice.remove(), 6000);
+    });
+}
+
+export function receivePreferences(snapshot: Settings): Settings {
+  return preferenceWriter().receive(snapshot);
+}
+
 export const Bridge = {
   boot: () => call<BootInfo>("boot"),
   /** The system's languages as the webview sees them, for Rust's own texts (i18n.rs). */
   setSystemLanguages: (languages: string[]) => call<void>("set_system_languages", { languages }),
 
-  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  saveSettings: (settings: Settings) => {
+    if (gate || !IS_TAURI) return Promise.resolve();
+    return preferenceWriter().save(settings);
+  },
 
   /** Shrink the window down to the invisible wake strip (hidden) or back to full. */
   setCollapsed: (collapsed: boolean) => call<void>("set_collapsed", { collapsed }),
@@ -84,8 +109,8 @@ export const Bridge = {
    */
   /** The window's height while the island is open: the panel's, or more for a long notifications list. */
   setPanelHeight: (height: number) => call<void>("set_panel_height", { height }),
-  setIslandRect: (x: number, y: number, width: number, height: number) =>
-    call<void>("set_island_rect", { x, y, width, height }),
+  setIslandRect: (x: number, y: number, width: number, height: number, aside = false) =>
+    call<void>("set_island_rect", { x, y, width, height, aside }),
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
@@ -144,6 +169,7 @@ export const Bridge = {
     callOrThrow<string>("hooks_apply", { install, fingerprint }),
 
   // ── Other agents (Gemini CLI, Codex, Cursor…) ─────────────────────────────
+  agentActivity: () => call<Record<string, string>>("agent_activity"),
   agentHooksList: () => call<AgentHookStatus[]>("agent_hooks_list"),
   /** Diff to show before anything is written. `install: false` previews removal. */
   agentHooksPreview: (agent: string, install: boolean) =>
@@ -319,7 +345,7 @@ export const Bridge = {
   // ── The dock (src-tauri/src/dock) ──
   dockState: () => call<DockState>("dock_state"),
   /** The bar is this wide (CSS pixels): its window takes the size. */
-  dockFit: (width: number) => call<void>("dock_fit", { width }),
+  dockFit: (width: number, icons?: Record<string, [number, number, number, number]>) => call<void>("dock_fit", { width, icons }),
   /** A click on an app of the row; `newWindow` (middle click) starts another. */
   dockOpen: (id: string, newWindow: boolean) => call<boolean>("dock_open", { id, newWindow }),
   dockStart: () => call<boolean>("dock_start"),

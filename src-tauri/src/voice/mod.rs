@@ -179,20 +179,25 @@ fn wake_name(app: &AppHandle) -> String {
     crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.wake_name.clone()).unwrap_or_default()
 }
 
-fn run(app: AppHandle, stop: Arc<AtomicBool>) {
-    let mic = crate::flow::get(&app).map(|f| f.store.lock().unwrap().prefs.mic.clone()).unwrap_or_default();
+fn open_mic(app: &AppHandle) -> Result<(audio::Capture, mpsc::Receiver<Vec<f32>>), String> {
+    let mic = crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.mic.clone()).unwrap_or_default();
     let (tx, rx) = mpsc::channel::<Vec<f32>>();
     let capture = audio::Capture::start(audio::Source::Mic(if mic.is_empty() { None } else { Some(mic) }), move |s| {
         let _ = tx.send(s.to_vec());
-    });
-    let mut capture = match capture {
-        Ok(c) => c,
+    })?;
+    Ok((capture, rx))
+}
+
+fn run(app: AppHandle, stop: Arc<AtomicBool>) {
+    let (mut capture, mut rx) = match open_mic(&app) {
+        Ok(opened) => opened,
         Err(err) => {
             crate::log::line(format!("voice: microphone: {err}"));
             *RUNNING.lock().unwrap() = None;
             return;
         }
     };
+    let mut reopening = false;
     let mut vad = wake::Vad::default();
     let mut mode = Mode::Wake;
     let mut brain = brain::Brain::default();
@@ -201,7 +206,30 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
         let chunk = match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(c) => Some(c),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            // The sound server went away (restarted, or the computer woke
+            // from sleep) and the microphone with it: it is opened again
+            // every few seconds, and what waits to be said is still said.
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if !reopening {
+                    crate::log::line("voice: the microphone went away");
+                    reopening = true;
+                }
+                for _ in 0..30 {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Ok((c, r)) = open_mic(&app) {
+                    (capture, rx) = (c, r);
+                    reopening = false;
+                    crate::log::line("voice: the microphone is back");
+                }
+                None
+            }
         };
         let now = Instant::now();
         // The pill's last answer goes away after a while.

@@ -473,7 +473,7 @@ async function say(s: Say) {
 
 async function main() {
   const boot = await Bridge.boot();
-  setLanguage(resolveLanguage(boot?.settings.language, systemLanguages()));
+  await setLanguage(resolveLanguage(boot?.settings.language, systemLanguages()));
   const status = await FlowBridge.status();
   if (status) platform = status.platform;
   state = (await FlowBridge.pillState()) ?? state;
@@ -503,8 +503,7 @@ async function main() {
   });
   void onEvent<Say>("voice-say", (s) => void say(s));
   void onEvent<Settings>("settings-changed", (s) => {
-    setLanguage(resolveLanguage(s.language, systemLanguages()));
-    render();
+    void setLanguage(resolveLanguage(s.language, systemLanguages())).then(render);
   });
 }
 

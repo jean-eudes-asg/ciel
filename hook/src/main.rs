@@ -34,6 +34,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 mod chrome;
+mod finish;
 mod mcp;
 mod normalize;
 mod reply;
@@ -195,6 +196,11 @@ fn prepare(raw: &[u8], args: &Args, env: &dyn Fn(&str) -> Option<String>, cwd: &
     normalize::fields(map, env);
     let name = normalize::refine(normalize::event(&raw_event), map);
     map.insert("hook_event_name".into(), Value::String(name.clone()));
+
+    // Read before the transcript's path goes and the last message is cut.
+    if name == "Stop" || name == "PermissionRequest" {
+        finish::add(map, name == "Stop");
+    }
 
     for field in DROPPED_FIELDS {
         map.remove(*field);

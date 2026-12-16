@@ -15,6 +15,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # releases (release.yml builds without it) until Anthropic says an app may run
 # the user's Claude Code: `npm run tauri dev -- --features claude-code`.
 claude-code = []
+# The morning brief with the TLDR mail since the last brief, read through the
+# user's own Claude and its Gmail connector, and the GitLab issues waiting on
+# them, through `glab` (src/morning.rs). A personal build's: never in release.yml.
+morning = ["claude-code"]
 # The user's own customisations, for their personal build only and never in
 # the releases (release.yml builds without it): the voice brief (src/brief/),
 # which reads their plan and finance apps. Windows' MP3 encoder comes with it.
