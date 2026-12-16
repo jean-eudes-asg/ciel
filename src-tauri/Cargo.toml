@@ -19,6 +19,10 @@ claude-code = []
 # user's own Claude and its Gmail connector, and the GitLab issues waiting on
 # them, through `glab` (src/morning.rs). A personal build's: never in release.yml.
 morning = ["claude-code"]
+# The user's own customisations, for their personal build only and never in
+# the releases (release.yml builds without it): the voice brief (src/brief/),
+# which reads their plan and finance apps. Windows' MP3 encoder comes with it.
+personal = ["windows/Win32_Media_MediaFoundation"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

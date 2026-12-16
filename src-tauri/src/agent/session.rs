@@ -221,7 +221,12 @@ pub fn warm_up(app: &AppHandle) {
 /// One answer, from a `claude -p` of its own that ends with it. The prompt
 /// goes on stdin: the call's words stay off the command line.
 pub fn complete(system: &str, prompt: &str) -> Option<String> {
-    answer(super::one_answer_arguments(system), prompt, "the answer key", ONE_ANSWER)
+    complete_with(system, prompt, super::QUICK_MODEL, ONE_ANSWER, "the answer key")
+}
+
+/// The same with `model`, waited for up to `timeout`; `what` names it in the log.
+pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: Duration, what: &str) -> Option<String> {
+    answer(super::one_answer_arguments_with(system, model), prompt, what, timeout)
 }
 
 /// The user's Gmail read for `prompt` (morning.rs), within `within`.
