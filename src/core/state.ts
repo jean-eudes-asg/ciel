@@ -351,7 +351,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wallpaper: { ...DEFAULT_WALLPAPER },
   brainReads: { calendar: true, notes: true, finance: false },
   tools: { ...DEFAULT_TOOL_PREFS },
-  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, pins: null },
+  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, windowAnimations: false, pins: null },
   windowTheme: "black",
   islandTheme: "black",
   islandShape: "notch",

@@ -95,8 +95,16 @@ function dockSection(): HTMLElement {
   };
   // GNOME: the dock hears of the apps and windows from Ciel's extension, version 5 on.
   const needs = h("div", { class: "hint", hidden: true });
+  const animations = h("span", { hidden: true });
   if (gnome) {
     void Bridge.gnomeExtensionStatus().then((ext) => {
+      if (ext?.available) {
+        animations.replaceWith(
+          h("div", { class: "row" }, h("label", { text: t("Ciel's window animations") }),
+            toggle(dock().windowAnimations, (v) => set({ windowAnimations: v }))),
+          h("div", { class: "hint", text: t("Windows grow from their dock icons and flow back when minimized or closed.") }),
+        );
+      }
       if (ext?.dock) return;
       needs.hidden = false;
       needs.textContent = !ext?.available ? t("On Linux, the dock needs GNOME.")
@@ -135,7 +143,7 @@ function dockSection(): HTMLElement {
     ), h("div", {
       class: "hint",
       text: t("It comes up when the pointer reaches the bottom of its screen, and goes once the pointer has left it. Windows then take the whole screen."),
-    })] : []),
+    }), animations] : []),
     h("div", { class: "row" },
       h("label", { text: t("Music in the dock") }),
       toggle(dock().music, (v) => set({ music: v })),

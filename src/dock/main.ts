@@ -47,7 +47,22 @@ document.body.append(bar.root);
 
 // The window takes the bar's size at rest (Rust centres it at the bottom of
 // the screen); the icons growing never change it.
-new ResizeObserver(() => void Bridge.dockFit(Math.ceil(bar.el.offsetWidth))).observe(bar.el);
+const gnome = bar.root.classList.contains("gnome");
+let lastLayout = "";
+function reportLayout() {
+  const width = bar.el.offsetWidth;
+  const icons = gnome ? bar.iconRects() : undefined;
+  const layout = JSON.stringify([width, icons]);
+  if (layout === lastLayout) return;
+  lastLayout = layout;
+  void Bridge.dockFit(width, icons);
+}
+const layoutObserver = new ResizeObserver(reportLayout);
+layoutObserver.observe(bar.el);
+if (gnome) {
+  layoutObserver.observe(bar.root);
+  for (const item of bar.el.querySelectorAll(":scope > .hit")) layoutObserver.observe(item);
+}
 // The window's new size: what takes clicks in it again.
 window.addEventListener("resize", () => void Bridge.dockRegion(hover));
 // No web page menu: a right click is the dock's own (bar.ts).
@@ -83,6 +98,7 @@ function apply(s: Partial<Settings> | null | undefined) {
 /** The row, and the dock on screen or not. */
 function take(s: DockState) {
   bar.setState(s);
+  if (gnome) reportLayout();
   if (s.shown !== shown) {
     shown = s.shown;
     runClock(shown);
@@ -97,6 +113,7 @@ void onEvent<SystemIcons>(DOCK_EVENTS.system, (s) => bar.setSystem(s));
 void onEvent<DockSnapshot>(DOCK_EVENTS.island, (s) => bar.setSnapshot(s));
 void onEvent<string | null>(DOCK_EVENTS.art, (url) => bar.setArt(url));
 // This screen's own: listen() alone hears what is sent to every dock.
+void getCurrentWebview().listen<string>(DOCK_EVENTS.landed, (e) => bar.landed(e.payload));
 void getCurrentWebview().listen<boolean>(DOCK_EVENTS.away, (e) => bar.setAway(e.payload));
 void onEvent<Settings>("settings-changed", apply);
 

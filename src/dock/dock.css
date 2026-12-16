@@ -68,7 +68,16 @@ button {
 
 /* GNOME's window goes down to the screen's edge (dock/linux.rs GAP). */
 .dock.gnome {
-  padding-bottom: 8px;
+  --dock-gap: 8px;
+  padding-bottom: var(--dock-gap);
+}
+
+/* The transparent strip below the bar shares its pointer enter and leave. */
+.dock.gnome .bar::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--dock-gap);
 }
 
 .bar {
@@ -107,7 +116,7 @@ button {
   pointer-events: none;
 }
 
-.bar > :not(.bg):not(.drop),
+.bar > :not(.bg),
 .apps > * {
   position: relative;
 }
@@ -212,6 +221,22 @@ button {
   transform: none;
 }
 
+.label.volume {
+  min-width: 60px;
+  text-align: center;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.label.volume::after {
+  content: "";
+  display: block;
+  height: 3px;
+  margin: 2px 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor calc(var(--volume) * 100%), var(--line) 0);
+}
+
 /* Start and Windows' panels */
 
 .start {
@@ -279,7 +304,6 @@ button {
 .pips i.asking {
   width: 12px;
   background: currentColor;
-  animation: ask 1.6s ease-in-out infinite;
 }
 
 .pips i.error {
@@ -327,21 +351,22 @@ button {
   box-shadow: 0 0 0 1px currentColor;
 }
 
-/* Ciel keeps an eye on them while they work. */
-.agents.working .ciel .eyes {
-  animation: watch 7s steps(1, end) infinite;
+/* The eyes settle looking up until the last request clears. */
+.ciel .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms var(--ease-out);
 }
 
-@keyframes watch {
+.agents.asking .eyes {
+  transform: translateY(-0.09px) scaleY(1.15);
+  animation: double-take 420ms ease-out;
+}
+
+@keyframes double-take {
   0% { transform: none; }
-  58% { transform: translateX(0.09px); }
-  80% { transform: none; }
-}
-
-@keyframes ask {
-  50% {
-    opacity: 0.45;
-  }
+  25% { transform: translate(-0.11px, -0.05px) scaleY(0.65); }
+  55% { transform: translate(0.12px, -0.09px) scaleY(1.2); }
 }
 
 /* Who asks: the words come in softly as the tile turns over. */
@@ -352,8 +377,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   *,
-  .agents .ciel .eyes,
-  .pips i.asking {
+  *::after {
     animation: none !important;
     transition: none !important;
   }
@@ -459,15 +483,8 @@ button {
   transition: none;
 }
 
-/* Where a dragged app goes among the pins. */
-.drop {
-  position: absolute;
-  top: 10px;
-  width: 2px;
-  height: 32px;
-  border-radius: 1px;
-  background: var(--ink);
-  pointer-events: none;
+.moving-pins .app:not(.dragging) {
+  transition: translate 160ms var(--ease-out);
 }
 
 /* What plays */

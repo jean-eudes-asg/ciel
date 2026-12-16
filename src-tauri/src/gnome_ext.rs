@@ -138,7 +138,16 @@ mod imp {
 
     /// The Shell tells the dock of each change (DockChanged), or stops.
     pub fn dock_watch(on: bool) -> bool {
-        call("DockWatch", (on,)).unwrap_or(false)
+        // The extension watches the sender so it can stop if Ciel goes away.
+        static OWNER: std::sync::Mutex<Option<Connection>> = std::sync::Mutex::new(None);
+        let mut owner = OWNER.lock().unwrap();
+        let Some(conn) = owner.take().or_else(|| Connection::new_session().ok()) else { return false };
+        let proxy = conn.with_proxy("org.gnome.Shell", PATH, Duration::from_secs(2));
+        let done = proxy.method_call::<(bool,), _, _, _>(IFACE, "DockWatch", (on,)).is_ok_and(|(done,)| done);
+        if on && done {
+            *owner = Some(conn);
+        }
+        done
     }
 
     /// The apps open, their windows and the one in front, as JSON.
@@ -173,6 +182,14 @@ mod imp {
         call("DockArea", (areas,)).unwrap_or(false)
     }
 
+    pub fn dock_animations(on: bool) -> bool {
+        call("DockAnimations", (on,)).unwrap_or(false)
+    }
+
+    pub fn dock_icons(icons: &str) -> bool {
+        call("DockIcons", (icons,)).unwrap_or(false)
+    }
+
     /// The Shell's object and interface, for the dock to hear DockChanged.
     pub const SHELL: (&str, &str) = (PATH, IFACE);
 
@@ -191,7 +208,7 @@ mod imp {
 #[cfg(target_os = "linux")]
 pub use imp::{act, gnome, screenshot, set_panel, version};
 #[cfg(target_os = "linux")]
-pub use imp::{dock_apps, dock_area, dock_launch, dock_menu, dock_shell, dock_watch, dock_window, parse_list, print_list, SHELL};
+pub use imp::{dock_animations, dock_apps, dock_area, dock_icons, dock_launch, dock_menu, dock_shell, dock_watch, dock_window, parse_list, print_list, SHELL};
 
 /// The first version that draws the lock screen from Ciel's picture.
 pub const LOCK_SCREEN_VERSION: u32 = 3;
@@ -199,6 +216,7 @@ pub const LOCK_SCREEN_VERSION: u32 = 3;
 pub const DOCK_VERSION: u32 = 5;
 /// The first version that says when the pointer reaches the bottom of a screen (the dock's auto-hide).
 pub const AUTO_HIDE_VERSION: u32 = 6;
+pub const ICON_GEOMETRY_VERSION: u32 = 8;
 
 #[tauri::command]
 pub fn gnome_extension_status() -> ExtStatus {

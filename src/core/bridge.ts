@@ -345,7 +345,7 @@ export const Bridge = {
   // ── The dock (src-tauri/src/dock) ──
   dockState: () => call<DockState>("dock_state"),
   /** The bar is this wide (CSS pixels): its window takes the size. */
-  dockFit: (width: number) => call<void>("dock_fit", { width }),
+  dockFit: (width: number, icons?: Record<string, [number, number, number, number]>) => call<void>("dock_fit", { width, icons }),
   /** A click on an app of the row; `newWindow` (middle click) starts another. */
   dockOpen: (id: string, newWindow: boolean) => call<boolean>("dock_open", { id, newWindow }),
   dockStart: () => call<boolean>("dock_start"),

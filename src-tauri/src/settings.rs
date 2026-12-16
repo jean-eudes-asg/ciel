@@ -186,6 +186,7 @@ pub struct DockPrefs {
     /// GNOME: each screen's dock stays out of sight until the pointer reaches
     /// the bottom of that screen. No room is kept for it then.
     pub auto_hide: bool,
+    pub window_animations: bool,
     /// The dock's own pins, shortcuts (.lnk) and programs (.exe) in their
     /// order. None until the user pins, unpins or moves one: the taskbar's.
     /// Windows only: on GNOME the pins are GNOME's favourites.
@@ -202,6 +203,7 @@ impl Default for DockPrefs {
             widgets: false,
             music: true,
             auto_hide: false,
+            window_animations: false,
             pins: None,
         }
     }
@@ -882,7 +884,7 @@ mod tests {
     "worldClocks": [{ "name": "Cotonou", "tz": "Africa/Porto-Novo" }]
   },
   "dock": {
-    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true,
+    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true, "windowAnimations": true,
     "pins": ["C:\\Users\\me\\Pinned\\Files.lnk", "C:\\Tools\\editor.exe"]
   },
   "windowTheme": "white",
