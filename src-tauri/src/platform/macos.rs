@@ -197,6 +197,24 @@ pub fn focus_session_window(_owners: &[u32], _folder: &str) -> bool {
     false
 }
 
+/// Not yet: no terminal is opened on macOS, so a session Ciel would start
+/// there says so (agent/launch.rs) instead of running out of sight.
+pub fn run_in_terminal(_exe: &Path, _args: &[String], _title: &str) -> bool {
+    false
+}
+
+// ── The moment ────────────────────────────────────────────────────────────────
+
+/// Not watched on macOS yet: unknown reads as unlocked, as on Linux (desk.rs).
+pub fn session_locked() -> bool {
+    false
+}
+
+/// Nothing says so on macOS yet, as on Linux (speakup.rs).
+pub fn presenting() -> bool {
+    false
+}
+
 // ── Cursor ────────────────────────────────────────────────────────────────────
 
 /// The 60 Hz poll reads the cursor and flips click-through from it, as on
