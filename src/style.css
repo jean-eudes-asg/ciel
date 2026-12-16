@@ -1257,6 +1257,7 @@ body {
   transition: opacity 0.15s ease;
 }
 
+.session-jump.terminal-request,
 .session-row:hover .session-jump,
 .session-jump:focus-visible {
   opacity: 1;

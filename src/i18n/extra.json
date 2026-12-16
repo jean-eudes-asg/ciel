@@ -12035,6 +12035,72 @@
    "ru": "Он появляется, когда указатель доходит до нижнего края его экрана, и уходит, как только указатель его покинет. Окна тогда занимают весь экран.",
    "id": "Dock muncul saat penunjuk mencapai bagian bawah layarnya, dan pergi begitu penunjuk meninggalkannya. Jendela lalu memakai seluruh layar."
   },
+  "{agent} has finished \"{title}\".": {
+   "zh-Hans": "{agent} 已完成“{title}”。",
+   "hi": "{agent} ने “{title}” पूरा कर लिया।",
+   "es": "{agent} ha terminado «{title}».",
+   "ar": "أنهى {agent} «{title}».",
+   "fr": "{agent} a terminé « {title} ».",
+   "bn": "{agent} “{title}” শেষ করেছে।",
+   "pt-BR": "{agent} terminou “{title}”.",
+   "ru": "{agent} закончил «{title}».",
+   "id": "{agent} telah menyelesaikan “{title}”."
+  },
+  "{agent} needs you in \"{title}\".": {
+   "zh-Hans": "{agent} 在 “{title}” 中需要你。",
+   "hi": "{agent} को “{title}” में आपकी ज़रूरत है।",
+   "es": "{agent} te necesita en «{title}».",
+   "ar": "{agent} يحتاج إليك في «{title}».",
+   "fr": "{agent} a besoin de vous dans « {title} ».",
+   "bn": "“{title}”-এ {agent}-এর আপনাকে দরকার।",
+   "pt-BR": "{agent} precisa de você em “{title}”.",
+   "ru": "{agent} ждёт вас в «{title}».",
+   "id": "{agent} membutuhkan Anda di “{title}”."
+  },
+  "{agent} asks, in \"{title}\": {what}. Allow it?": {
+   "zh-Hans": "{agent} 在 “{title}” 中请求：{what}。允许吗？",
+   "hi": "{agent} “{title}” में पूछ रहा है: {what}। अनुमति दें?",
+   "es": "{agent} pide, en «{title}»: {what}. ¿Lo permito?",
+   "ar": "يطلب {agent} في «{title}»: {what}. هل أسمح بذلك؟",
+   "fr": "{agent} demande, dans « {title} » : {what}. J'autorise ?",
+   "bn": "{agent} “{title}”-এ চাইছে: {what}। অনুমতি দেব?",
+   "pt-BR": "{agent} pede, em “{title}”: {what}. Posso permitir?",
+   "ru": "{agent} просит в «{title}»: {what}. Разрешить?",
+   "id": "{agent} meminta, di “{title}”: {what}. Izinkan?"
+  },
+  "Waiting for an event from {name}": {
+   "zh-Hans": "正在等待 {name} 的事件",
+   "hi": "{name} से इवेंट का इंतज़ार है",
+   "es": "Esperando un evento de {name}",
+   "ar": "في انتظار حدث من {name}",
+   "fr": "En attente d’un événement de {name}",
+   "bn": "{name} থেকে একটি ইভেন্টের অপেক্ষায়",
+   "pt-BR": "Aguardando um evento de {name}",
+   "ru": "Ожидание события от {name}",
+   "id": "Menunggu peristiwa dari {name}"
+  },
+  "{name} connected in {project}": {
+   "zh-Hans": "{name} 已在 {project} 中连接",
+   "hi": "{project} में {name} जुड़ा है",
+   "es": "{name} se ha conectado en {project}",
+   "ar": "اتصل {name} في {project}",
+   "fr": "{name} connecté dans {project}",
+   "bn": "{project} প্রকল্পে {name} সংযুক্ত",
+   "pt-BR": "{name} conectado em {project}",
+   "ru": "{name} подключён в проекте {project}",
+   "id": "{name} terhubung di {project}"
+  },
+  "{name} connected": {
+   "zh-Hans": "{name} 已连接",
+   "hi": "{name} जुड़ा है",
+   "es": "{name} conectado",
+   "ar": "تم توصيل {name}",
+   "fr": "{name} connecté",
+   "bn": "{name} সংযুক্ত",
+   "pt-BR": "{name} conectado",
+   "ru": "{name} подключён",
+   "id": "{name} terhubung"
+  },
   "Could not save settings: {error}": {
    "zh-Hans": "无法保存设置：{error}",
    "hi": "सेटिंग सहेजी नहीं जा सकीं: {error}",
@@ -12056,6 +12122,17 @@
    "pt-BR": "Identificação de falantes",
    "ru": "Распознавание говорящих",
    "id": "Identifikasi pembicara"
+  },
+  "Start a new Claude Code session.": {
+   "zh-Hans": "启动新的 Claude Code 会话。",
+   "hi": "एक नया Claude Code सत्र शुरू करें।",
+   "es": "Inicia una nueva sesión de Claude Code.",
+   "ar": "ابدأ جلسة Claude Code جديدة.",
+   "fr": "Démarrez une nouvelle session Claude Code.",
+   "bn": "একটি নতুন Claude Code সেশন শুরু করুন।",
+   "pt-BR": "Inicie uma nova sessão do Claude Code.",
+   "ru": "Начните новый сеанс Claude Code.",
+   "id": "Mulai sesi Claude Code baru."
   }
  }
 }

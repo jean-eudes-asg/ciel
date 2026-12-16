@@ -7,11 +7,20 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 ### Added
 
 - Turkish (Türkçe) is Ciel's 11th interface language.
+- Setup shows when Ciel last heard from each agent and which project it was
+  working in.
 
 ### Changed
 
+- When an agent finishes or asks for you, Ciel says which chat: Claude Code
+  has finished "Helpdesk duties", Claude Code needs you in "Helpdesk duties",
+  by the title Claude Code gave the chat or the one you gave it. Aloud, the
+  agent's last sentence follows, unless it holds code, a path or a table, or
+  runs long. On Discord, Ciel writes the project's name as before.
 - You can download the dictation and speaker identification models separately.
   If a model or voice download is interrupted, it picks up where it stopped.
+- When one agent has several sessions open, each keeps its own steps and
+  file changes, even in the same project.
 - Settings changed in two windows at once no longer overwrite each other.
   Ciel tells you when a setting could not be saved.
 
@@ -21,6 +30,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   as it may when the computer wakes from sleep: no brief, nothing said when
   an agent finished, and « OK Ciel » no longer heard. Ciel opens the
   microphone again once the sound server is back.
+- An agent that needed you is no longer said to, once you answered it in the
+  island while Ciel was busy saying something else.
 
 ## [0.5.2] - 2026-11-30
 

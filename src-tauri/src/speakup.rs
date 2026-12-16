@@ -54,6 +54,8 @@ pub enum Say {
 struct Waiting {
     say: Say,
     until: Instant,
+    /// The agent's request a line is about: not said once it is answered.
+    request: Option<String>,
 }
 
 /// A line waits this long for a conversation to end; past it, it is old news.
@@ -130,9 +132,9 @@ fn may(app: &AppHandle, prefs: &SpeakUp) -> bool {
 }
 
 /// One of the four, told the way that fits: said, written, or left to its card.
-fn tell(app: &AppHandle, prefs: &SpeakUp, what: &str, text: String) {
-    match way(app, prefs) {
-        Way::Aloud => line(what, text),
+fn tell(way: Way, what: &str, text: String, request: Option<&str>) {
+    match way {
+        Way::Aloud => line(what, text, request),
         Way::Text => {
             if fresh(&mut SAID.lock().unwrap(), &text, Instant::now()) {
                 // What it is about, never what it says.
@@ -142,6 +144,11 @@ fn tell(app: &AppHandle, prefs: &SpeakUp, what: &str, text: String) {
         }
         Way::Quiet => {}
     }
+}
+
+/// The title and the agent's last sentence stay on this machine.
+fn spoken_title(way: Way, payload: &Value) -> &str {
+    if way == Way::Aloud { text(payload, "ciel_title") } else { "" }
 }
 
 // ── The lines ─────────────────────────────────────────────────────────────────
@@ -166,20 +173,34 @@ fn project(cwd: &str) -> String {
     cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default().trim().to_string()
 }
 
-fn needs_line(agent: &str, project: &str) -> String {
-    if project.is_empty() {
+/// Named like `done_line`: by the chat's title, else the project.
+fn needs_line(agent: &str, project: &str, title: &str) -> String {
+    if !title.is_empty() {
+        tf("{agent} needs you in \"{title}\".", &[("agent", agent), ("title", title)])
+    } else if project.is_empty() {
         tf("{agent} needs you.", &[("agent", agent)])
     } else {
         tf("{agent} needs you in {project}.", &[("agent", agent), ("project", project)])
     }
 }
 
-fn done_line(agent: &str, project: &str) -> String {
-    if project.is_empty() {
+/// Aloud, the agent's last sentence can follow the name of the chat.
+fn done_line(way: Way, agent: &str, payload: &Value) -> String {
+    let project = project(text(payload, "cwd"));
+    let title = spoken_title(way, payload);
+    let mut done = if !title.is_empty() {
+        tf("{agent} has finished \"{title}\".", &[("agent", agent), ("title", title)])
+    } else if project.is_empty() {
         tf("{agent} has finished.", &[("agent", agent)])
     } else {
-        tf("{agent} has finished in {project}.", &[("agent", agent), ("project", project)])
+        tf("{agent} has finished in {project}.", &[("agent", agent), ("project", &project)])
+    };
+    let more = text(payload, "ciel_last_sentence");
+    if way == Way::Aloud && !more.is_empty() {
+        done.push(' ');
+        done.push_str(more);
     }
+    done
 }
 
 /// `text` was not told a moment ago: it is, now.
@@ -194,26 +215,27 @@ fn fresh(said: &mut Vec<(String, Instant)>, text: &str, now: Instant) -> bool {
 
 /// `text` waits to be said, unless the same was said a moment ago or enough
 /// wait already.
-fn wait(queue: &mut VecDeque<Waiting>, said: &mut Vec<(String, Instant)>, text: String, now: Instant) -> bool {
+fn wait(queue: &mut VecDeque<Waiting>, said: &mut Vec<(String, Instant)>, text: String, request: Option<&str>, now: Instant) -> bool {
     if queue.len() >= MAX_WAITING || !fresh(said, &text, now) {
         return false;
     }
-    queue.push_back(Waiting { say: Say::Line(text), until: now + KEPT });
+    queue.push_back(Waiting { say: Say::Line(text), until: now + KEPT, request: request.map(str::to_string) });
     true
 }
 
-/// The first thing waiting that is not old news.
-fn take(queue: &mut VecDeque<Waiting>, now: Instant) -> Option<Say> {
+/// The first thing waiting that is not old news, nor about a request that
+/// no longer `waits`.
+fn take(queue: &mut VecDeque<Waiting>, now: Instant, waits: impl Fn(&str) -> bool) -> Option<Say> {
     while let Some(waiting) = queue.pop_front() {
-        if now <= waiting.until {
+        if now <= waiting.until && waiting.request.as_deref().is_none_or(&waits) {
             return Some(waiting.say);
         }
     }
     None
 }
 
-fn line(what: &str, text: String) {
-    if wait(&mut QUEUE.lock().unwrap(), &mut SAID.lock().unwrap(), text, Instant::now()) {
+fn line(what: &str, text: String, request: Option<&str>) {
+    if wait(&mut QUEUE.lock().unwrap(), &mut SAID.lock().unwrap(), text, request, Instant::now()) {
         // What it is about, never what it says.
         crate::log::line(format!("speak up: {what}"));
     }
@@ -275,7 +297,8 @@ pub fn agent_event(app: &AppHandle, event: &str, payload: &Value) {
     }
     let Some(prefs) = prefs(app).filter(|p| (p.on || p.discord) && p.done) else { return };
     let Some(agent) = agent(payload) else { return };
-    tell(app, &prefs, "an agent finished", done_line(&agent, &project(text(payload, "cwd"))));
+    let way = way(app, &prefs);
+    tell(way, "an agent finished", done_line(way, &agent, payload), None);
 }
 
 /// An agent asks for a permission or an answer (pipe.rs), once the rules had
@@ -287,11 +310,13 @@ pub fn needs(app: &AppHandle, payload: &Value) {
     let Some(prefs) = prefs(app).filter(|p| (p.on || p.discord) && p.needs) else { return };
     let Some(agent) = agent(payload) else { return };
     let project = project(text(payload, "cwd"));
+    let way = way(app, &prefs);
+    let title = spoken_title(way, payload);
     // Asked, if the user turned that on and this request may be answered so.
     if let Some(what) = crate::asked::askable(payload).filter(|_| prefs.answer) {
         let id = text(payload, "request_id");
-        let question = crate::asked::line(&agent, &project, &what);
-        match way(app, &prefs) {
+        let question = crate::asked::line(&agent, &project, title, &what);
+        match way {
             Way::Aloud => {
                 if crate::asked::open_aloud(id, &what) {
                     ask(id, question);
@@ -307,14 +332,16 @@ pub fn needs(app: &AppHandle, payload: &Value) {
         }
         return;
     }
-    tell(app, &prefs, "an agent needs the user", needs_line(&agent, &project));
+    // Not said once answered in the island while « OK Ciel » was busy.
+    let request = Some(text(payload, "request_id"));
+    tell(way, "an agent needs the user", needs_line(&agent, &project, title), request);
 }
 
 /// The answer to what the user wrote in the chat (chat.rs), said too when
 /// Ciel may speak: they often ask and move on to something else.
 pub fn answer(app: &AppHandle, text: &str) {
     if prefs(app).is_some_and(|p| may(app, &p)) {
-        line("a written question was answered", text.to_string());
+        line("a written question was answered", text.to_string(), None);
     }
 }
 
@@ -330,7 +357,7 @@ pub fn propose(app: &AppHandle, key: String) {
     if queue.len() >= MAX_WAITING || queue.iter().any(|w| matches!(w.say, Say::Learn { .. })) {
         return;
     }
-    queue.push_back(Waiting { say: Say::Learn { key }, until: Instant::now() + MINUTE });
+    queue.push_back(Waiting { say: Say::Learn { key }, until: Instant::now() + MINUTE, request: None });
 }
 
 /// A request read as a question, before the lines that wait: it waits on
@@ -340,7 +367,7 @@ fn ask(id: &str, text: String) {
     if queue.len() >= MAX_WAITING {
         queue.pop_back();
     }
-    queue.push_front(Waiting { say: Say::Ask { id: id.to_string(), text }, until: Instant::now() + KEPT });
+    queue.push_front(Waiting { say: Say::Ask { id: id.to_string(), text }, until: Instant::now() + KEPT, request: None });
     crate::log::line("speak up: an agent asks");
 }
 
@@ -351,7 +378,7 @@ pub fn meeting(app: &AppHandle, title: &str, start_ms: i64) {
     let Some(prefs) = prefs(app).filter(|p| (p.on || p.discord) && p.meeting) else { return };
     let time = DateTime::from_timestamp_millis(start_ms).map(|d| d.with_timezone(&Local).format("%H:%M").to_string()).unwrap_or_default();
     let title = if title.trim().is_empty() { t("Meeting") } else { title.trim().to_string() };
-    tell(app, &prefs, "a meeting is about to start", tf("{meeting} starts at {time}.", &[("meeting", &title), ("time", &time)]));
+    tell(way(app, &prefs), "a meeting is about to start", tf("{meeting} starts at {time}.", &[("meeting", &title), ("time", &time)]), None);
 }
 
 // ── The day's brief ───────────────────────────────────────────────────────────
@@ -451,7 +478,7 @@ fn look(app: &AppHandle) -> Duration {
         let mut brief = BRIEF.lock().unwrap();
         if queues(&brief, queue.iter().any(|w| w.say == Say::Brief)) {
             brief.due = Some(day);
-            queue.push_back(Waiting { say: Say::Brief, until: Instant::now() + MINUTE });
+            queue.push_back(Waiting { say: Say::Brief, until: Instant::now() + MINUTE, request: None });
         }
     }
     MINUTE
@@ -489,7 +516,8 @@ pub fn next(app: &AppHandle) -> Option<Say> {
             if queue.is_empty() {
                 return None;
             }
-            match take(&mut queue, Instant::now())? {
+            let waits = |id: &str| app.state::<crate::pipe::Pending>().0.lock().unwrap().contains_key(id);
+            match take(&mut queue, Instant::now(), waits)? {
                 // Answered in the island, or gone back to the terminal, meanwhile.
                 Say::Ask { id, .. } if !crate::asked::waits(&id) => continue,
                 say => break say,
@@ -551,16 +579,32 @@ mod tests {
     #[test]
     fn a_line_names_the_agent_and_the_project_never_what_was_asked() {
         let claude = json!({ "cwd": "D:\\work\\ciel\\", "tool_input": { "command": "rm -rf build" } });
-        assert_eq!(needs_line(&agent(&claude).unwrap(), &project(text(&claude, "cwd"))), "Claude Code needs you in ciel.");
+        assert_eq!(needs_line(&agent(&claude).unwrap(), &project(text(&claude, "cwd")), ""), "Claude Code needs you in ciel.");
+        assert_eq!(needs_line("Claude Code", "ciel", "Helpdesk duties"), "Claude Code needs you in \"Helpdesk duties\".");
         let codex = json!({ "ciel_agent": "codex", "cwd": "/home/me/site" });
-        assert_eq!(done_line(&agent(&codex).unwrap(), &project(text(&codex, "cwd"))), "Codex has finished in site.");
+        assert_eq!(done_line(Way::Aloud, &agent(&codex).unwrap(), &codex), "Codex has finished in site.");
         assert_eq!(agent(&json!({ "ciel_agent": "claude-desktop" })).as_deref(), Some("Claude Desktop"));
         assert_eq!(agent(&json!({ "ciel_agent": "someone-new" })).as_deref(), Some("Agent"));
         // No folder said: the agent alone.
-        assert_eq!(needs_line("Codex", &project("")), "Codex needs you.");
-        assert_eq!(done_line("Codex", &project("/")), "Codex has finished.");
+        assert_eq!(needs_line("Codex", &project(""), ""), "Codex needs you.");
+        assert_eq!(done_line(Way::Aloud, "Codex", &json!({ "cwd": "/" })), "Codex has finished.");
+        assert_eq!(done_line(Way::Aloud, "Claude Code", &json!({ "cwd": "site", "ciel_title": "Helpdesk duties" })), "Claude Code has finished \"Helpdesk duties\".");
         // Ciel's own brain: its pill already says an OK is needed.
         assert_eq!(agent(&json!({ "ciel_agent": "ciel" })), None);
+    }
+
+    #[test]
+    fn discord_names_the_project_and_speech_names_the_chat() {
+        let payload = json!({ "cwd": "/work/site", "ciel_title": "Release", "ciel_last_sentence": "All done." });
+        let project = project(text(&payload, "cwd"));
+        let written = spoken_title(Way::Text, &payload);
+        let spoken = spoken_title(Way::Aloud, &payload);
+        assert_eq!(done_line(Way::Text, "Codex", &payload), "Codex has finished in site.");
+        assert_eq!(done_line(Way::Aloud, "Codex", &payload), "Codex has finished \"Release\". All done.");
+        assert_eq!(needs_line("Codex", &project, written), "Codex needs you in site.");
+        assert_eq!(needs_line("Codex", &project, spoken), "Codex needs you in \"Release\".");
+        assert_eq!(crate::asked::line("Codex", &project, written, "run ls"), "Codex asks, in site: run ls. Allow it?");
+        assert_eq!(crate::asked::line("Codex", &project, spoken, "run ls"), "Codex asks, in \"Release\": run ls. Allow it?");
     }
 
     #[test]
@@ -594,22 +638,27 @@ mod tests {
     fn a_line_is_said_once_and_not_as_old_news() {
         let start = Instant::now();
         let (mut queue, mut said) = (VecDeque::new(), Vec::new());
-        assert!(wait(&mut queue, &mut said, "Codex needs you in site.".into(), start));
+        assert!(wait(&mut queue, &mut said, "Codex needs you in site.".into(), None, start));
         // The same again a moment later: once is enough.
-        assert!(!wait(&mut queue, &mut said, "Codex needs you in site.".into(), start + Duration::from_secs(30)));
-        assert_eq!(take(&mut queue, start + Duration::from_secs(5)), Some(Say::Line("Codex needs you in site.".into())));
-        assert_eq!(take(&mut queue, start + Duration::from_secs(5)), None);
+        assert!(!wait(&mut queue, &mut said, "Codex needs you in site.".into(), None, start + Duration::from_secs(30)));
+        assert_eq!(take(&mut queue, start + Duration::from_secs(5), |_| true), Some(Say::Line("Codex needs you in site.".into())));
+        assert_eq!(take(&mut queue, start + Duration::from_secs(5), |_| true), None);
         // Later it may be said again; but one that waited through a long
         // conversation is dropped, and the next one is said.
         let later = start + AGAIN + Duration::from_secs(1);
-        assert!(wait(&mut queue, &mut said, "Codex needs you in site.".into(), later));
-        assert!(wait(&mut queue, &mut said, "Codex has finished in site.".into(), later + KEPT));
-        assert_eq!(take(&mut queue, later + KEPT + Duration::from_secs(1)), Some(Say::Line("Codex has finished in site.".into())));
+        assert!(wait(&mut queue, &mut said, "Codex needs you in site.".into(), None, later));
+        assert!(wait(&mut queue, &mut said, "Codex has finished in site.".into(), None, later + KEPT));
+        assert_eq!(take(&mut queue, later + KEPT + Duration::from_secs(1), |_| true), Some(Say::Line("Codex has finished in site.".into())));
         // No more than a few wait at once.
         for i in 0..10 {
-            wait(&mut queue, &mut said, format!("line {i}"), later);
+            wait(&mut queue, &mut said, format!("line {i}"), None, later);
         }
         assert_eq!(queue.len(), MAX_WAITING);
+        // A line about a request answered meanwhile is not said.
+        let (mut queue, mut said) = (VecDeque::new(), Vec::new());
+        wait(&mut queue, &mut said, "Codex needs you in site.".into(), Some("r1"), start);
+        wait(&mut queue, &mut said, "Codex needs you in app.".into(), Some("r2"), start);
+        assert_eq!(take(&mut queue, start, |id| id == "r2"), Some(Say::Line("Codex needs you in app.".into())));
     }
 
     #[test]

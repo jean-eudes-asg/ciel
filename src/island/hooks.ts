@@ -8,7 +8,7 @@
 import { Bridge, onEvent } from "../core/bridge";
 import { buildFileDiff, fileName, lastTextStep, makeDiffStep, toOneLine } from "../core/diff";
 import { Sound } from "../core/sound";
-import { State, type AskedQuestion } from "../core/state";
+import { State, type AgentTask, type AskedQuestion } from "../core/state";
 import { pillDefinition } from "../core/pills";
 import { APPROVAL_AGENTS, CIEL_AGENT, DESKTOP_AGENT, agentColor, agentName, validateAgent } from "./agents";
 import type { Island } from "./island";
@@ -205,49 +205,19 @@ function askedQuestions(tool: string, input: Record<string, unknown>): AskedQues
   return out.length > 0 ? out : null;
 }
 
-/** The Claude Code session's pill, named after its project for the session. */
-function upsert(id: string, projectName: string, cwd: string, sessionId: string) {
-  const t = State.upsertWorkspacePill(id, projectName, cwd);
-  if (t && sessionId) t.sessionId = sessionId;
-}
-
-/** The session is over: the pill goes back as it was, or away if it was only there for it. */
-function clearSession(id: string) {
-  const t = State.tasks.find((x) => x.id === id);
-  if (!t) return;
-  if (!State.isKept(id)) {
-    State.removeTask(id);
-    return;
-  }
-  t.state = "idle";
-  t.steps = [];
-  t.stepIndex = 0;
-  delete t.stepSeq;
-  t.name = pillDefinition(id)?.name ?? t.name;
-  t.pillBadge = null;
-  t.sessionId = null;
-  t.finalLine = null;
-}
-
-/** The final message stays on the card until the next turn starts. */
-function clearFinalLine(id: string) {
-  const t = State.tasks.find((x) => x.id === id);
-  if (t) t.finalLine = null;
-}
-
 /**
  * PostToolUse of Edit / MultiEdit / Write → a diff stored for the pill and a
  * ticker step with its +N −M counts. Nothing is kept for a pill that does not
  * exist, so a stray event cannot grow memory. An edit the relay had to cut
  * would give wrong counts: the PreToolUse step ("Edits · file") stands alone.
  */
-function recordDiff(agentId: string, payload: HookPayload) {
+function recordDiff(task: AgentTask | undefined, payload: HookPayload) {
   if (payload.ciel_diff_truncated) return;
-  if (!State.tasks.some((t) => t.id === agentId)) return;
+  if (!task) return;
   const diff = buildFileDiff(payload.tool_name ?? "", payload.tool_input ?? {});
   if (!diff) return;
-  const id = State.appendSessionDiff(agentId, diff);
-  State.appendStep(agentId, makeDiffStep(fileName(diff.path), diff.added, diff.removed, id));
+  const id = State.appendSessionDiff(State.diffKey(task.id, task.sessionId), diff);
+  State.appendStep(task, makeDiffStep(fileName(diff.path), diff.added, diff.removed, id));
 }
 
 export function registerHookHandlers(island: Island) {
@@ -266,7 +236,8 @@ export function registerHookHandlers(island: Island) {
     const step = answered.by === "discord"
       ? (allowed ? t("Allowed from Discord") : t("Denied from Discord"))
       : (allowed ? t("Allowed by voice") : t("Denied by voice"));
-    State.appendStep(pending.pillId, step);
+    const owner = Sessions.list.find((s) => s.pillId === pending.pillId && s.sessionId === pending.sessionId)?.task;
+    State.appendStep(owner ?? pending.pillId, step);
     Sound.play(allowed ? "approve" : "blip");
     dropPendingCard(island);
   });
@@ -302,7 +273,37 @@ export function handleHook(island: Island, payload: HookPayload) {
   const workspaceId = payload.term_editor === "cursor" ? CURSOR_ID : CLAUDE_ID;
   const agentId = validAgent ? `agent_${validAgent}` : workspaceId;
   const isExternalAgent = validAgent !== null;
-  const sessionId = payload.session_id ?? "";
+  const visible = State.tasks.find((item) => item.id === agentId);
+  const peers = Sessions.list.filter((s) => s.pillId === agentId);
+  const matches = cwd ? peers.filter((s) => s.cwd === cwd) : peers;
+  const inferred = matches.length === 1 ? matches[0].sessionId : undefined;
+  const sessionId = payload.session_id || inferred || (!peers.length && visible?.sessionId) || "";
+
+  const key = `${agentId}:${sessionId}`;
+  const diffKey = State.diffKey(agentId, sessionId);
+  const known = Sessions.list.find((item) => item.key === key);
+  let task = ((visible?.sessionId ?? "") === sessionId ? visible : undefined) ?? known?.task;
+  let terminalRequest = false;
+  const blockedByCard = State.pendingApproval?.pillId === agentId && State.pendingApproval.sessionId !== sessionId;
+  const selected = Sessions.list.find((item) => item.key === State.selectedSession && item.pillId === agentId);
+  const foreground = !blockedByCard && (!selected || selected.sessionId === sessionId);
+
+  function ensurePill(show = foreground || !visible) {
+    if (!task) {
+      const def = pillDefinition(agentId);
+      task = {
+        id: agentId, name: validAgent ? agentName(validAgent) : projectName,
+        color: visible?.color ?? def?.color ?? agentColor(validAgent ?? ""),
+        state: "idle", steps: [], stepIndex: 0, source: validAgent ? "agent" : "claudeCode",
+        isIntegration: !validAgent, sessionId,
+      };
+    }
+    if (!isExternalAgent && (cwd || name === "SessionStart")) task.name = projectName;
+    if (cwd) task.sessionCwd = cwd;
+    if (sessionId) task.sessionId = sessionId;
+    if (show) State.displaySession(task);
+    return task;
+  }
 
   /** Alerts force the island open; work events only reveal the compact island. */
   const surface = (view: Parameters<Island["alert"]>[0], isAlert: boolean) => {
@@ -315,25 +316,13 @@ export function handleHook(island: Island, payload: HookPayload) {
     }
   };
 
-  /** Ensure the agent pill exists (no-op for Claude Code). */
-  const ensurePill = () => {
-    if (isExternalAgent) {
-      State.upsertExternalAgent(agentId, agentName(validAgent!), agentColor(validAgent!));
-      const t = State.tasks.find((x) => x.id === agentId);
-      if (t && cwd) t.sessionCwd = cwd;
-      if (t && sessionId) t.sessionId = sessionId;
-    } else {
-      upsert(agentId, projectName, cwd, sessionId);
-    }
-  };
-
   /**
    * Called where a handler is about to replace `finished` with a newer state:
    * the timer Stop armed would otherwise put the pill back to idle over it. The
    * badge that timer was going to clear goes now.
    */
   const supersedeStop = () => {
-    if (cancelStopTimer(agentId)) State.setPillBadge(agentId, null);
+    if (cancelStopTimer(diffKey) && task) State.setPillBadge(task, null);
   };
 
   // The turn that asked for a permission is over — answered in the terminal,
@@ -354,39 +343,44 @@ export function handleHook(island: Island, payload: HookPayload) {
 
   // Read after the card above is dropped: its pill may have handed the front
   // back to the pill you were on.
-  const focused = State.focusId === agentId;
+  const focused = State.focusId === agentId && foreground;
+
+  if (!task && sessionId && ["PostToolUse", "PostToolUseFailure", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "PreCompact"].includes(name)) {
+    ensurePill(false);
+  }
 
   switch (name) {
-    case "SessionStart":
-      ensurePill();
-      clearFinalLine(agentId);
+    case "SessionStart": {
+      const task = ensurePill();
+      task.finalLine = null;
       // Hermes through its gateway says where the session comes from.
       if (validAgent === "hermes" && payload.platform && payload.platform !== "cli") {
-        State.appendStep(agentId, payload.platform.charAt(0).toUpperCase() + payload.platform.slice(1));
+        State.appendStep(task, payload.platform.charAt(0).toUpperCase() + payload.platform.slice(1));
       }
       surface("overview", false);
       Sound.play("work");
       break;
 
+    }
     case "UserPromptSubmit": {
-      ensurePill();
+      const task = ensurePill();
       supersedeStop();
-      clearFinalLine(agentId);
-      State.updateTask(agentId, "thinking");
+      task.finalLine = null;
+      State.updateTask(task, "thinking");
       // The field is `prompt`; reading `message` meant this step was always blank.
       const asked = payload.prompt ?? payload.message;
-      if (asked) State.appendStep(agentId, asked.slice(0, 60));
+      if (asked) State.appendStep(task, asked.slice(0, 60));
       surface("overview", false);
       break;
     }
 
     case "PreToolUse": {
-      ensurePill();
+      const task = ensurePill();
       supersedeStop();
-      clearFinalLine(agentId);
-      State.updateTask(agentId, "working");
+      task.finalLine = null;
+      State.updateTask(task, "working");
       const tool = payload.tool_name ?? "Tool";
-      State.appendStep(agentId, stepLabel(tool, payload.tool_input ?? {}));
+      State.appendStep(task, stepLabel(tool, payload.tool_input ?? {}));
       surface("overview", false);
       break;
     }
@@ -396,21 +390,21 @@ export function handleHook(island: Island, payload: HookPayload) {
       // The question was answered in the terminal: the card would be lying.
       if (
         payload.tool_name === "AskUserQuestion" &&
-        State.pendingApproval?.questions &&
-        State.pendingApproval.sessionId === (payload.session_id ?? "")
+        State.pendingApproval?.questions && State.pendingApproval.pillId === agentId &&
+        State.pendingApproval.sessionId === sessionId
       ) {
         if (pendingTimeout != null) window.clearTimeout(pendingTimeout);
         pendingTimeout = null;
         dropPendingCard(island);
       }
-      State.updateTask(agentId, "working");
-      recordDiff(agentId, payload);
+      if (task) State.updateTask(task, "working");
+      recordDiff(task, payload);
       break;
 
     case "PostToolUseFailure":
       supersedeStop();
-      State.updateTask(agentId, "working");
-      State.appendStep(agentId, t("⚠ failed"));
+      if (task) State.updateTask(task, "working");
+      if (task) State.appendStep(task, t("⚠ failed"));
       break;
 
     case "Notification": {
@@ -418,27 +412,26 @@ export function handleHook(island: Island, payload: HookPayload) {
       const lower = message.toLowerCase();
       if (lower.includes("rate limit") || lower.includes("limite d")) {
         supersedeStop();
-        State.updateTask(agentId, "ratelimit");
+        if (task) State.updateTask(task, "ratelimit");
         Sound.play("rate");
       } else if (message.endsWith("?")) {
         supersedeStop();
-        State.updateTask(agentId, "question");
-        State.appendStep(agentId, message);
+        if (task) State.updateTask(task, "question");
+        if (task) State.appendStep(task, message);
       }
       break;
     }
 
     case "Stop": {
-      State.updateTask(agentId, "finished");
+      if (task) State.updateTask(task, "finished");
       // Claude Code puts the turn's answer in the Stop payload itself, so there is
       // no transcript to read (the relay does not even forward its path). Other
       // agents report their last words the same way (Hermes, Codex) or as
       // `message`.
       const finalText = toOneLine(payload.last_assistant_message ?? payload.message ?? "");
       if (finalText) {
-        State.appendStep(agentId, finalText);
-        const t = State.tasks.find((x) => x.id === agentId);
-        if (t) t.finalLine = finalText;
+        if (task) State.appendStep(task, finalText);
+        if (task) task.finalLine = finalText;
       }
       Sound.play("finish");
       // A card waiting for an answer is never covered by another alert.
@@ -446,57 +439,59 @@ export function handleHook(island: Island, payload: HookPayload) {
       const inBubble = !State.pendingApproval && island.sayReply(agentId, finalText);
       if (focused && !State.pendingApproval) {
         if (!inBubble) surface("finished", true);
-      } else State.setPillBadge(agentId, "finished");
-      cancelStopTimer(agentId);
+      } else if (task) State.setPillBadge(task, "finished");
+      cancelStopTimer(diffKey);
       const backToIdle = () => {
-        stopTimers.delete(agentId);
-        stopEffects.delete(agentId);
-        if (isExternalAgent) {
+        stopTimers.delete(diffKey);
+        stopEffects.delete(diffKey);
+        const active = State.tasks.find((item) => item.id === agentId);
+        if (isExternalAgent && active === task && !Sessions.list.some((s) => s.pillId === agentId && s.key !== key)) {
           State.removeTask(agentId);
         } else {
-          State.updateTask(agentId, "idle");
-          State.setPillBadge(agentId, null);
+          if (task) State.updateTask(task, "idle");
+          if (task) State.setPillBadge(task, null);
         }
       };
-      stopEffects.set(agentId, backToIdle);
-      stopTimers.set(agentId, window.setTimeout(backToIdle, 5200));
+      stopEffects.set(diffKey, backToIdle);
+      stopTimers.set(diffKey, window.setTimeout(backToIdle, 5200));
       break;
     }
 
     case "Interrupt":
       // Codex: the user stopped the turn. Back to idle, nothing to celebrate.
       supersedeStop();
-      State.updateTask(agentId, "idle");
-      State.setPillBadge(agentId, null);
+      if (task) State.updateTask(task, "idle");
+      if (task) State.setPillBadge(task, null);
       break;
 
     case "StopFailure":
       supersedeStop();
-      State.updateTask(agentId, "error");
+      if (task) State.updateTask(task, "error");
       Sound.play("error");
       if (focused && !State.pendingApproval) surface("error", true);
-      else State.setPillBadge(agentId, "error");
+      else if (task) State.setPillBadge(task, "error");
       break;
 
     case "SessionEnd":
       // Nothing left for the timer to do, and it must not outlive the session: a
       // pill recreated within 5.2 s would be removed by it.
-      cancelStopTimer(agentId);
-      State.clearSessionDiffs(agentId);
-      if (isExternalAgent) {
-        State.removeTask(agentId);
-      } else {
-        State.updateTask(agentId, "idle");
-        clearSession(agentId);
+      cancelStopTimer(diffKey);
+      State.clearSessionDiffs(diffKey);
+      if (State.selectedSession === key) State.selectedSession = null;
+      if (visible === task || !visible?.sessionId && !sessionId) {
+        const sibling = Sessions.list.filter((s) => s.pillId === agentId && s.key !== key && s.task)
+          .sort((a, b) => b.seen - a.seen)[0];
+        if (sibling?.task) State.displaySession(sibling.task);
+        else State.removeTask(agentId);
       }
       break;
 
     case "SubagentStart":
-      State.appendStep(agentId, t("+ subagent"));
+      if (task) State.appendStep(task, t("+ subagent"));
       break;
 
     case "SubagentStop":
-      State.appendStep(agentId, t("• subagent done"));
+      if (task) State.appendStep(task, t("• subagent done"));
       break;
 
     case "PermissionRequest": {
@@ -517,7 +512,7 @@ export function handleHook(island: Island, payload: HookPayload) {
       if (rule && requestId) {
         ensurePill();
         void Bridge.approvalByRule(requestId);
-        State.appendStep(agentId, rule.learned
+        if (task) State.appendStep(task, rule.learned
           ? t("Allowed by what Ciel learned · {what}", { what: ruleLabel(rule) })
           : t("Allowed by your rule · {what}", { what: ruleLabel(rule) }));
         break;
@@ -526,10 +521,13 @@ export function handleHook(island: Island, payload: HookPayload) {
       // — that would leave a human staring at request B while request A waits for
       // a decision nobody can give. Hand it straight back to the terminal.
       if (State.pendingApproval && State.pendingApproval.requestId !== requestId) {
+        ensurePill();
+        terminalRequest = true;
         if (requestId) void Bridge.approvalDecline(requestId);
         break;
       }
-      ensurePill();
+      // Keep the current session in view until beginApproval remembers it.
+      const owner = ensurePill(!visible);
       supersedeStop();
       if (pendingTimeout != null) window.clearTimeout(pendingTimeout);
       const tool = payload.tool_name ?? "Tool";
@@ -554,10 +552,11 @@ export function handleHook(island: Island, payload: HookPayload) {
         ...(remember ? { remember } : {}),
         ...(validAgent === CIEL_AGENT ? { transient: true } : {}),
       });
+      State.displaySession(owner);
       // The relay's short ack window closes in 800 ms; everything below this
       // line is synchronous, so the card really is up by the time it lands.
       if (requestId) void Bridge.approvalAck(requestId);
-      State.updateTask(agentId, view);
+      State.updateTask(owner, view);
       Sound.play(view);
       // Any agent's card (Claude Code, Codex, Copilot CLI, Muse Code) comes up
       // the same way: beginApproval brought its pill to the front.
@@ -577,9 +576,10 @@ export function handleHook(island: Island, payload: HookPayload) {
   // The agents' list keeps each session's own line (core/sessions.ts), read
   // from its pill now that the event is handled. Ciel's own brain has no row.
   if (validAgent !== CIEL_AGENT) {
-    const pill = State.tasks.find((x) => x.id === agentId);
+    const pill = task;
     Sessions.observe({
       event: name,
+      task, terminalRequest,
       pillId: agentId,
       sessionId,
       agent: validAgent ? agentName(validAgent) : (pillDefinition(agentId)?.name ?? "Claude Code"),

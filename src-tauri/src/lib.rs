@@ -873,6 +873,7 @@ pub fn run() {
             gate: gate.clone(),
         })
         .manage(Pending::default())
+        .manage(pipe::AgentActivity::default())
         .manage(Chat::default())
         .manage(shortcuts::Registry::default())
         .manage(recap::load())
@@ -960,6 +961,7 @@ pub fn run() {
             hooks_preview,
             hooks_apply,
             agent_hooks_list,
+            pipe::agent_activity,
             agent_hooks_preview,
             agent_hooks_apply,
             status_line_preview,

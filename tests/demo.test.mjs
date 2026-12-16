@@ -457,7 +457,7 @@ test("a full loop on the island: session, card, question, Codex, finish, pills, 
   assert.equal(State.pendingApproval.command, "Bash · npm test");
   assert.equal(State.view, "approval");
   assert.equal(task().state, "approval");
-  assert.equal(State.sessionDiffs.get(CLAUDE).length, 2);
+  assert.equal(State.visibleDiffs(CLAUDE).length, 2);
   assert.deepEqual(viewCommands, ["toggleDiff", "toggleDiff"]);
 
   // A click on Allow carries the script on at once.
@@ -506,7 +506,7 @@ test("start → stop gives the island back exactly as it was", async () => {
   realIsland();
   island.fsm.reveal();
   const before = picture();
-  const realDiff = State.sessionDiffs.get(CLAUDE)[0];
+  const realDiff = State.visibleDiffs(CLAUDE)[0];
 
   const session = startDemo(island, { app: true, loop: true });
   await play(30_000);
@@ -650,7 +650,7 @@ test("?scene=session: Claude Code at work in ciel-demo, two edits in", async () 
   await frozen("session", () => {
     assert.equal(task().name, "ciel-demo");
     assert.equal(task().state, "working");
-    assert.equal(State.sessionDiffs.get(CLAUDE).length, 2);
+    assert.equal(State.visibleDiffs(CLAUDE).length, 2);
     assert.equal(State.view, "overview");
     assert.equal(State.pendingApproval, null);
   });
@@ -659,7 +659,7 @@ test("?scene=session: Claude Code at work in ciel-demo, two edits in", async () 
 test("?scene=diff: the live diff is open", async () => {
   await frozen("diff", () => {
     assert.deepEqual(viewCommands, ["toggleDiff"]);
-    assert.equal(State.sessionDiffs.get(CLAUDE).length, 1);
+    assert.equal(State.visibleDiffs(CLAUDE).length, 1);
   });
 });
 

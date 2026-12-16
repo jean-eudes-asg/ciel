@@ -169,6 +169,7 @@ export const Bridge = {
     callOrThrow<string>("hooks_apply", { install, fingerprint }),
 
   // ── Other agents (Gemini CLI, Codex, Cursor…) ─────────────────────────────
+  agentActivity: () => call<Record<string, string>>("agent_activity"),
   agentHooksList: () => call<AgentHookStatus[]>("agent_hooks_list"),
   /** Diff to show before anything is written. `install: false` previews removal. */
   agentHooksPreview: (agent: string, install: boolean) =>

@@ -44,7 +44,7 @@ export interface ViewActions {
   collapse(): void;
   /** Folds a waiting card to the compact island without answering it. */
   foldApproval(): void;
-  setFocus(id: string): void;
+  setFocus(id: string, sessionId?: string): void;
   openTerminal(): void;
   /** The ↗ button: opens whatever the focused pill points at. */
   openTarget(): void;
@@ -358,7 +358,7 @@ function buildDetailPane(actions: ViewActions): DetailPane {
 
   /** The files the session edited, newest first: a press opens the diff. How many shown. */
   function syncEdits(task: AgentTask, wide: boolean, max: number): number {
-    const list = wide ? recentEdits(State.sessionDiffs.get(task.id) ?? [], max) : [];
+    const list = wide ? recentEdits(State.visibleDiffs(task.id) ?? [], max) : [];
     const key = list.map((d) => `${d.id}:${d.added}:${d.removed}`).join("|");
     if (key === editsKey) return list.length;
     editsKey = key;
@@ -409,7 +409,7 @@ function buildDetailPane(actions: ViewActions): DetailPane {
       // Ctrl+E (⌘E, islandToggleDiff): closes the diff that is open, else
       // opens the pill's latest edit.
       if (closeDiff()) return;
-      const diffs = taskId ? State.sessionDiffs.get(taskId) : undefined;
+      const diffs = taskId ? State.visibleDiffs(taskId) : undefined;
       const last = diffs?.[diffs.length - 1];
       if (last?.id == null) return;
       activeDiffId = last.id;

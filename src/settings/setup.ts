@@ -9,6 +9,7 @@
 // made. What writes to an agent's config (the hooks) is the pages' own
 // section, embedded: the change is shown and confirmed there, as always.
 
+import { agentConnection } from "./agent-connection";
 import { Bridge } from "../core/bridge";
 import type { Settings } from "../core/state";
 import type { FlowKey } from "../core/flow";
@@ -155,6 +156,7 @@ export async function renderSetup(container: HTMLElement, ctx: HubContext, host:
   async function doneScreen(inner: HTMLElement) {
     const s = host.settings();
     const rows = h("div", { class: "setup-rows" });
+    if (s.mainPill) rows.append(agentConnection(s.mainPill));
     for (const id of ["toggleIsland", "openChat", "goToAlert", "clipboardOpen", "micToggle"] as const) {
       const def = SHORTCUTS.find((d) => d.id === id);
       if (!def) continue;
@@ -290,6 +292,7 @@ const STEP_DRAW: Record<SetupStep, StepDraw> = {
     ));
     const body = h("div", { class: "setup-body" }, grid);
     if (s.mainPill !== NO_MAIN_PILL) {
+      body.append(agentConnection(s.mainPill));
       const sections = await env.host.agentSections(s.mainPill);
       if (sections.length) {
         body.append(

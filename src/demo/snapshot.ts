@@ -9,8 +9,8 @@ import type { DemoIsland } from "./host";
 
 /** The parts of AppState the demo changes; everything else it leaves alone. */
 const FIELDS = [
-  "view", "tasks", "focusId", "stateOverride", "isPinned", "paused", "promptContext", "droppedFile",
-  "noteMessage", "searchResult", "chatHistory", "pendingApproval", "focusBeforeApproval", "integrations",
+  "view", "tasks", "focusId", "selectedSession", "stateOverride", "isPinned", "paused", "promptContext", "droppedFile",
+  "noteMessage", "searchResult", "chatHistory", "pendingApproval", "focusBeforeApproval", "sessionBeforeApproval", "integrations",
   "planUsage", "codexPlanUsage", "showingPlanDetail", "planDetailIsCodex", "cardSelection",
   "cardItemCount", "settings", "lastActivity",
 ] as const;
@@ -55,6 +55,10 @@ export function restoreSnapshot(island: DemoIsland, snap: IslandSnapshot) {
   Sessions.swap(snap.sessions);
   const target = State as unknown as Record<Field, unknown>;
   for (const key of FIELDS) target[key] = copy(snap.fields[key]);
+  for (const row of Sessions.list) {
+    const visible = State.tasks.find((task) => task.id === row.pillId && (task.sessionId ?? "") === row.sessionId);
+    if (visible) row.task = visible;
+  }
   island.applySettings();
   island.fsm.petitToHiddenDelay = snap.petitToHiddenDelay;
 

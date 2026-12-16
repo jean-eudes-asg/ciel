@@ -8,6 +8,8 @@
 // Nothing here is saved: the list is what is running now, and a session that
 // ends, or says nothing for a few hours, leaves it.
 
+import type { AgentTask } from "./state";
+
 export type SessionPhase = "asking" | "working" | "done" | "error" | "idle";
 
 export interface AgentSession {
@@ -29,6 +31,8 @@ export interface AgentSession {
   phase: Exclude<SessionPhase, "asking">;
   /** When the phase last changed, ms since 1970. */
   since: number;
+  task?: AgentTask;
+  terminalRequest?: boolean;
   /** Its last event. */
   seen: number;
 }
@@ -41,6 +45,8 @@ export interface SessionEvent {
   color: string;
   project: string;
   cwd: string;
+  task?: AgentTask;
+  terminalRequest?: boolean;
   /** UserPromptSubmit: what was asked. */
   prompt?: string;
   /** The pill's latest step once the event is handled. */
@@ -111,6 +117,9 @@ export class SessionStore {
       };
       this.list.push(session);
     }
+    if (e.task) session.task = e.task;
+    if (e.terminalRequest) session.terminalRequest = true;
+    else if (phaseAfter(e.event) && e.event !== "PermissionRequest") delete session.terminalRequest;
     session.seen = e.now;
     session.agent = e.agent;
     session.color = e.color;

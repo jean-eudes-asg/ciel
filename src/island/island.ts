@@ -221,13 +221,13 @@ export class Island {
       openShelf: () => this.openShelf(),
       collapse: () => this.collapse(),
       foldApproval: () => this.foldApproval(),
-      setFocus: (id) => {
-        State.setFocus(id);
+      setFocus: (id, sessionId) => {
+        State.setFocus(id, sessionId);
         Sound.play("blip");
         // A pill with a waiting request opens on its card: going back to it
         // after looking at another pill brings the card up again.
         const req = State.pendingApproval;
-        if (req?.pillId === id) this.setView(req.questions ? "question" : "approval");
+        if (req?.pillId === id && (sessionId === undefined || req.sessionId === sessionId)) this.setView(req.questions ? "question" : "approval");
       },
       openTerminal: () => {
         const task = State.focusTask;

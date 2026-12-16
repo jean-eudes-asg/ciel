@@ -39,6 +39,39 @@ use crate::island::WINDOW_LABEL;
 use crate::log;
 use crate::session_window;
 
+/// Last project heard from each agent offered as a main tool. Never written to disk.
+#[derive(Default)]
+pub struct AgentActivity(Mutex<HashMap<String, String>>);
+
+#[tauri::command]
+pub fn agent_activity(activity: tauri::State<AgentActivity>) -> HashMap<String, String> {
+    activity.0.lock().unwrap().clone()
+}
+
+fn agent_project<'a>(payload: &'a Value, event: &str) -> Option<(&'static str, &'a str)> {
+    if event.is_empty() || event == "StatusLine" { return None; }
+    let id = match payload["ciel_agent"].as_str() {
+        Some("codex") => "agent_codex",
+        Some("antigravity") => "agent_antigravity",
+        Some("cursor") => "agent_cursor",
+        None | Some("claude") if payload["term_editor"] == "cursor" => "agent_cursor",
+        None | Some("claude") => "integration_claude",
+        _ => return None,
+    };
+    let project = payload["cwd"].as_str().unwrap_or("").rsplit(['/', '\\'])
+        .find(|part| !part.is_empty()).unwrap_or("");
+    Some((id, project))
+}
+
+fn note_agent(app: &AppHandle, payload: &Value, event: &str) {
+    let Some((id, project)) = agent_project(payload, event) else { return };
+    let activity = app.state::<AgentActivity>();
+    let mut seen = activity.0.lock().unwrap();
+    if seen.get(id).is_some_and(|last| project.is_empty() || last == project) { return; }
+    seen.insert(id.to_owned(), project.to_owned());
+    let _ = app.emit_to(crate::HUB_LABEL, "agent-seen", json!({ "id": id, "project": project }));
+}
+
 /// Slightly under ciel-hook's own 110 s wait, so we always answer first.
 const DECISION_TIMEOUT: Duration = Duration::from_secs(108);
 /// How long the island gets to say "the card is up". This is the whole of B4:
@@ -259,6 +292,7 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         .unwrap_or_default()
         .to_string();
 
+    note_agent(&app, &payload, &event);
     note_session_window(&pipe, &payload, &event);
     // Counts for the weekly recap — never the command, path or prompt itself.
     crate::recap::observe(&app, &payload);
@@ -450,4 +484,19 @@ pub fn answer_question(app: &AppHandle, request_id: &str, answers: &HashMap<Stri
     // One line: the relay reads up to the first newline.
     let line = json!({ "answers": answers }).to_string();
     send(app, request_id, Reply::Decision(line), false);
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+
+    #[test]
+    fn connection_proof_identifies_the_main_tool_and_project_from_a_relay_event() {
+        let codex = json!({"ciel_agent":"codex", "cwd":r"C:\dev\project", "prompt":"private"});
+        assert_eq!(agent_project(&codex, "SessionStart"), Some(("agent_codex", "project")));
+        let cursor = json!({"term_editor":"cursor", "cwd":"/dev/ciel/"});
+        assert_eq!(agent_project(&cursor, "PreToolUse"), Some(("agent_cursor", "ciel")));
+        assert_eq!(agent_project(&json!({}), "StatusLine"), None);
+        assert_eq!(agent_project(&json!({"ciel_agent":"ciel"}), "PreToolUse"), None);
+    }
 }

@@ -130,6 +130,7 @@ export class Ticker {
   private queue: string[] = [];
   private startMs: number | null = null;
   private displayIndex = -1;
+  private session = "";
   /** True once Claude has finished: the final message holds still. */
   private still = false;
 
@@ -158,6 +159,11 @@ export class Ticker {
   }
 
   sync(task: AgentTask | null) {
+    const session = task ? task.id + ":" + (task.sessionId ?? "") : "";
+    if (session !== this.session) {
+      this.session = session;
+      this.displayIndex = -1;
+    }
     const steps = task?.steps ?? [];
     // Where the newest step sits in the whole session, not in `steps`: that
     // list is capped at 20, and counting inside it made the ticker stop for
