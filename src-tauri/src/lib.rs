@@ -21,6 +21,8 @@ mod flow;
 mod github;
 mod gnome_ext;
 mod gmail;
+#[cfg(feature = "morning")]
+mod morning;
 mod calendar;
 mod desk;
 mod discord;

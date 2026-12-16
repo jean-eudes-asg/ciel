@@ -126,6 +126,13 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     }
 }
 
+/// What the user's own Gmail holds for `prompt`, read by a `claude -p` of its
+/// own through their claude.ai Gmail connector (morning.rs).
+#[cfg(feature = "morning")]
+pub fn read_gmail(prompt: &str, within: std::time::Duration) -> Option<String> {
+    session::read_gmail(prompt, within)
+}
+
 /// Ciel quits: so does Claude Code.
 pub fn shutdown() {
     #[cfg(feature = "claude-code")]
@@ -206,6 +213,43 @@ pub fn one_answer_arguments(system: &str) -> Vec<String> {
         "1",
         "--system-prompt",
         system,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// The two Gmail connector tools that only read.
+#[cfg(feature = "morning")]
+const GMAIL_READS: &str = "mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread";
+
+/// The arguments for reading the user's Gmail, the request on stdin: their
+/// user settings, which hold the claude.ai connectors, but none of their
+/// hooks (Ciel's relay among them); no built-in tool, no MCP config of
+/// Ciel's (`--strict-mcp-config` would hide the connectors), and only the
+/// two Gmail tools that read: `dontAsk` refuses anything else without
+/// asking, whatever permission mode the user's settings name.
+#[cfg(feature = "morning")]
+pub fn gmail_arguments() -> Vec<String> {
+    [
+        "-p",
+        "--output-format",
+        "text",
+        "--model",
+        QUICK_MODEL,
+        "--setting-sources",
+        "user",
+        "--settings",
+        "{\"disableAllHooks\":true}",
+        "--permission-mode",
+        "dontAsk",
+        "--tools",
+        "",
+        "--allowedTools",
+        GMAIL_READS,
+        "--no-session-persistence",
+        "--max-turns",
+        "12",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -338,6 +382,20 @@ mod tests {
         }
         assert!(args.iter().any(|a| a == "--no-session-persistence"));
         assert_eq!(value("--append-system-prompt"), Some("Be brief."));
+    }
+
+    #[cfg(feature = "morning")]
+    #[test]
+    fn reading_gmail_may_only_read_it_and_runs_no_hook() {
+        let args = gmail_arguments();
+        let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(value("--permission-mode"), Some("dontAsk"));
+        assert_eq!(value("--tools"), Some(""));
+        assert_eq!(value("--settings"), Some("{\"disableAllHooks\":true}"));
+        assert!(value("--allowedTools").unwrap().split(',').all(|t| t.ends_with("search_threads") || t.ends_with("get_thread")));
+        for never in ["--dangerously-skip-permissions", "--mcp-config", "--resume", "--continue"] {
+            assert!(!args.iter().any(|a| a == never), "{never}");
+        }
     }
 
     #[test]

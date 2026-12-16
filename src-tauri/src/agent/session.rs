@@ -221,11 +221,21 @@ pub fn warm_up(app: &AppHandle) {
 /// One answer, from a `claude -p` of its own that ends with it. The prompt
 /// goes on stdin: the call's words stay off the command line.
 pub fn complete(system: &str, prompt: &str) -> Option<String> {
+    answer(super::one_answer_arguments(system), prompt, "the answer key", ONE_ANSWER)
+}
+
+/// The user's Gmail read for `prompt` (morning.rs), within `within`.
+#[cfg(feature = "morning")]
+pub fn read_gmail(prompt: &str, within: Duration) -> Option<String> {
+    answer(super::gmail_arguments(), prompt, "the morning mail", within)
+}
+
+fn answer(args: Vec<String>, prompt: &str, what: &str, within: Duration) -> Option<String> {
     let path = find()?;
     let dir = crate::settings::local_dir().join("Agent");
     crate::platform::ensure_private_dir(&dir).ok()?;
     let mut child = match command(&path)
-        .args(super::one_answer_arguments(system))
+        .args(args)
         .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -234,7 +244,7 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     {
         Ok(child) => child,
         Err(err) => {
-            crate::log::line(format!("agent: Claude Code didn't start for an answer: {err}"));
+            crate::log::line(format!("agent: Claude Code didn't start for {what}: {err}"));
             return None;
         }
     };
@@ -251,7 +261,7 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
         let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(ONE_ANSWER);
+    let text = rx.recv_timeout(within);
     if text.is_err() {
         let _ = child.kill();
     }
@@ -259,7 +269,7 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     match text {
         Ok(text) if ok && !text.trim().is_empty() => Some(text.trim().to_string()),
         _ => {
-            crate::log::line(format!("agent: Claude Code gave no answer for the answer key{}", if ok { "" } else { " (it failed or took too long)" }));
+            crate::log::line(format!("agent: Claude Code gave no answer for {what}{}", if ok { "" } else { " (it failed or took too long)" }));
             None
         }
     }

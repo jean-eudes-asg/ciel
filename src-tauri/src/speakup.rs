@@ -443,6 +443,13 @@ fn said_file() -> PathBuf {
 
 /// What the brain is asked for the brief, in place of the user's words.
 pub fn brief_cue() -> String {
+    let cue = plain_cue();
+    #[cfg(feature = "morning")]
+    let cue = cue + &crate::morning::cue();
+    cue
+}
+
+fn plain_cue() -> String {
     format!(
         "(This is Ciel's own cue, not the user's words: they just sat down at their desk for the day.) Give them their brief for \
 today, aloud, in three or four short sentences: what is most pressing on their list, where the projects they last worked in stand, \
@@ -473,6 +480,12 @@ fn look(app: &AppHandle) -> Duration {
         // computer that slept, or a clock that changed, is caught up with.
         return hours.until_start(now).map_or(REST, |m| Duration::from_secs(m as u64 * 60 + 2).min(REST));
     };
+    // The mail and GitLab are gathered first, in the background: the brief
+    // waits for them, and « OK Ciel » doesn't.
+    #[cfg(feature = "morning")]
+    if !crate::morning::ready(day, said) {
+        return MINUTE;
+    }
     if may(app, &prefs) {
         let mut queue = QUEUE.lock().unwrap();
         let mut brief = BRIEF.lock().unwrap();
@@ -697,7 +710,7 @@ mod tests {
         }
         brief.due = Some(tuesday);
         assert_eq!(after_brief(&mut brief, false), Some(tuesday), "given up for the day");
-        assert!(brief_cue().contains("code is en"));
+        assert!(plain_cue().contains("code is en"));
     }
 
     #[test]
