@@ -18,9 +18,9 @@ document.body.classList.add("hub-window", "games-window");
 let shown: { leave(): void } | null = null;
 let onTop = false;
 
-function follow(s: Partial<Settings> | null | undefined) {
+async function follow(s: Partial<Settings> | null | undefined) {
   if (!s) return;
-  if (s.language !== undefined) setLanguage(resolveLanguage(s.language, systemLanguages()));
+  if (s.language !== undefined && await setLanguage(resolveLanguage(s.language, systemLanguages())) && shown) open();
   if (s.soundEnabled !== undefined) Sound.setEnabled(s.soundEnabled);
   if (s.soundVolume !== undefined) Sound.setVolume(s.soundVolume);
 }
@@ -49,7 +49,7 @@ function close() {
 }
 
 void (async () => {
-  follow((await Bridge.boot())?.settings);
+  await follow((await Bridge.boot())?.settings);
   await onEvent<boolean>("games-shown", open);
   await onEvent<boolean>("games-hidden", close);
   await onEvent<Settings>("settings-changed", follow);

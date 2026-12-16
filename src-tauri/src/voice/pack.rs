@@ -4,10 +4,9 @@
 // checked against its size and SHA-256 and unpacked next to Parakeet in the
 // Models folder, replacing the old copy only once the new one is complete.
 
-use std::io::{BufReader, Write};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
@@ -92,9 +91,13 @@ impl Pack {
 
     /// Deletes the voice (OK Ciel → Remove the voice); `unload` frees it first.
     pub fn remove(&self, app: &AppHandle, unload: fn()) {
-        unload();
-        let _ = std::fs::remove_dir_all(self.dir());
-        set(self.id, |d| d.error = None);
+        set(self.id, |d| {
+            if d.running { return; }
+            unload();
+            let _ = std::fs::remove_file(speech::models_dir().join(format!("{}.tar.bz2.part", self.id)));
+            let _ = std::fs::remove_dir_all(self.dir());
+            d.error = None;
+        });
         speech::emit_status(app);
     }
 
@@ -102,49 +105,13 @@ impl Pack {
         let models = speech::models_dir();
         std::fs::create_dir_all(&models).map_err(|e| e.to_string())?;
         let part = models.join(format!("{}.tar.bz2.part", self.id));
-        let result = match self.fetch(&part, on_progress).await {
-            Ok(()) => {
-                let (archive, models, id, model) = (part.clone(), models.clone(), self.id, self.model);
-                tauri::async_runtime::spawn_blocking(move || unpack(&archive, &models, id, model)).await.map_err(|e| e.to_string())?
-            }
-            Err(err) => Err(err),
-        };
-        let _ = std::fs::remove_file(&part);
-        result
-    }
-
-    async fn fetch(&self, part: &Path, on_progress: impl Fn(f64)) -> Result<(), String> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(20))
-            .read_timeout(Duration::from_secs(60))
-            .user_agent(concat!("Ciel/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| e.to_string())?;
-        let mut response = client.get(self.url).send().await.map_err(|e| e.to_string())?;
-        if !response.status().is_success() {
-            return Err(format!("{} — HTTP {}", self.id, response.status().as_u16()));
-        }
-        let mut out = std::fs::File::create(part).map_err(|e| e.to_string())?;
-        let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-        let mut got: u64 = 0;
-        let mut last_emit = Instant::now();
-        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-            out.write_all(&chunk).map_err(|e| e.to_string())?;
-            hash.update(&chunk);
-            got += chunk.len() as u64;
-            if got > self.size {
-                break;
-            }
-            if last_emit.elapsed() > Duration::from_millis(250) {
-                last_emit = Instant::now();
-                on_progress(got as f64 / self.size as f64);
-            }
-        }
-        out.flush().map_err(|e| e.to_string())?;
-        let hex: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
-        if got != self.size || hex != self.sha256 {
-            return Err(format!("{}: the file that came in is not the expected one", self.id));
-        }
+        let client = speech::download::client()?;
+        speech::download::verified(&client, self.url, &part, self.size, self.sha256,
+            |bytes| on_progress(bytes as f64 / self.size as f64)).await?;
+        let (archive, id, model) = (part.clone(), self.id, self.model);
+        tauri::async_runtime::spawn_blocking(move || unpack(&archive, &models, id, model))
+            .await.map_err(|e| e.to_string())??;
+        let _ = std::fs::remove_file(part);
         Ok(())
     }
 }
@@ -213,6 +180,24 @@ pub fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
     out
 }
 
+/// A voice made on the computer brought to about -16 dBFS RMS, as loud as
+/// other sounds: Kokoro and Kitten come out near -23. At most four times
+/// louder, so a near silence stays one, and what would pass 0.8 is rounded
+/// off towards full scale instead of clipping.
+pub fn louder(samples: &[f32]) -> Vec<f32> {
+    const TARGET: f32 = 0.158; // -16 dBFS
+    const KNEE: f32 = 0.8;
+    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt();
+    let gain = if rms > 0.0 { (TARGET / rms).clamp(1.0, 4.0) } else { 1.0 };
+    samples
+        .iter()
+        .map(|s| {
+            let x = s * gain;
+            if x.abs() <= KNEE { x } else { x.signum() * (KNEE + (1.0 - KNEE) * ((x.abs() - KNEE) / (1.0 - KNEE)).tanh()) }
+        })
+        .collect()
+}
+
 /// How long a WAV made by `wav` lasts.
 pub fn wav_seconds(wav: &[u8]) -> f64 {
     let rate = wav.get(24..28).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
@@ -241,6 +226,21 @@ mod tests {
         assert_eq!(s, [0, 32767, -32767, 32767, -32767]);
         assert!((wav_seconds(&wav(&[0.0; 48_000], 24_000)) - 2.0).abs() < 1e-9);
         assert_eq!(wav_seconds(b"short"), 0.0);
+    }
+
+    #[test]
+    fn a_quiet_voice_is_brought_up_without_going_past_full_scale() {
+        let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+        // A -23 dBFS voice with a peak near 0.7, like Kokoro's.
+        let quiet: Vec<f32> = (0..24_000).map(|i| 0.1 * (i as f32 * 0.05).sin() + if i % 500 == 0 { 0.6 } else { 0.0 }).collect();
+        let loud = louder(&quiet);
+        assert!((rms(&loud) - 0.158).abs() < 0.02, "{}", rms(&loud));
+        assert!(loud.iter().all(|x| x.abs() < 1.0));
+        // Already loud: left as it is. Silence: stays silence.
+        let full = vec![0.5f32; 100];
+        assert_eq!(louder(&full), full);
+        assert_eq!(louder(&[0.0; 10]), vec![0.0; 10]);
+        assert!(louder(&[]).is_empty());
     }
 
     fn tar_bz2(entries: &[(&str, &[u8])]) -> Vec<u8> {

@@ -26,6 +26,7 @@
 // Without the feature, the command line is built by the tests alone.
 #![cfg_attr(not(feature = "claude-code"), allow(dead_code))]
 
+pub mod launch;
 #[cfg(feature = "claude-code")]
 mod session;
 pub mod stream;
@@ -125,6 +126,46 @@ pub fn complete(system: &str, prompt: &str) -> Option<String> {
     }
 }
 
+/// What the user's own Gmail holds for `prompt`, read by a `claude -p` of its
+/// own through their claude.ai Gmail connector (morning.rs).
+#[cfg(feature = "morning")]
+pub fn read_gmail(prompt: &str, within: std::time::Duration) -> Option<String> {
+    session::read_gmail(prompt, within)
+}
+
+/// One longer answer with `model`, waited for up to `timeout`, with no tools
+/// either: the news of the voice brief (brief/). None as for `complete`.
+#[cfg(feature = "personal")]
+pub fn complete_with(system: &str, prompt: &str, model: &str, timeout: std::time::Duration, what: &str) -> Option<String> {
+    #[cfg(feature = "claude-code")]
+    {
+        session::complete_with(system, prompt, model, timeout, what)
+    }
+    #[cfg(not(feature = "claude-code"))]
+    {
+        let _ = (system, prompt, model, timeout, what);
+        None
+    }
+}
+
+/// Without the app running (`ciel --voice-brief`): whether the user's own
+/// Claude Code may answer, as `wanted` says it from the voice's settings.
+#[cfg(feature = "personal")]
+pub fn usable(voice_agent: bool) -> bool {
+    #[cfg(feature = "claude-code")]
+    {
+        voice_agent && {
+            let s = session::status();
+            s.path.is_some() && s.signed_in
+        }
+    }
+    #[cfg(not(feature = "claude-code"))]
+    {
+        let _ = voice_agent;
+        false
+    }
+}
+
 /// Ciel quits: so does Claude Code.
 pub fn shutdown() {
     #[cfg(feature = "claude-code")]
@@ -186,15 +227,16 @@ pub fn arguments(mcp_config: &str, settings: &str, prompt: &str, windows: bool) 
     args
 }
 
-/// The arguments for one answer, the question on stdin: no tool, no MCP
-/// server, none of the user's settings or hooks, nothing kept.
-pub fn one_answer_arguments(system: &str) -> Vec<String> {
+/// The arguments for one answer with `model` (the answer key's QUICK_MODEL),
+/// the question on stdin: no tool, no MCP server, none of the user's
+/// settings or hooks, nothing kept.
+pub fn one_answer_arguments_with(system: &str, model: &str) -> Vec<String> {
     [
         "-p",
         "--output-format",
         "text",
         "--model",
-        QUICK_MODEL,
+        model,
         "--tools",
         "",
         "--strict-mcp-config",
@@ -205,6 +247,43 @@ pub fn one_answer_arguments(system: &str) -> Vec<String> {
         "1",
         "--system-prompt",
         system,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// The two Gmail connector tools that only read.
+#[cfg(feature = "morning")]
+const GMAIL_READS: &str = "mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread";
+
+/// The arguments for reading the user's Gmail, the request on stdin: their
+/// user settings, which hold the claude.ai connectors, but none of their
+/// hooks (Ciel's relay among them); no built-in tool, no MCP config of
+/// Ciel's (`--strict-mcp-config` would hide the connectors), and only the
+/// two Gmail tools that read: `dontAsk` refuses anything else without
+/// asking, whatever permission mode the user's settings name.
+#[cfg(feature = "morning")]
+pub fn gmail_arguments() -> Vec<String> {
+    [
+        "-p",
+        "--output-format",
+        "text",
+        "--model",
+        QUICK_MODEL,
+        "--setting-sources",
+        "user",
+        "--settings",
+        "{\"disableAllHooks\":true}",
+        "--permission-mode",
+        "dontAsk",
+        "--tools",
+        "",
+        "--allowedTools",
+        GMAIL_READS,
+        "--no-session-persistence",
+        "--max-turns",
+        "12",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -255,12 +334,30 @@ fn token_ok(given: &str) -> bool {
 /// Ciel's tools as MCP lists them: the brain's own but the web search (Claude
 /// Code has its own), with what the user lets Claude read.
 pub fn mcp_tools(settings: &crate::settings::Settings) -> Vec<Value> {
-    crate::voice::brain::agent_tools(settings)
+    let mut tools: Vec<Value> = crate::voice::brain::agent_tools(settings)
         .into_iter()
         .filter_map(|t| {
             Some(json!({ "name": t.get("name")?, "description": t.get("description")?, "inputSchema": t.get("input_schema")? }))
         })
-        .collect()
+        .collect();
+    // Starting a coding session (launch.rs): in a project of the folders the
+    // user named for their work, so only once they named one.
+    if cfg!(feature = "claude-code") && crate::work::on(settings) {
+        tools.push(launch::tool_def());
+    }
+    tools
+}
+
+/// Where the user's `claude` is; None in a build without the engine.
+fn claude_path() -> Option<std::path::PathBuf> {
+    #[cfg(feature = "claude-code")]
+    {
+        session::find()
+    }
+    #[cfg(not(feature = "claude-code"))]
+    {
+        None
+    }
 }
 
 /// Ciel's answer to `ciel-hook --mcp` (pipe.rs): its tools, or what one did.
@@ -321,9 +418,23 @@ mod tests {
         assert_eq!(value("--append-system-prompt"), Some("Be brief."));
     }
 
+    #[cfg(feature = "morning")]
+    #[test]
+    fn reading_gmail_may_only_read_it_and_runs_no_hook() {
+        let args = gmail_arguments();
+        let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(value("--permission-mode"), Some("dontAsk"));
+        assert_eq!(value("--tools"), Some(""));
+        assert_eq!(value("--settings"), Some("{\"disableAllHooks\":true}"));
+        assert!(value("--allowedTools").unwrap().split(',').all(|t| t.ends_with("search_threads") || t.ends_with("get_thread")));
+        for never in ["--dangerously-skip-permissions", "--mcp-config", "--resume", "--continue"] {
+            assert!(!args.iter().any(|a| a == never), "{never}");
+        }
+    }
+
     #[test]
     fn one_answer_gets_no_tool_and_nothing_of_the_users() {
-        let args = one_answer_arguments("Help during the call.");
+        let args = one_answer_arguments_with("Help during the call.", QUICK_MODEL);
         let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
         assert_eq!(args[0], "-p");
         assert_eq!(value("--tools"), Some(""), "no tool at all");
@@ -378,5 +489,11 @@ mod tests {
         assert!(!names(&settings).iter().any(|n| n == "finance"), "off until the user turns it on");
         settings.brain_reads.finance = true;
         assert!(names(&settings).iter().any(|n| n == "finance"));
+        // Starting a session: with the engine only, and once a folder of work is named.
+        assert!(!names(&settings).iter().any(|n| n == "session" || n == "work"));
+        settings.work_folders.push("/srv/work".into());
+        assert!(names(&settings).iter().any(|n| n == "work"));
+        assert_eq!(names(&settings).iter().any(|n| n == "session"), cfg!(feature = "claude-code"));
+        assert!(mcp_tools(&settings).iter().all(|t| t["inputSchema"]["type"] == "object"));
     }
 }

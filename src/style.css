@@ -451,6 +451,21 @@ body {
   border-radius: 0 0 14px 14px;
   overflow: visible;
   will-change: width, height, transform;
+  transform: translateX(-50%);
+}
+
+#island[data-mode="compact"] {
+  transition: transform 150ms ease-out, opacity 150ms ease-out;
+}
+
+#island.stepped-aside {
+  transform: translate(-50%, calc(-100% - 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #island[data-mode="compact"] { transition: none; }
 }
 
 #island-clip {
@@ -1257,6 +1272,7 @@ body {
   transition: opacity 0.15s ease;
 }
 
+.session-jump.terminal-request,
 .session-row:hover .session-jump,
 .session-jump:focus-visible {
   opacity: 1;
@@ -6813,4 +6829,74 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   10% { transform: translateX(-50%) rotate(-4deg); }
   20% { transform: translateX(-50%) rotate(4deg); }
   30% { transform: translateX(-50%) rotate(0deg); }
+}
+
+/* ── Canvas: what the brain drew (core/canvas.ts) ─────────────────────────── */
+
+.canvas-body {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  box-sizing: border-box;
+}
+
+.canvas-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.canvas-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 600 13px var(--font);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canvas-open {
+  flex: 0 0 auto;
+  font: 500 11.5px var(--font);
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.08);
+  color: var(--ink);
+  cursor: default;
+}
+
+.canvas-open:hover {
+  background: rgb(var(--fg) / 0.14);
+}
+
+.canvas-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+}
+
+.canvas-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+
+.canvas-md {
+  height: 100%;
+  overflow: auto;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  font: 13px/1.45 var(--font);
+  color: var(--ink);
 }

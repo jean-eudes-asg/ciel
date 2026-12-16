@@ -32,6 +32,9 @@ beforeEach(() => {
   calls.length = 0;
   State.tasks = [];
   State.focusId = null;
+  State.selectedSession = null;
+  State.focusBeforeApproval = null;
+  State.sessionBeforeApproval = null;
   State.mode = "hidden";
   State.view = "overview";
   State.paused = false;
@@ -372,9 +375,12 @@ test("a Claude Desktop session gets the Claude Desktop pill, in its colour (Mac 
   assert.equal(desktop.color, "#D97757");
   assert.equal(desktop.sessionId, "d1");
   assert.equal(task().state, "idle");
-  // Its permission requests are answered in the app, as on macOS.
-  hook({ hook_event_name: "PermissionRequest", request_id: "r1", ciel_agent: "claude-desktop", tool_name: "Bash" });
-  assert.deepEqual(sent("approval_decline"), [{ requestId: "r1" }]);
+  // Its permission requests get a card, as Claude Code's do in a terminal.
+  hook({ hook_event_name: "PermissionRequest", request_id: "r1", session_id: "d1", ciel_agent: "claude-desktop", tool_name: "Bash", tool_input: { command: "npm test" } });
+  assert.deepEqual(sent("approval_decline"), []);
+  assert.deepEqual(sent("approval_ack"), [{ requestId: "r1" }]);
+  assert.equal(State.pendingApproval?.pillId, "agent_claude-desktop");
+  assert.equal(State.pendingApproval?.command, "Bash · npm test");
 });
 
 // ── Main tool and Cursor ──────────────────────────────────────────────────────
@@ -815,4 +821,99 @@ test("a declined permission request leaves the stop timer running", () => {
   afterStop(() => ask("r2"));
   assert.deepEqual(sent("approval_decline"), [{ requestId: "r1" }, { requestId: "r2" }]);
   assert.equal(task().state, "idle");
+});
+
+test("selecting and ending concurrent sessions keeps their steps and diffs separate", () => {
+  const cwd = "/work/site";
+  for (const id of ["alpha", "beta"]) {
+    hook({ session_id: id, hook_event_name: "UserPromptSubmit", cwd, prompt: id });
+  }
+  for (const id of ["alpha", "beta"]) {
+    hook({ session_id: id, hook_event_name: "PostToolUse", cwd, tool_name: "Edit",
+      tool_input: { file_path: cwd + "/" + id, old_string: "old", new_string: "new" } });
+    const diffs = State.sessionDiffs.get(`${CLAUDE}:${id}`);
+    assert.deepEqual(diffs.map(d => d.path), [cwd + "/" + id]);
+    const steps = Sessions.list.find(s => s.sessionId === id).task.steps;
+    assert.equal(steps.length, 2);
+    assert.equal(steps[0], id);
+    assert.ok(steps[1].includes(id));
+  }
+  State.setFocus(CLAUDE, "alpha");
+  hook({ session_id: "beta", hook_event_name: "PreToolUse", tool_name: "Read" });
+  assert.equal(State.focusTask.sessionId, "alpha");
+  assert.deepEqual(State.visibleDiffs(CLAUDE).map(d => d.path), [cwd + "/alpha"]);
+  assert.equal(State.focusTask.steps.includes("beta"), false);
+  hook({ session_id: "alpha", hook_event_name: "SessionEnd" });
+  assert.equal(State.focusTask.sessionId, "beta");
+  assert.deepEqual(State.visibleDiffs(CLAUDE).map(d => d.path), [cwd + "/beta"]);
+  assert.equal(State.focusTask.steps.includes("alpha"), false);
+  State.setFocus(CLAUDE, "beta");
+  ask("r1", { session_id: "beta" });
+  ask("r2", { session_id: "gamma" });
+  assert.equal(State.pendingApproval.requestId, "r1");
+  assert.equal(Sessions.list.find(s => s.sessionId === "gamma").terminalRequest, true);
+  hook({ session_id: "gamma", hook_event_name: "PostToolUse", tool_name: "Read" });
+  assert.equal(Sessions.list.find(s => s.sessionId === "gamma").terminalRequest, undefined);
+});
+
+for (const picked of [false, true]) {
+  test(`answering a background request restores the ${picked ? "selected" : "last active"} session`, () => {
+    const cwd = "/work/site";
+    hook({ hook_event_name: "UserPromptSubmit", cwd, session_id: "back", prompt: "first turn" });
+    hook({ hook_event_name: "UserPromptSubmit", cwd, session_id: "front", prompt: "second turn" });
+    if (picked) State.setFocus(CLAUDE, "front");
+    assert.equal(task().sessionId, "front");
+
+    ask("r1", { cwd, session_id: "back" });
+    assert.equal(asked.at(-1), "alert:approval");
+    assert.deepEqual(sent("approval_ack"), [{ requestId: "r1" }]);
+    assert.equal(task().sessionId, "back");
+    assert.equal(task().state, "approval");
+
+    emit("approval-answered", { requestId: "r1", decision: "allow", by: "voice" });
+    assert.equal(State.pendingApproval, null);
+    assert.equal(task().sessionId, "front");
+    assert.equal(State.selectedSession, picked ? CLAUDE + ":front" : null);
+    assert.deepEqual(task().steps, ["second turn"]);
+    const back = Sessions.list.find(s => s.sessionId === "back").task;
+    assert.equal(back.state, "working");
+    assert.deepEqual(back.steps, ["first turn", "Allowed by voice"]);
+  });
+}
+
+test("a stopped Codex session goes idle while its sibling keeps the pill", () => {
+  const agent = { ciel_agent: "codex", cwd: "/work/site" };
+  for (const id of ["back", "front"]) {
+    hook({ ...agent, session_id: id, hook_event_name: "UserPromptSubmit", prompt: id });
+  }
+  State.setFocus("agent_codex", "front");
+  hook({ ...agent, session_id: "back", hook_event_name: "Stop", message: "finished first" });
+  const back = Sessions.list.find(s => s.sessionId === "back").task;
+  assert.equal(back.state, "finished");
+  assert.equal(back.pillBadge, "finished");
+  assert.equal(State.focusTask.sessionId, "front");
+  assert.equal(State.focusTask.state, "thinking");
+
+  seconds(5.1);
+  hook({ ...agent, session_id: "front", hook_event_name: "PreToolUse", tool_name: "Read" });
+  assert.equal(back.state, "finished");
+  seconds(0.1);
+  assert.equal(back.state, "idle");
+  assert.equal(back.pillBadge, null);
+  assert.equal(task("agent_codex").sessionId, "front");
+  assert.equal(State.focusTask.state, "working");
+  assert.deepEqual(State.focusTask.steps, ["front", "Reads"]);
+});
+
+test("the front session's stop timer leaves the shared pill and its other session in place", () => {
+  const agent = { ciel_agent: "codex", cwd: "/work/site" };
+  hook({ ...agent, session_id: "back", hook_event_name: "UserPromptSubmit", prompt: "keep working" });
+  hook({ ...agent, session_id: "front", hook_event_name: "UserPromptSubmit", prompt: "finish this" });
+  State.setFocus("agent_codex", "front");
+  hook({ ...agent, session_id: "front", hook_event_name: "Stop" });
+  seconds(5.2);
+  assert.equal(task("agent_codex").state, "idle");
+  State.setFocus("agent_codex", "back");
+  assert.equal(State.focusTask.state, "thinking");
+  assert.deepEqual(State.focusTask.steps, ["keep working"]);
 });

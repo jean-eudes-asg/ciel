@@ -26,6 +26,13 @@ const PARAKEET: ModelKind = {
   removeLabel: () => t("Remove the models"),
 };
 
+export const SPEAKERS: ModelKind = {
+  pick: (m) => m.diarizer,
+  download: () => FlowBridge.download(true),
+  remove: () => FlowBridge.removeModels(true),
+  removeLabel: () => t("Remove the models"),
+};
+
 /** Kitten: the voice « OK Ciel » can answer in, on this computer. */
 export const KITTEN: ModelKind = {
   pick: (m) => m.kitten,
@@ -46,6 +53,7 @@ export const KOKORO: ModelKind = {
 export function modelsControl(ctx: HubContext, onReady?: () => void, kind: ModelKind = PARAKEET): HTMLElement {
   const el = h("div", { style: "display:flex;align-items:center;gap:8px" });
   let confirming = false;
+  let previous = kind.pick(ctx.status.models).state;
   const draw = (models: ModelsStatus) => {
     clear(el);
     const m = kind.pick(models);
@@ -80,7 +88,8 @@ export function modelsControl(ctx: HubContext, onReady?: () => void, kind: Model
   draw(ctx.status.models);
   void onEvent<ModelsStatus>("speech-models", (models) => {
     if (!el.isConnected) return;
-    const wasReady = kind.pick(ctx.status.models).state === "ready";
+    const wasReady = previous === "ready";
+    previous = kind.pick(models).state;
     ctx.status.models = models;
     draw(models);
     if (!wasReady && kind.pick(models).state === "ready") onReady?.();

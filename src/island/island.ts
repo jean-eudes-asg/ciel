@@ -9,7 +9,7 @@ import {
   EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W, ISLET_GAP, SKY_COMPACT_W, SKY_DOT, SKY_EXPANDED_CORNER, SKY_GAP,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
   TALL_TOOL_H, TALL_TOOLS, inboxHeight, islandSize, panelHeightFor,
-  QUESTION_PICKER_H,
+  QUESTION_PICKER_H, WAKE_STRIP_H,
   type BotEmoteName, type IslandMode, type IslandViewName,
 } from "../core/layout";
 import { Sound } from "../core/sound";
@@ -29,6 +29,7 @@ import { buildFlowStrip, type FlowStrip } from "./flow";
 import { buildNotificationCard, type NotificationCard } from "./notifications";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
+import { islandHover, isAside, type IslandHover } from "./step-aside";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -43,8 +44,6 @@ const BOT_OVERHANG = 40;
 const CLAUDE_DESKTOP_ID = "agent_claude-desktop";
 /** Extra canvas on each side of Ciel, for the witch hat's brim and the Santa hat's tip. */
 const BOT_SIDE = 24;
-/** Same margin as the Rust hit test (src-tauri/src/island.rs). */
-const HIT_MARGIN = 14;
 
 /** The three views the drop sequence owns; leaving them stops the engine. */
 const UPLOAD_VIEWS: ReadonlySet<IslandViewName> = new Set(["upload", "uploading", "choose"]);
@@ -54,6 +53,8 @@ const PRE_PROGRESS = USC.T_PROG_START - USC.T_DROP;
 
 /** How long after the last click or key Ciel's idle life goes on in the open island. */
 const LIVELY_MS = 10_000;
+/** Matches the compact transition in style.css: the window shrinks only after the slide. */
+const ASIDE_SLIDE_MS = 150;
 
 const modeOrder = (m: IslandMode) => (m === "hidden" ? 0 : m === "compact" ? 1 : 2);
 
@@ -130,7 +131,51 @@ export class Island {
   // Rust starts the window at full size so the launch greeting has room.
   private collapsed = false;
   private collapseTimer: number | null = null;
-  private wasInIsland = false;
+  private hover: IslandHover = "outside";
+  private get wasInIsland() { return this.hover === "over"; }
+
+  private setHover(next: IslandHover) {
+    const changed = isAside(next) !== isAside(this.hover);
+    this.hover = next;
+    if (!changed) return;
+    if (this.asideTimer != null) window.clearTimeout(this.asideTimer);
+    this.asideTimer = null;
+    // On Linux stepping aside shrinks the window to the strip: let the slide
+    // finish first, and on the way back slide in only once the panel is back.
+    if (!(IS_TAURI && State.os === "linux")) {
+      this.islandEl.classList.toggle("stepped-aside", isAside(next));
+      this.pushRect();
+    } else if (isAside(next)) {
+      this.islandEl.classList.add("stepped-aside");
+      this.asideTimer = window.setTimeout(() => {
+        this.asideTimer = null;
+        this.pushRect();
+      }, ASIDE_SLIDE_MS);
+    } else {
+      this.pushRect();
+      this.whenPanelBack(() => {
+        if (!isAside(this.hover)) this.islandEl.classList.remove("stepped-aside");
+      });
+    }
+  }
+  private asideTimer: number | null = null;
+
+  private whenPanelBack(then: () => void) {
+    if (!this.stripViewport) return then();
+    const done = () => {
+      window.removeEventListener("resize", onResize);
+      window.clearTimeout(fallback);
+      then();
+    };
+    const onResize = () => { if (!this.stripViewport) done(); };
+    const fallback = window.setTimeout(done, 300);
+    window.addEventListener("resize", onResize);
+  }
+
+  private pushRect() {
+    const { x, y, w, h } = this.pushedRect;
+    void Bridge.setIslandRect(x, y, w, h, isAside(this.hover));
+  }
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
 
@@ -177,9 +222,25 @@ export class Island {
       this.onGreetingDone?.();
     };
     State.subscribe(() => {
+      if (isAside(this.hover) && State.mode === "compact" &&
+          (State.pendingApproval || this.notes.active || !State.settings.stepAside)) {
+        this.onCursor(State.mouse.x, State.mouse.y);
+      }
       this.dirty = true;
       this.ensureRunning();
     });
+  }
+
+  /**
+   * Allow or Deny clicked in the dock's window: made exactly as the card's
+   * own buttons make it, and only for the request that waits now, never a
+   * question (answered in the island) nor one already answered.
+   */
+  decide(requestId: string, decision: "allow" | "deny") {
+    const req = State.pendingApproval;
+    if (!req || req.requestId !== requestId || req.questions) return;
+    void Bridge.log(`dock: ${decision} clicked req=${requestId}`);
+    this.viewActions.decide(decision);
   }
 
   /** The request has its answer: the card goes and the session carries on. */
@@ -209,13 +270,13 @@ export class Island {
       openShelf: () => this.openShelf(),
       collapse: () => this.collapse(),
       foldApproval: () => this.foldApproval(),
-      setFocus: (id) => {
-        State.setFocus(id);
+      setFocus: (id, sessionId) => {
+        State.setFocus(id, sessionId);
         Sound.play("blip");
         // A pill with a waiting request opens on its card: going back to it
         // after looking at another pill brings the card up again.
         const req = State.pendingApproval;
-        if (req?.pillId === id) this.setView(req.questions ? "question" : "approval");
+        if (req?.pillId === id && (sessionId === undefined || req.sessionId === sessionId)) this.setView(req.questions ? "question" : "approval");
       },
       openTerminal: () => {
         const task = State.focusTask;
@@ -435,6 +496,7 @@ export class Island {
     const prev = State.mode;
     if (mode === prev) return;
     State.mode = mode;
+    if (mode !== "hidden" && isAside(this.hover)) this.setHover("outside");
     if (mode === "expanded") Sound.play("open");
     if (prev === "expanded") {
       Sound.play("close");
@@ -809,6 +871,15 @@ export class Island {
     this.ensureRunning();
   }
 
+  // GTK can still be showing the strip for a frame after we ask for the panel back.
+  private get stripViewport() {
+    return IS_TAURI && State.os === "linux" && window.innerHeight <= WAKE_STRIP_H;
+  }
+
+  private get panelWidth() {
+    return this.stripViewport ? PANEL_W : window.innerWidth || PANEL_W;
+  }
+
   private applyGeometry() {
     const w = this.width.value;
     const hh = this.height.value;
@@ -817,7 +888,6 @@ export class Island {
     this.islandEl.style.height = `${hh}px`;
     this.islandEl.style.borderRadius = this.sky ? `${r}px` : `0 0 ${r}px ${r}px`;
     this.islandEl.style.top = `${this.gap}px`;
-    this.islandEl.style.transform = `translateX(-50%)`;
     // These follow the island as it resizes, so they belong here rather than in
     // the state-driven DOM sync.
     // In the sky island the little clouds are an islet of their own (style.css places it).
@@ -826,18 +896,19 @@ export class Island {
     this.greetingCanvas.style.left = `${(w - EXPANDED_W) / 2}px`;
     this.uploadCanvas.el.style.left = `${(w - EXPANDED_W) / 2}px`;
 
-    const viewportW = window.innerWidth > 0 ? window.innerWidth : PANEL_W;
+    // Keep testing against the shape the pointer entered until the island returns.
+    if (IS_TAURI && State.os === "linux" && isAside(this.hover)) return;
     // A dictation message or a notification under the island has buttons: they take clicks too.
     const extra = this.flowStrip?.hitBox() ?? this.notes?.hitBox();
     const rw = (extra ? Math.max(w, extra.w) : w) + 2 * this.isletReach();
     const rh = extra ? Math.max(hh, extra.h) : hh;
     // The gap above a floating island counts as the island: the pointer crosses
     // it coming down from the edge, and must not be taken for having left.
-    const rect = { x: (viewportW - rw) / 2, y: 0, w: rw, h: rh + this.gap + this.isletDrop() };
+    const rect = { x: (this.panelWidth - rw) / 2, y: 0, w: rw, h: rh + this.gap + this.isletDrop() };
     const p = this.pushedRect;
     if (Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
       this.pushedRect = rect;
-      void Bridge.setIslandRect(rect.x, rect.y, rect.w, rect.h);
+      this.pushRect();
     }
   }
 
@@ -872,8 +943,7 @@ export class Island {
   private islandRect(): { x: number; y: number; w: number; h: number } {
     const w = this.width.value;
     const hh = this.height.value;
-    const viewportW = window.innerWidth > 0 ? window.innerWidth : PANEL_W;
-    return { x: (viewportW - w) / 2, y: this.gap, w, h: hh };
+    return { x: (this.panelWidth - w) / 2, y: this.gap, w, h: hh };
   }
 
   // ── Window collapse (hidden → tiny wake strip, zero polling) ────────────────
@@ -909,6 +979,7 @@ export class Island {
     });
 
     this.islandEl.addEventListener("mousedown", (e) => {
+      if (isAside(this.hover)) return;
       Sound.resume();
       State.lastActivity = performance.now();
       // A click makes a hover-opened island an ordinary open one.
@@ -984,10 +1055,11 @@ export class Island {
     // WebKitGTK can deliver a mousemove after the pointer has left the layer
     // surface; trusting it re-enters the island and the auto-close never runs.
     window.addEventListener("mousemove", (e) => {
-      if (this.pointerInside !== false) this.onCursor(e.clientX, e.clientY);
+      // Rust reports strip motion in panel coordinates, including the top edge.
+      if (!this.stripViewport && this.pointerInside !== false) this.onCursor(e.clientX, e.clientY);
     });
     window.addEventListener("mouseout", (e) => {
-      if (e.relatedTarget == null) this.onCursor(-10_000, -10_000);
+      if (e.relatedTarget == null) this.pointerLeftSurface();
     });
   }
 
@@ -999,10 +1071,18 @@ export class Island {
 
   setPointerInside(inside: boolean) {
     this.pointerInside = inside;
+    if (!inside) this.pointerLeftSurface();
+  }
+
+  private pointerLeftSurface() {
+    // Giving up the mouse causes a leave even when the pointer has not moved.
+    if (!isAside(this.hover) && !this.stripViewport) this.onCursor(-10_000, -10_000);
   }
 
   /** Cursor in window-logical coordinates. */
-  onCursor(x: number, y: number) {
+  onCursor(x: number, y: number, altPressed = false, screenTop = 0) {
+    // After retracting from aside, only the wake strip should bring the island back.
+    if (State.mode === "hidden" && isAside(this.hover)) return;
     State.mouse = { x, y };
     const rect = this.islandRect();
     State.mouseInIsland = { x: x - rect.x, y: y - rect.y };
@@ -1013,20 +1093,16 @@ export class Island {
       UploadSeq.updateCursor(State.mouseInIsland.x, State.mouseInIsland.y);
     }
 
-    const inIsland =
-      x >= rect.x - HIT_MARGIN && x <= rect.x + rect.w + HIT_MARGIN &&
-      y >= rect.y - HIT_MARGIN && y <= rect.y + rect.h + HIT_MARGIN;
-
-    // Recorded before the state machine hears of it: a transition it makes
-    // right away (open on hover) reads where the pointer is, and must not see
-    // the pointer as still outside.
     const wasIn = this.wasInIsland;
-    this.wasInIsland = inIsland;
-    if (inIsland && !wasIn) {
+    const hit = State.mode === "compact" && State.settings.stepAside && !State.pendingApproval && !this.notes.active
+      ? this.pushedRect : rect;
+    this.setHover(islandHover(this.hover, hit, { x, y, altPressed, screenTop },
+      State.mode, State.settings.stepAside, !!State.pendingApproval, this.notes.active));
+    if (this.wasInIsland && !wasIn) {
       if (this.fsm.state === "ciel") this.greeting.hover();
       this.fsm.mouseEntered();
     }
-    if (!inIsland && wasIn) {
+    if (!this.wasInIsland && wasIn) {
       this.fsm.mouseLeft();
     }
 
@@ -1332,6 +1408,7 @@ export class Island {
       const on = name === State.view;
       view.el.classList.toggle("on", on);
       if (on) view.sync();
+      else view.idle?.();
     }
 
     // The chat is the only view with a text field, so it is the only time the

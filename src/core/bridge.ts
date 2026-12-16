@@ -2,12 +2,16 @@
 // page is opened in a plain browser, so the island can be iterated on with
 // `npm run dev` alone.
 
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Settings } from "./state";
+import { DEFAULT_SETTINGS, type Settings } from "./state";
+import { PreferenceWriter } from "./preference-changes";
+import { t } from "../i18n/i18n";
+import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
+import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
 import type { ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, TimerItem, Weather } from "./tools";
 
@@ -66,12 +70,35 @@ export interface BootInfo {
   clicksOutside: boolean;
 }
 
+let preferences: PreferenceWriter<Settings> | undefined;
+function preferenceWriter() {
+  return preferences ??= new PreferenceWriter(DEFAULT_SETTINGS,
+    (changes) => callOrThrow("save_settings", { changes }), (error, snapshot) => {
+      if (!gate) emitLocal("settings-changed", snapshot);
+      if (typeof document === "undefined") return;
+      document.querySelector?.("#preferences-error")?.remove();
+      const notice = document.createElement("div");
+      notice.id = "preferences-error";
+      notice.setAttribute("role", "alert");
+      notice.textContent = t("Could not save settings: {error}", { error: String(error) });
+      (document.getElementById("island") ?? document.body).append(notice);
+      window.setTimeout(() => notice.remove(), 6000);
+    });
+}
+
+export function receivePreferences(snapshot: Settings): Settings {
+  return preferenceWriter().receive(snapshot);
+}
+
 export const Bridge = {
   boot: () => call<BootInfo>("boot"),
   /** The system's languages as the webview sees them, for Rust's own texts (i18n.rs). */
   setSystemLanguages: (languages: string[]) => call<void>("set_system_languages", { languages }),
 
-  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  saveSettings: (settings: Settings) => {
+    if (gate || !IS_TAURI) return Promise.resolve();
+    return preferenceWriter().save(settings);
+  },
 
   /** Shrink the window down to the invisible wake strip (hidden) or back to full. */
   setCollapsed: (collapsed: boolean) => call<void>("set_collapsed", { collapsed }),
@@ -82,8 +109,8 @@ export const Bridge = {
    */
   /** The window's height while the island is open: the panel's, or more for a long notifications list. */
   setPanelHeight: (height: number) => call<void>("set_panel_height", { height }),
-  setIslandRect: (x: number, y: number, width: number, height: number) =>
-    call<void>("set_island_rect", { x, y, width, height }),
+  setIslandRect: (x: number, y: number, width: number, height: number, aside = false) =>
+    call<void>("set_island_rect", { x, y, width, height, aside }),
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
@@ -142,6 +169,7 @@ export const Bridge = {
     callOrThrow<string>("hooks_apply", { install, fingerprint }),
 
   // ── Other agents (Gemini CLI, Codex, Cursor…) ─────────────────────────────
+  agentActivity: () => call<Record<string, string>>("agent_activity"),
   agentHooksList: () => call<AgentHookStatus[]>("agent_hooks_list"),
   /** Diff to show before anything is written. `install: false` previews removal. */
   agentHooksPreview: (agent: string, install: boolean) =>
@@ -314,10 +342,51 @@ export const Bridge = {
   systemAction: (what: string) => call<boolean>("system_action", { what }),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherOpen: (id: string) => call<boolean>("launcher_open", { id }),
+  // ── The dock (src-tauri/src/dock) ──
+  dockState: () => call<DockState>("dock_state"),
+  /** The bar is this wide (CSS pixels): its window takes the size. */
+  dockFit: (width: number, icons?: Record<string, [number, number, number, number]>) => call<void>("dock_fit", { width, icons }),
+  /** A click on an app of the row; `newWindow` (middle click) starts another. */
+  dockOpen: (id: string, newWindow: boolean) => call<boolean>("dock_open", { id, newWindow }),
+  dockStart: () => call<boolean>("dock_start"),
+  /** The hidden Windows taskbar, for a moment. */
+  dockTaskbar: () => call<boolean>("dock_taskbar"),
+  /** The pointer is on the bar: the window's room above it takes clicks too. */
+  dockRegion: (hover: boolean) => call<void>("dock_region", { hover }),
+  /** One of Windows' panels, as its keys open it. */
+  dockKey: (what: DockPanel) => call<boolean>("dock_key", { what }),
+  /** The wheel on the sound icon, by notches (up is positive). */
+  dockVolume: (notches: number) => call<boolean>("dock_volume", { notches }),
+  /** The menu of a right click: an app's, or the bar's (null). */
+  dockMenu: (id: string | null) => call<void>("dock_menu", { id }),
+  /** An app's windows above its icon (x: CSS pixels across the window), or null for them to go. */
+  dockPreview: (id: string | null, x: number, light: boolean) => call<void>("dock_preview", { id, x, light }),
+  /** An app dragged to `to` among the pins. */
+  dockPinMove: (id: string, to: number) => call<boolean>("dock_pin_move", { id, to }),
+  /** GNOME: the panel over the dock, what it shows ("controls"; "" while closed). */
+  dockPanelKind: () => call<string>("dock_panel_kind"),
+  /** The panel is drawn this size (CSS pixels): it shows over the dock clicked. */
+  dockPanelFit: (width: number, height: number) => call<void>("dock_panel_fit", { width, height }),
+  dockPanelClose: () => call<void>("dock_panel_close"),
+  /** The pointer on Ciel's tile ("tile") or on the window over it ("panel"), or not; "close": away at once. */
+  dockHover: (part: "tile" | "panel" | "close", on: boolean) => call<void>("dock_hover", { part, on }),
   micToggle: () => call<boolean>("mic_toggle"),
   /** During a call the Notetaker records: a card with the answer to the last question (notes/mod.rs). */
   notesAnswer: () => call<void>("notes_answer"),
   notesFolderInfo: (path: string) => call<{ exists: boolean; files: number }>("notes_folder_info", { path }),
+  /** Your work (work.rs): which of these folders are there, where the list of what must be done is, and opening it. */
+  workFoldersExist: (paths: string[]) => call<boolean[]>("work_folders_exist", { paths }),
+  workFile: () => call<string>("work_file"),
+  workOpen: () => call<void>("work_open"),
+  /** Speak up on Discord (discord.rs): one line to you from your bot, to see that it can write to you. */
+  discordTest: () => callOrThrow<void>("discord_test"),
+  /** What the brain drew (canvas.rs), newest first, without their content. */
+  canvasList: () => call<DrawingMeta[]>("canvas_list"),
+  canvasGet: (id: string) => call<Drawing>("canvas_get", { id }),
+  canvasRemove: (id: string) => call<void>("canvas_remove", { id }),
+  canvasClear: () => call<void>("canvas_clear"),
+  /** Where an HTML drawing is served, sealed off from Ciel; null outside Ciel. */
+  canvasUrl: (id: string) => (IS_TAURI ? convertFileSrc(id, "ciel-canvas") : null),
   /** Minutes awake; 0 lets it sleep, a negative number until turned off. */
   awakeSet: (minutes: number) => call<Controls>("awake_set", { minutes }),
   /** Open-Meteo (src-tauri/src/weather.rs). */
@@ -728,5 +797,7 @@ export interface GnomeExtStatus {
   available: boolean;
   installed: boolean;
   active: boolean;
+  /** The version running tells the dock the apps and windows open. */
+  dock: boolean;
   places: string[];
 }

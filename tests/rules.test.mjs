@@ -1,3 +1,5 @@
+import { loadCatalog } from "../src/i18n/i18n.ts";
+await loadCatalog("fr");
 // A remembered answer, put into words (src/core/rules.ts). What a rule covers
 // is decided in Rust (src-tauri/src/rules.rs) and tested there.
 

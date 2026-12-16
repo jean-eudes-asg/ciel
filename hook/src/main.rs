@@ -24,7 +24,8 @@
 //! user had before, so that keeps working. Started by a browser with an
 //! extension's origin, it is the bridge of Ciel for Chrome (chrome.rs). With
 //! `--mcp`, it is the server of Ciel's own tools for « OK Ciel » on the user's
-//! Claude Code (mcp.rs).
+//! Claude Code (mcp.rs). With `--session <token>`, in a terminal Ciel opened, it
+//! starts the coding session the user said yes to (session.rs).
 
 use std::io::{Read, Write};
 use std::sync::mpsc;
@@ -33,9 +34,11 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 mod chrome;
+mod finish;
 mod mcp;
 mod normalize;
 mod reply;
+mod session;
 
 /// Budget for getting a pipe connection. Beyond this the agent wins, always.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
@@ -116,6 +119,10 @@ fn main() {
     if mcp::is_mcp(&std::env::args().skip(1).collect::<Vec<_>>()) {
         mcp::run();
     }
+    // Started by Ciel in a terminal, for a session the user asked for by voice.
+    if session::is_session(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        session::run();
+    }
     let args = args();
     let mut raw = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut raw);
@@ -189,6 +196,11 @@ fn prepare(raw: &[u8], args: &Args, env: &dyn Fn(&str) -> Option<String>, cwd: &
     normalize::fields(map, env);
     let name = normalize::refine(normalize::event(&raw_event), map);
     map.insert("hook_event_name".into(), Value::String(name.clone()));
+
+    // Read before the transcript's path goes and the last message is cut.
+    if name == "Stop" || name == "PermissionRequest" {
+        finish::add(map, name == "Stop");
+    }
 
     for field in DROPPED_FIELDS {
         map.remove(*field);

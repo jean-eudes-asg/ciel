@@ -7,6 +7,10 @@
 #![cfg_attr(target_os = "macos", allow(dead_code, unused_imports))]
 
 mod agent_hooks;
+mod asked;
+#[cfg(feature = "personal")]
+mod brief;
+mod canvas;
 mod agents;
 mod alerts;
 mod browser_bridge;
@@ -18,13 +22,18 @@ mod codex_plan;
 mod config_file;
 mod controls;
 mod desktop;
+mod dock;
 mod files;
 mod finance;
 mod flow;
 mod github;
 mod gnome_ext;
 mod gmail;
+#[cfg(feature = "morning")]
+mod morning;
 mod calendar;
+mod desk;
+mod discord;
 mod capture;
 mod agent;
 mod ytmusic;
@@ -55,6 +64,10 @@ mod screensaver;
 mod settings;
 mod shelf;
 mod system;
+mod learn;
+mod schedules;
+mod speakup;
+mod talks;
 mod timers;
 mod shortcuts;
 mod sounds;
@@ -66,6 +79,7 @@ mod wallpaper;
 #[cfg(windows)]
 mod webview_drop;
 mod weather;
+mod work;
 
 use std::process::Command;
 use std::sync::atomic::Ordering;
@@ -84,6 +98,7 @@ use settings::Settings;
 
 pub struct Shared {
     pub settings: Mutex<Settings>,
+    preference_write: Mutex<()>,
     pub gate: Arc<PollGate>,
 }
 
@@ -122,25 +137,25 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
-    let (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed) = {
+fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::PreferenceChange>) -> Result<(), String> {
+    let _write = shared.preference_write.lock().unwrap();
+    let (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed) = {
         let mut current = shared.settings.lock().unwrap();
+        let on_error = |error| {
+            let _ = app.emit("settings-changed", &*current);
+            error
+        };
+        let settings = settings::apply_changes(&current, changes).map_err(on_error)?;
+        settings::save(&settings).map_err(|error| on_error(error.to_string()))?;
         let saver_changed = current.screensaver_minutes != settings.screensaver_minutes;
         let screen_changed = current.screen != settings.screen;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
         let panel_changed = current.hide_gnome_panel != settings.hide_gnome_panel;
-        // Where Ciel sits on the desktop is desktop.rs's to say, not a webview's.
-        let mut settings = settings.clone();
-        settings.desktop_cloud = current.desktop_cloud.clone();
-        *current = settings;
-        (screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
+        *current = settings.clone();
+        (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
     };
-    let settings = shared.settings.lock().unwrap().clone();
-    if let Err(err) = settings::save(&settings) {
-        log::line(format!("could not save settings: {err}"));
-    }
     // A development build never writes the login item: it would start
     // target/debug/ciel at login, with no dev server to load its pages from.
     if autostart_changed && !cfg!(debug_assertions) {
@@ -154,8 +169,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         screensaver::wake();
     }
     if screen_changed {
-        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-        island::apply_geometry(&app, &settings.screen, collapsed);
+        island::apply_geometry(&app, &settings.screen, &shared.gate);
     }
     integrations::settings_saved(&app, &settings.active_integrations);
     spotify::sync(&app, &settings.active_integrations);
@@ -163,6 +177,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     updates::sync(&app, settings.check_updates);
     gmail::sync(&app, &settings.active_integrations, false);
     calendar::settings_saved(&settings.active_integrations);
+    speakup::settings_saved();
+    discord::settings_saved();
     alerts::sync(&app, &settings);
     system::sync();
     clipboard::sync(&app, settings.tools.clipboard);
@@ -191,8 +207,10 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     // Ciel's brain may have changed (its setting, a local server): « OK Ciel » follows.
     voice::sync(&app);
     wallpaper::sync(&app, &settings.wallpaper);
+    dock::sync(&app, &settings.dock);
     // Keep the other window in step (island ⇄ settings window).
     let _ = app.emit("settings-changed", settings);
+    Ok(())
 }
 
 /// The island reports the system's languages at launch, for "System" in
@@ -213,13 +231,12 @@ fn language_changed(app: &AppHandle) {
     }
 }
 
-/// Hidden island → shrink the window to the invisible wake strip and park the
-/// cursor poll; anything else → full panel and 60 Hz polling.
+/// Only hiding the island parks the cursor poll and the Linux pointer watch.
 #[tauri::command]
 fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool) {
     let pref = shared.settings.lock().unwrap().screen.clone();
     shared.gate.collapsed.store(collapsed, Ordering::Relaxed);
-    island::apply_geometry(&app, &pref, collapsed);
+    island::apply_geometry(&app, &pref, &shared.gate);
     // The wake strip must always take the mouse, and a resize invalidates the flag.
     island::refresh_click_through(&app, &shared.gate);
     shared.gate.set_active(!collapsed);
@@ -230,20 +247,27 @@ fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool) {
 /// open_height). Collapsed, the next opening uses it.
 #[tauri::command]
 fn set_panel_height(app: AppHandle, shared: State<Shared>, height: f64) {
-    if !island::set_open_height(height) || shared.gate.collapsed.load(Ordering::Relaxed) {
+    if !island::set_open_height(height) || shared.gate.uses_strip() {
         return;
     }
     let pref = shared.settings.lock().unwrap().screen.clone();
-    island::apply_geometry(&app, &pref, false);
+    island::apply_geometry(&app, &pref, &shared.gate);
     island::refresh_click_through(&app, &shared.gate);
 }
 
 /// The front end pushes the island shape; Rust decides click-through from it.
 #[tauri::command]
-fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64) {
-    shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height });
-    // Without the cursor poll the input region is the click-through: it follows the island.
-    if !platform::CURSOR_POLL {
+fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64, aside: Option<bool>) {
+    let aside_changed = shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height, aside: aside.unwrap_or(false) });
+    // Mutter can keep sending clicks to XWayland after just an input shape
+    // change. Resizing makes it pick the surface under the pointer again.
+    #[cfg(target_os = "linux")]
+    if aside_changed && !shared.gate.collapsed.load(Ordering::Relaxed) {
+        let pref = shared.settings.lock().unwrap().screen.clone();
+        island::apply_geometry(&app, &pref, &shared.gate);
+    }
+    // Hand the mouse over even if the pointer is standing still.
+    if aside_changed || !platform::CURSOR_POLL {
         island::refresh_click_through(&app, &shared.gate);
     }
 }
@@ -264,8 +288,7 @@ fn focus_window(app: AppHandle, focused: bool) {
 #[tauri::command]
 fn reposition(app: AppHandle, shared: State<Shared>) {
     let pref = shared.settings.lock().unwrap().screen.clone();
-    let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-    island::apply_geometry(&app, &pref, collapsed);
+    island::apply_geometry(&app, &pref, &shared.gate);
 }
 
 /// The panel is laid out in CSS px against the window's own scale. If the webview
@@ -447,6 +470,7 @@ fn hooks_apply(
     // The fingerprint comes from the preview the user actually looked at, so a
     // settings.json that changed in between is refused rather than overwritten.
     let backup = hooks::write(install, &fingerprint)?;
+    let _write = shared.preference_write.lock().unwrap();
     let updated = {
         let mut current = shared.settings.lock().unwrap();
         current.hooks_installed = install;
@@ -500,6 +524,7 @@ fn status_line_apply(
     fingerprint: String,
 ) -> Result<String, String> {
     let backup = hooks::status_line_write(install, &fingerprint)?;
+    let _write = shared.preference_write.lock().unwrap();
     let updated = {
         let mut current = shared.settings.lock().unwrap();
         current.plan_relay_installed = install;
@@ -530,6 +555,8 @@ fn approval_decision(app: AppHandle, request_id: String, decision: String) {
     if decision == "always" {
         rules::remember(&app, &request_id);
     }
+    // In the journal Ciel learns from, if the user wants that (learn.rs).
+    learn::answered(&app, &request_id, &decision, "click");
     recap::record_decision(&app, &request_id, &decision);
     pipe::answer(&app, &request_id, &decision);
 }
@@ -651,6 +678,9 @@ fn secret_set(app: AppHandle, shared: State<Shared>, key: String, value: String)
     if calendar::is_link_key(&key) {
         calendar::wake();
     }
+    if key == discord::TOKEN_KEY {
+        discord::token_changed();
+    }
     Ok(())
 }
 
@@ -675,6 +705,9 @@ fn secret_clear(app: AppHandle, shared: State<Shared>, key: String) -> Result<()
     gmail_credentials(&app, &shared, &key);
     if calendar::is_link_key(&key) {
         calendar::wake();
+    }
+    if key == discord::TOKEN_KEY {
+        discord::token_changed();
     }
     Ok(())
 }
@@ -824,10 +857,26 @@ pub(crate) fn before_exit(app: &AppHandle) {
     notes::shutdown(app);
     agent::shutdown();
     wallpaper::shutdown(app);
+    // The Windows taskbar comes back, if the dock had its place.
+    dock::shutdown();
     // Nothing shows the desktop's notifications once Ciel is gone:
     // GNOME's banners come back if Ciel turned them off.
     #[cfg(target_os = "linux")]
     notify::desktop::quiet_desktop(false);
+}
+
+/// `ciel --voice-brief …`: the voice brief made by hand, without the app
+/// (brief/, the `personal` feature). The exit code when the arguments asked for it.
+pub fn cli() -> Option<i32> {
+    #[cfg(feature = "personal")]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        brief::cli(&args)
+    }
+    #[cfg(not(feature = "personal"))]
+    {
+        None
+    }
 }
 
 pub fn run() {
@@ -857,15 +906,19 @@ pub fn run() {
     builder
         .manage(Shared {
             settings: Mutex::new(loaded.clone()),
+            preference_write: Mutex::new(()),
             gate: gate.clone(),
         })
         .manage(Pending::default())
+        .manage(pipe::AgentActivity::default())
         .manage(Chat::default())
         .manage(shortcuts::Registry::default())
         .manage(recap::load())
         .manage(rules::load())
         // Hide from screen sharing, for the windows made after launch too.
         .on_page_load(capture::page_load)
+        // What the brain draws, each page sealed off from Ciel (canvas.rs).
+        .register_uri_scheme_protocol(canvas::SCHEME, |_ctx, request| canvas::protocol(&request))
         .invoke_handler(tauri::generate_handler![
             boot,
             notify::notification_action,
@@ -896,6 +949,21 @@ pub fn run() {
             quick::system_action,
             quick::launcher_apps,
             quick::launcher_open,
+            dock::dock_state,
+            dock::dock_fit,
+            dock::dock_open,
+            dock::dock_start,
+            dock::dock_taskbar,
+            dock::dock_region,
+            dock::dock_key,
+            dock::dock_volume,
+            dock::dock_menu,
+            dock::dock_preview,
+            dock::dock_pin_move,
+            dock::dock_panel_kind,
+            dock::dock_panel_fit,
+            dock::dock_panel_close,
+            dock::dock_hover,
             controls::mic_toggle,
             controls::awake_set,
             weather::weather_search,
@@ -930,6 +998,7 @@ pub fn run() {
             hooks_preview,
             hooks_apply,
             agent_hooks_list,
+            pipe::agent_activity,
             agent_hooks_preview,
             agent_hooks_apply,
             status_line_preview,
@@ -1026,6 +1095,14 @@ pub fn run() {
             notes::notes_stop,
             notes::notes_answer,
             notes::notes_folder_info,
+            work::work_file,
+            discord::discord_test,
+            canvas::canvas_list,
+            canvas::canvas_get,
+            canvas::canvas_remove,
+            canvas::canvas_clear,
+            work::work_open,
+            work::work_folders_exist,
             notes::notes_rename,
             notes::notes_rename_speaker,
             notes::notes_toggle_todo,
@@ -1063,9 +1140,11 @@ pub fn run() {
             screensaver::setup(&handle);
             play::setup(&handle);
             notes::setup(&handle);
+            dock::setup(&handle);
             // Every window made so far, before the island is placed and drawn.
             capture::sync(&handle, loaded.hide_from_screen_sharing);
 
+            gate.collapsed.store(false, Ordering::Relaxed);
             if let Some(win) = island::window(&handle) {
                 // Where Tauri takes the drop itself (Linux), its paths are the
                 // ones ingest_file may copy (files.rs).
@@ -1077,7 +1156,7 @@ pub fn run() {
                 platform::make_non_activating(&win);
                 #[cfg(windows)]
                 webview_drop::install(&handle);
-                island::apply_geometry(&handle, &loaded.screen, false);
+                island::apply_geometry(&handle, &loaded.screen, &gate);
                 let _ = win.show();
             }
             screensaver::start(&handle);
@@ -1086,21 +1165,23 @@ pub fn run() {
             timers::start(&handle);
             controls::setup(&handle);
             weather::start(&handle);
-            // A panel coming or going moves the top of the screen: the island follows.
+            dock::sync(&handle, &loaded.dock);
+            // A panel coming or going moves the top of the screen, and at login
+            // the screens can settle after Ciel started: the island follows.
             #[cfg(target_os = "linux")]
             if !platform::is_layer_surface() {
                 let app = handle.clone();
-                platform::watch_workarea(move || {
+                let place = move || {
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         let shared = handle.state::<Shared>();
                         let pref = shared.settings.lock().unwrap().screen.clone();
-                        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
-                        island::apply_geometry(&handle, &pref, collapsed);
+                        island::apply_geometry(&handle, &pref, &shared.gate);
                     });
-                });
+                };
+                platform::watch_monitors(place.clone());
+                platform::watch_workarea(place);
             }
-            gate.collapsed.store(false, Ordering::Relaxed);
             // Nothing drawn yet, so nothing takes the mouse until the page
             // reports the island's shape.
             if !platform::CURSOR_POLL {
@@ -1115,6 +1196,11 @@ pub fn run() {
             integrations::start(handle.clone());
             calendar::settings_saved(&loaded.active_integrations);
             calendar::start(handle.clone());
+            speakup::start(handle.clone());
+    learn::start(handle.clone());
+            discord::start(handle.clone());
+            #[cfg(feature = "personal")]
+            brief::start(handle.clone());
             spotify::sync(&handle, &loaded.active_integrations);
             ytmusic::sync(&loaded.active_integrations);
             updates::sync(&handle, loaded.check_updates);

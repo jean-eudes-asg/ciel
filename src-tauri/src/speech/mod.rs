@@ -8,11 +8,11 @@
 // ~/.local/share/ciel/Models (Linux). From then on everything runs offline.
 
 pub mod audio;
+pub(crate) mod download;
 
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::Serialize;
 use sherpa_onnx::{
@@ -37,6 +37,7 @@ struct ModelFile {
 pub struct ModelSet {
     pub id: &'static str,
     files: &'static [ModelFile],
+    download: Mutex<Download>,
 }
 
 impl ModelSet {
@@ -61,6 +62,7 @@ impl ModelSet {
 /// Parakeet TDT 0.6B v3, int8: the dictation and the calls' words (about 670 MB).
 pub static PARAKEET: ModelSet = ModelSet {
     id: "parakeet-tdt-0.6b-v3-int8",
+    download: Mutex::new(Download::new()),
     files: &[
         ModelFile {
             name: "encoder.int8.onnx",
@@ -93,6 +95,7 @@ pub static PARAKEET: ModelSet = ModelSet {
 /// call (about 30 MB).
 pub static DIARIZER: ModelSet = ModelSet {
     id: "diarizer",
+    download: Mutex::new(Download::new()),
     files: &[
         ModelFile {
             name: "segmentation.int8.onnx",
@@ -129,7 +132,8 @@ pub enum ModelState {
 #[serde(rename_all = "camelCase")]
 pub struct ModelsStatus {
     pub parakeet: ModelState,
-    /// Size of the whole download in MB, both sets.
+    pub diarizer: ModelState,
+    pub diarizer_mb: u64,
     pub download_mb: u64,
     /// Kitten, the voice « OK Ciel » can answer in (voice/kitten.rs), downloaded on its own.
     pub kitten: ModelState,
@@ -139,32 +143,32 @@ pub struct ModelsStatus {
     pub kokoro_mb: u64,
 }
 
-struct Downloads {
+struct Download {
     running: bool,
     fraction: f64,
     error: Option<String>,
 }
 
-fn downloads() -> &'static Mutex<Downloads> {
-    static D: OnceLock<Mutex<Downloads>> = OnceLock::new();
-    D.get_or_init(|| Mutex::new(Downloads { running: false, fraction: 0.0, error: None }))
+impl Download {
+    const fn new() -> Self { Self { running: false, fraction: 0.0, error: None } }
 }
 
-/// Both sets count as one download: dictation and the Notetaker are ready together.
+impl ModelSet {
+    fn state(&self) -> ModelState {
+        let d = self.download.lock().unwrap();
+        if self.is_present() { ModelState::Ready }
+        else if d.running { ModelState::Downloading { fraction: d.fraction } }
+        else if let Some(error) = &d.error { ModelState::Failed { error: error.clone() } }
+        else { ModelState::Missing }
+    }
+}
+
 pub fn status() -> ModelsStatus {
-    let d = downloads().lock().unwrap();
-    let parakeet = if d.running {
-        ModelState::Downloading { fraction: d.fraction }
-    } else if PARAKEET.is_present() && DIARIZER.is_present() {
-        ModelState::Ready
-    } else if let Some(error) = &d.error {
-        ModelState::Failed { error: error.clone() }
-    } else {
-        ModelState::Missing
-    };
     ModelsStatus {
-        parakeet,
-        download_mb: (PARAKEET.total_size() + DIARIZER.total_size()) / 1_000_000,
+        parakeet: PARAKEET.state(),
+        diarizer: DIARIZER.state(),
+        diarizer_mb: DIARIZER.total_size() / 1_000_000,
+        download_mb: PARAKEET.total_size() / 1_000_000,
         kitten: crate::voice::kitten::state(),
         kitten_mb: crate::voice::kitten::download_mb(),
         kokoro: crate::voice::kokoro::state(),
@@ -181,99 +185,53 @@ pub(crate) fn emit_status(app: &AppHandle) {
     crate::voice::sync(app);
 }
 
-/// Downloads what is missing, with the progress in `speech-models` events.
-pub fn download(app: AppHandle) {
+pub fn start_download(app: AppHandle, set: &'static ModelSet) {
     {
-        let mut d = downloads().lock().unwrap();
-        if d.running {
-            return;
-        }
-        d.running = true;
-        d.fraction = 0.0;
-        d.error = None;
+        let mut d = set.download.lock().unwrap();
+        if d.running || set.is_present() { return; }
+        *d = Download { running: true, ..Download::new() };
     }
     emit_status(&app);
     tauri::async_runtime::spawn(async move {
-        let result = download_all(&app).await;
+        let result = download_set(&app, set).await;
         {
-            let mut d = downloads().lock().unwrap();
+            let mut d = set.download.lock().unwrap();
             d.running = false;
-            if let Err(err) = &result {
-                d.error = Some(err.clone());
-            }
+            d.error = result.err();
         }
-        match result {
-            Ok(()) => {
-                crate::log::line("speech models downloaded");
-                preload();
-            }
-            Err(err) => crate::log::line(format!("speech models download failed: {err}")),
-        }
+        if set.id == PARAKEET.id && is_ready() { preload(); }
         emit_status(&app);
     });
 }
 
-async fn download_all(app: &AppHandle) -> Result<(), String> {
-    let total = PARAKEET.total_size() + DIARIZER.total_size();
-    let mut done: u64 = 0;
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .read_timeout(Duration::from_secs(60))
-        .user_agent(concat!("Ciel/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut last_emit = Instant::now();
-    for set in [&PARAKEET, &DIARIZER] {
-        let dir = set.dir();
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for file in set.files {
-            let path = dir.join(file.name);
-            if std::fs::metadata(&path).map(|m| m.len() == file.size).unwrap_or(false) {
-                done += file.size;
-                continue;
-            }
+async fn download_set(app: &AppHandle, set: &ModelSet) -> Result<(), String> {
+    let client = download::client()?;
+    let dir = set.dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut done = 0;
+    for file in set.files {
+        let path = dir.join(file.name);
+        if !std::fs::metadata(&path).is_ok_and(|m| m.len() == file.size) {
             let part = dir.join(format!("{}.part", file.name));
-            let mut response = client.get(file.url).send().await.map_err(|e| e.to_string())?;
-            if !response.status().is_success() {
-                return Err(format!("{} — HTTP {}", file.name, response.status().as_u16()));
-            }
-            let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-            let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-            let mut got: u64 = 0;
-            while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-                out.write_all(&chunk).map_err(|e| e.to_string())?;
-                hash.update(&chunk);
-                got += chunk.len() as u64;
-                if got > file.size {
-                    break;
-                }
-                if last_emit.elapsed() > Duration::from_millis(250) {
-                    last_emit = Instant::now();
-                    downloads().lock().unwrap().fraction = (done + got) as f64 / total as f64;
-                    emit_status(app);
-                }
-            }
-            out.flush().map_err(|e| e.to_string())?;
-            drop(out);
-            let digest = hash.finish();
-            let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-            if got != file.size || hex != file.sha256 {
-                let _ = std::fs::remove_file(&part);
-                return Err(format!("{}: the file that came in is not the expected one", file.name));
-            }
+            download::verified(&client, file.url, &part, file.size, file.sha256, |bytes| {
+                set.download.lock().unwrap().fraction = (done + bytes) as f64 / set.total_size() as f64;
+                emit_status(app);
+            }).await.map_err(|e| format!("{}: {e}", file.name))?;
             std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
-            done += file.size;
         }
+        done += file.size;
     }
     Ok(())
 }
 
-/// Deletes the models (Settings → Remove the models).
-pub fn remove(app: &AppHandle) {
-    unload();
-    let _ = std::fs::remove_dir_all(PARAKEET.dir());
-    let _ = std::fs::remove_dir_all(DIARIZER.dir());
-    downloads().lock().unwrap().error = None;
+pub fn remove(app: &AppHandle, set: &ModelSet) {
+    {
+        let mut d = set.download.lock().unwrap();
+        if d.running { return; }
+        if set.id == PARAKEET.id { unload(); }
+        let _ = std::fs::remove_dir_all(set.dir());
+        d.error = None;
+    }
     emit_status(app);
 }
 

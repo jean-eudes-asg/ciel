@@ -97,6 +97,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
   /** What the row says under its title, by what the session is at. */
   function lineOf(row: SessionRow): string {
     const waiting = State.pendingApproval;
+    if (row.terminalRequest && row.phase !== "asking") return t("Answer in terminal");
     switch (row.phase) {
       case "asking":
         if (waiting?.questions) return waiting.questions[0]?.question ?? t("Asks you a question");
@@ -114,10 +115,10 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
 
   function open(row: SessionRow) {
     actions.blip();
-    actions.setFocus(row.pillId);
+    actions.setFocus(row.pillId, row.sessionId);
     // A waiting card came up with the focus; anything else opens on its pill.
     const waiting = State.pendingApproval;
-    if (!(waiting && waiting.pillId === row.pillId)) actions.setView("overview");
+    if (!(waiting && waiting.pillId === row.pillId && waiting.sessionId === row.sessionId)) actions.setView("overview");
   }
 
   function build(row: SessionRow): HTMLElement {
@@ -128,7 +129,10 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
     const age = h("span", { class: "session-age", text: ageText(Date.now() - row.since) });
     ages.set(row.key, age);
     const where = [row.agent, row.project].filter(Boolean).join(" · ");
-    const jump = h("button", { class: "icon-btn session-jump", title: tl("Open terminal") }, svg(ICONS.arrowUpRight, 8));
+    const jump = h("button", {
+      class: row.terminalRequest ? "icon-btn session-jump terminal-request" : "icon-btn session-jump",
+      title: row.terminalRequest ? tl("Answer in terminal") : tl("Open terminal"),
+    }, svg(ICONS.arrowUpRight, 8));
     jump.addEventListener("click", (e) => {
       e.stopPropagation();
       actions.blip();
@@ -166,7 +170,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
     );
     r.addEventListener("click", () => open(row));
     r.addEventListener("keydown", (e) => {
-      if ((e as KeyboardEvent).key === "Enter") open(row);
+      if (e.target === r && (e as KeyboardEvent).key === "Enter") open(row);
     });
     return r;
   }
@@ -188,7 +192,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
       const next = [
         language(),
         waiting ? `${waiting.requestId}:${waiting.command}` : "",
-        ...rows.map((r) => `${r.key}|${r.phase}|${r.title}|${r.line}|${r.color}|${r.agent}|${r.project}`),
+        ...rows.map((r) => `${r.key}|${!!r.terminalRequest}|${r.phase}|${r.title}|${r.line}|${r.color}|${r.agent}|${r.project}`),
       ].join("\n");
       if (next !== key) {
         key = next;

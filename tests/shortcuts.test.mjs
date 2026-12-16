@@ -451,7 +451,7 @@ test("next and previous pill wrap around and open the overview", () => {
 test("mute flips the sound, saves it, and Ciel reacts", () => {
   runGlobalShortcut(host, "muteToggle", resume);
   assert.equal(State.settings.soundEnabled, false);
-  assert.equal(sent("save_settings").at(-1).settings.soundEnabled, false);
+  assert.equal(sent("save_settings").at(-1).changes.find(c => c.path[0] === "soundEnabled")?.value, false);
   runGlobalShortcut(host, "muteToggle", resume);
   assert.equal(State.settings.soundEnabled, true);
   assert.deepEqual(did, ["emote:annoyed", "emote:happy"]);

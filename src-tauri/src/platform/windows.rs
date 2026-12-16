@@ -26,7 +26,7 @@ use ::windows::Win32::System::SystemInformation::GetLocalTime;
 use ::windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayoutList, MapVirtualKeyExW, ToUnicodeEx, HKL, MAPVK_VK_TO_VSC,
-    VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
+    VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
 };
 use ::windows::Win32::UI::Shell::{
     ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
@@ -122,6 +122,39 @@ pub fn open_url(url: &str) {
 
 pub fn reveal_folder(path: &str) {
     let _ = Command::new("explorer").arg(path).spawn();
+}
+
+/// The session is locked, under a screen saver or another user's: asked of
+/// Windows at that moment, nothing is watched (desk.rs).
+pub fn session_locked() -> bool {
+    use ::windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_NOT_PRESENT};
+    matches!(unsafe { SHQueryUserNotificationState() }, Ok(state) if state == QUNS_NOT_PRESENT)
+}
+
+/// The user is presenting (Windows' presentation mode) or in a full-screen
+/// game: not a moment to speak up (speakup.rs).
+pub fn presenting() -> bool {
+    use ::windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
+    matches!(unsafe { SHQueryUserNotificationState() }, Ok(state) if state == QUNS_PRESENTATION_MODE || state == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// Runs `exe` in a terminal the user sees: a new tab of Windows Terminal named
+/// `title`, in the window that is there, else a console window of its own.
+/// True once one opened.
+pub fn run_in_terminal(exe: &std::path::Path, args: &[String], title: &str) -> bool {
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    // Windows Terminal reads `;` as the end of a command and re-quotes what it
+    // is given: only what has neither goes on its command line.
+    let plain = |s: &str| !s.contains([';', '"']);
+    let title: String = title.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.')).collect();
+    if plain(&exe.to_string_lossy()) && args.iter().all(|a| plain(a)) {
+        let mut wt = Command::new("wt.exe");
+        wt.args(["-w", "0", "new-tab", "--title", if title.trim().is_empty() { "Ciel" } else { title.trim() }]).arg(exe).args(args);
+        if no_console(&mut wt).spawn().is_ok() {
+            return true;
+        }
+    }
+    Command::new(exe).args(args).creation_flags(CREATE_NEW_CONSOLE).spawn().is_ok()
 }
 
 /// Our own `where`: walks %PATH% against %PATHEXT%, no shell involved.
@@ -281,6 +314,16 @@ pub fn cursor_physical() -> Option<(f64, f64)> {
 /// drag might be in flight before it reaches the window.
 pub fn left_button_down() -> bool {
     unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
+}
+
+/// Releasing another modifier while Alt stays down is not a fresh press.
+pub fn alt_pressed(was_down: &mut bool) -> bool {
+    let down = |vk: ::windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe {
+        GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0
+    };
+    let alt = down(VK_MENU);
+    let previous = std::mem::replace(was_down, alt);
+    alt && !previous && ![VK_SHIFT, VK_CONTROL, VK_LWIN, VK_RWIN].into_iter().any(down)
 }
 
 /// True while any mouse button is held: a press anywhere counts as a click
@@ -469,7 +512,8 @@ pub fn window_owners(ancestors: &[u32]) -> Vec<u32> {
     first_with_window(ancestors).into_iter().collect()
 }
 
-fn bring_forward(raw: isize) -> bool {
+/// A window in front, restored if it was minimized (the dock's apps too).
+pub fn bring_forward(raw: isize) -> bool {
     let hwnd = HWND(raw as *mut _);
     unsafe {
         if IsIconic(hwnd).as_bool() {

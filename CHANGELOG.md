@@ -4,7 +4,204 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ## [Unreleased]
 
+### Added
+
+- The small island moves out of the way when the pointer comes from below or
+  the side, so you can click a tab or title bar underneath. Push the pointer
+  against the top edge to bring it back. Alt over the island also moves it
+  aside on Windows, X11 and GNOME Wayland (version 9 of Ciel's extension).
+  The island comes back and stays in place while a notification is showing
+  or an approval is waiting. You can turn step-aside off in General settings.
+- Turkish (Türkçe) is Ciel's 11th interface language.
+- On GNOME, turn on « Ciel's window animations » in the dock settings and windows
+  grow from their dock icon when they open and go back into it when minimized
+  or closed. Install version 8 or later of Ciel's GNOME extension from Settings.
+- Setup shows when Ciel last heard from each agent and which project it was
+  working in.
+
 ### Changed
+
+- When an agent finishes or asks for you, Ciel says which chat: Claude Code
+  has finished "Helpdesk duties", Claude Code needs you in "Helpdesk duties",
+  by the title Claude Code gave the chat or the one you gave it. Aloud, the
+  agent's last sentence follows, unless it holds code, a path or a table, or
+  runs long. On Discord, Ciel writes the project's name as before.
+- You can download the dictation and speaker identification models separately.
+  If a model or voice download is interrupted, it picks up where it stopped.
+- When one agent has several sessions open, each keeps its own steps and
+  file changes, even in the same project.
+- Settings changed in two windows at once no longer overwrite each other.
+  Ciel tells you when a setting could not be saved.
+
+### Fixed
+
+- Linux: « OK Ciel » kept quiet for good after the sound server restarted,
+  as it may when the computer wakes from sleep: no brief, nothing said when
+  an agent finished, and « OK Ciel » no longer heard. Ciel opens the
+  microphone again once the sound server is back.
+- An agent that needed you is no longer said to, once you answered it in the
+  island while Ciel was busy saying something else.
+
+## [0.5.2] - 2026-11-30
+
+### Fixed
+- GNOME on Wayland: Ciel's eyes in the island do follow the pointer across
+  the screen. In 0.5.1 Ciel asked his GNOME extension where the pointer is
+  and left at once, and the extension stops when whoever asked has gone.
+
+## [0.5.1] - 2026-11-30
+
+### Fixed
+- GNOME 49 and 50 (Ubuntu 26.04): Ciel's GNOME extension loads again. The
+  Shell held it back as out of date, so the dock never came, the top bar
+  stayed and Open on a notification did nothing.
+- GNOME on Wayland: the dock's auto-hidden bar answers the pointer as soon as
+  it comes up. It heard nothing until a click got through, so the icons did
+  not grow and the bar went away under the pointer.
+- GNOME on Wayland: the island folds once the pointer has left it. It went on
+  hearing the pointer where it had last been seen, on the island.
+- Linux on X11 and GNOME: started with the session, the island no longer
+  lands on another screen than the primary one.
+- GNOME on Wayland: the desktop's « Add Keyboard Shortcuts » window no longer
+  comes back each time Ciel starts. Dictation's key was asked for apart from
+  the other shortcuts, and each list took the other's place; the `.deb` and
+  `.rpm` also lacked the entry that lets the desktop know Ciel by name.
+- The dock on GNOME: GNOME's own dock no longer stays on screen beside it
+  after Ciel stopped without quitting (a crash of the desktop) or after a
+  restart of the Shell. Ciel turned the Ubuntu Dock on and off again at once
+  as it started, or turned it off while the Shell was still bringing it up,
+  and it failed half way.
+
+### Changed
+- GNOME on Wayland: Ciel's eyes in the island follow the pointer across the
+  screen again, as on X11. Ciel's GNOME extension tells him where it is,
+  while the island shows; install it again from Settings to get this.
+
+## [0.5.0] - 2026-11-26
+
+### Added
+- **The dock** (Ciel window → Island → Dock, Windows), off by default: a
+  bar at the bottom of the screen with what the taskbar holds, in Ciel's
+  look. Start (which searches as you type), then Task view and Widgets
+  (each can be turned off, and opens Windows' own). Ciel, with a dot under him for each of your
+  agents' sessions, as under an open app: small while it works, bright for
+  a minute once done, hollow if it failed, long and beating when it asks
+  you, and only then a line saying who asks. Beside him a slim gauge of your
+  Claude plan, filling as the limit comes near (the higher of the 5 hours
+  and the week, as Claude Code reports them), outlined from 80 %. Point at
+  him for who does what where and both numbers; one click to the island. The apps pinned to your
+  taskbar and the ones open: a dot under those, a longer one under the app
+  in front; a click brings it forward, minimizes it or starts it, a middle
+  click opens another window. With the pointer on an app, its windows show
+  above it, live; click one to bring it forward, or close it from there.
+  A right click pins, unpins or closes an app, and on the bar opens Task
+  Manager or the dock's settings. Drag an app to move it among the pins,
+  or to pin it: from then on the dock keeps its own pins. What is playing
+  (Spotify, YouTube Music or another player), with its cover, back, play
+  and next, a hairline for how far the song has gone and, with lyrics on,
+  the line being sung in place of the artist; while the dock has the music
+  the island no longer comes up for it or sings it (same place, Music in
+  the dock, on by default; off, it is the island's again). A click on the
+  cover brings the player forward. The network, the sound and the battery
+  (a click opens Windows' quick settings, the wheel turns the sound); the
+  time, large, with the date under it (a click opens the notifications and
+  the calendar); show desktop.
+  The icons grow under the pointer, the others making room, the name of
+  the one pointed at above it (can be turned off). Its motion is the
+  island's: the icons settle on its spring, the names fade in, an app that
+  opens grows in once, a press sinks a little. It never takes the
+  keyboard, maximized windows stop above it, and it steps aside for a
+  full-screen game or video. Nothing runs while it is off.
+- **Hide the Windows taskbar** (same place), off by default: while the dock
+  shows, it takes the taskbar's place on the main screen; the arrow on the
+  dock brings the taskbar up for a moment, for the icons in its corner.
+  Turn it off or quit Ciel and the taskbar comes back as it was, and at the
+  next launch should Ciel ever stop without doing it. Windows' own files
+  are never touched.
+- **The dock on GNOME** (same place; GNOME on X11, Wayland not tried yet), off by default,
+  through Ciel's extension for GNOME Shell (version 6: install it again from
+  Integrations → Notifications, then restart GNOME Shell or log in again).
+  One on every screen, each stepping aside for a full-screen app there.
+  Your favourite apps and the ones open, as the Shell sees them; a click
+  brings an app forward, minimizes it or starts it, a middle click opens
+  another window, a right click opens the app's own menu, as on GNOME's
+  dock. Drag an app to move it among your favourites, or to add it. Start
+  is Show Apps, Task view is Activities. The corner and the clock open
+  Ciel's own panels over the dock clicked, in the dock's black: the quick
+  settings (Tools → Controls), and the month (Tools → Calendar) with your
+  notifications under it, to open or dismiss. Rest the pointer on Ciel and
+  a window opens over him, without taking the keyboard: the request that
+  waits, whole, with Deny and Allow (a question opens the island), your
+  agents at work and for how long, and your Claude and Codex plans' usage
+  with when each resets. No window previews yet. **Hide the dock**, off
+  by default: each screen's dock stays out of sight, comes up when the
+  pointer reaches the bottom of that screen and goes once it has left, and
+  windows take the whole screen (the extension's version 6). **Turn off GNOME's dock**: while Ciel's dock
+  shows, the Ubuntu Dock (or Dash to Dock) is turned off, as in
+  Extensions, and back on when it goes, when Ciel quits, or at the next
+  launch should Ciel ever stop without doing it.
+- **Your work** (Ciel window → Chat → Your work): name the folders you work
+  in, and « OK Ciel » knows where things stand when you talk to it. For each
+  project, its branch, what isn't committed, what isn't pushed and its last
+  commits; for any other folder, the files changed lately. With it, a list
+  of what must be done, a plain file you can open and edit: tell Ciel to
+  note something, or that one is done. Ciel looks only when you speak to
+  it, and only asks git to read; never what is inside a file. With Claude,
+  those lines go to Anthropic with your question.
+- **Remember what we say** (same place), off by default: Ciel notes what
+  you ask it out loud and what it answered in a file beside your list, and
+  reads the latest back at the start of a conversation, so it follows on
+  after the conversation ended, Ciel quit or the computer restarted. The
+  words only, never the sound; the file is yours to read, edit or delete.
+- **Claude's scheduled tasks** (same place), off by default: the tasks you
+  scheduled in the Claude app are told with your work, so « OK Ciel » can
+  say what runs when and what last ran. Ciel reads each one's name, its
+  time, its last run and the line that says what it is for, from Claude's
+  own list on your computer; never a task's instructions, and nothing else
+  of Claude's.
+- **Speak up** (same place), off by default: without being asked, Ciel
+  says aloud in a few words that an agent needs you, that an agent has
+  finished after a minute of work or more, that a meeting is about to
+  start, and gives a brief of your day the first time you are at your desk
+  early in your hours. Only while « OK Ciel » listens and you are at your
+  desk: on the days and between the hours you give, as many periods as you
+  need, each with its own days (a day in two parts, the weekend all day),
+  while your session is unlocked; tell it « I'm leaving » or « I'm back »
+  to say otherwise for the day. Never during a meeting, a recorded call, a
+  dictation or a presentation. Unless you turn on answering below, it only
+  says that something waits: the answer is still your click in the island.
+- **On Discord when you are away** (same place), off by default: with a
+  bot of your own, Ciel writes you in its direct messages what it would
+  have said aloud, while you are away from your desk. What you write back
+  goes to Ciel's brain like words spoken to it, and it answers there. A
+  session is never started from there. The bot's token stays in the
+  keychain, Ciel writes to you and no one else, and it asks Discord for
+  your messages only while you are away.
+- **Answer agents by voice and on Discord** (Speak up), off by default:
+  when an agent asks for a permission, Ciel reads it to you and asks, and
+  your spoken answer allows or denies it, as a click would. Away, it is
+  written to you on Discord with a four-digit code, and only your reply
+  with that code answers it. Never « Don't ask again », never Ciel's own
+  requests, never an agent's question: those wait for a click. Each answer
+  leaves a line on the session in the island.
+- **Canvas**: « OK Ciel » can draw while it talks to you: a diagram, a
+  chart, a table, a plan, a small live page. It shows small in the island
+  and big on the new Canvas page of the Ciel window, where the last ten
+  stay. A page runs sealed off from Ciel, with no network, and stops as
+  soon as it is out of sight.
+- **Learn from my answers** (same place), off by default: each answer you
+  give an agent goes in a journal on your computer (approvals.jsonl). When
+  you always allow the same thing in a project, Ciel's brain judges whether
+  it is safe and asks you at your desk, now and then, whether Ciel may
+  allow it on its own from then on. Your yes makes it a remembered answer,
+  marked as learned in Settings → Agents, where you can remove it. Nothing
+  that deletes, publishes, installs or reaches out is ever put forward.
+
+### Changed
+- Your apps in Tools → Controls have sharper icons, at 48 pixels.
+- Claude Code sessions run from the Claude app now ask on a card in the
+  island like a terminal session's, so they can be answered by voice, on
+  Discord and with « Don't ask again » too. They used to be left to the app.
 - Islets draw back into the sky island as they go, instead of vanishing:
   when the island opens, when it hides, and when what they show is over.
 - A second reply while the bubble shows brings its words up anew.
@@ -22,8 +219,20 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   violet for do not disturb. The tiles share their row, their names in full.
 
 ### Fixed
+- Ciel's own voices speak up: Kokoro and Kitten answers were about 10 dB
+  quieter than other sounds, too soft to hear even at full volume. They are
+  now brought to the level of other sounds, their peaks rounded off.
+- Kokoro downloads again: its maker replaced the file Ciel was waiting for,
+  and every download was turned away as not the expected one.
 - In the sky island, a plan's card hangs from the rings' islet, its tail at
   the ring, instead of from the island's right edge.
+- On Windows the microphone keeps a fifth of a second of sound waiting
+  instead of about a hundredth: a busy moment no longer loses what was said,
+  often the first word, so « OK Ciel », the other name it answers to and
+  dictation hear the whole phrase.
+- On Linux, Tools → Controls shows the network, the power mode, night light
+  and dark style again on a computer without Bluetooth: they waited for ever
+  on bluetoothctl, which hangs there.
 
 ## [0.4.3] - 2026-11-13
 
@@ -597,6 +806,9 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.5.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.2
+[0.5.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.1
+[0.5.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.2
 [0.4.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.4.1

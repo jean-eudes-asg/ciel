@@ -1,0 +1,654 @@
+/* The dock (dock.html): one black bar (white with the white island) at the
+   bottom of its window, with room above it and on each side where the icons
+   grow under the pointer (clicks go through that room while the pointer is
+   away: a window region, dock/win.rs). Monochrome like the island: colour
+   comes only from the apps' own icons; what needs you is drawn inverted,
+   never tinted.
+
+   Motion as the island's: short, eased, a touch of spring, nothing that
+   bounces or keeps moving for its own sake. */
+
+:root {
+  /* The island's curves (style.css --spring, its 0.2 s transforms). */
+  --spring: cubic-bezier(0.3, 1.2, 0.4, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --bar: #000;
+  --line: rgba(255, 255, 255, 0.1);
+  --ink: #f5f6f8;
+  --dim: rgba(255, 255, 255, 0.55);
+  --fg: 255 255 255;
+  --font: system-ui, "Segoe UI Variable Text", "Segoe UI", "Segoe UI Emoji", "Nirmala UI",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali",
+    "Noto Sans Arabic", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+}
+
+:root[data-theme="white"],
+.theme-white {
+  --bar: #fff;
+  --line: rgba(0, 0, 0, 0.1);
+  --ink: #111214;
+  --dim: rgba(0, 0, 0, 0.55);
+  --fg: 0 0 0;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font: 500 13px var(--font);
+  color: var(--ink);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+/* The window: the bar at its bottom, in the middle. */
+.dock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* GNOME's window goes down to the screen's edge (dock/linux.rs GAP). */
+.dock.gnome {
+  --dock-gap: 8px;
+  padding-bottom: var(--dock-gap);
+}
+
+/* The transparent strip below the bar shares its pointer enter and leave. */
+.dock.gnome .bar::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--dock-gap);
+}
+
+.bar {
+  position: relative;
+  flex: none;
+  height: 52px;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  white-space: nowrap;
+  color: var(--ink);
+  transition: transform 360ms var(--spring), opacity 220ms ease-out;
+}
+
+/* Auto-hide (GNOME): the bar sinks past the screen's edge on the island's
+   closing curve; it rises back on the spring (.bar). */
+.dock.away .bar {
+  transform: translateY(calc(100% + 8px));
+  opacity: 0;
+  transition: transform 340ms cubic-bezier(0.45, 0, 0.2, 1), opacity 260ms ease-in 80ms;
+}
+
+.dock.away .label {
+  opacity: 0;
+}
+
+/* The bar's own colour, which widens as the icons grow (bar.ts). */
+.bar > .bg {
+  position: absolute;
+  inset: 0;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.bar > :not(.bg),
+.apps > * {
+  position: relative;
+}
+
+.hit {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  transition: background-color 180ms ease, color 220ms ease;
+  transform-origin: 50% 85%;
+  /* No will-change: on its own layer an icon is drawn once at rest size and
+     then stretched, blurred. Without, it is drawn again at its grown size,
+     from its 96 px picture. */
+}
+
+.hit:hover {
+  background: rgb(var(--fg) / 0.08);
+}
+
+.hit,
+.hit button {
+  cursor: pointer;
+}
+
+.hit.dragging {
+  cursor: grabbing;
+}
+
+.hit:active {
+  background: rgb(var(--fg) / 0.13);
+}
+
+/* A press sinks what is in the button a little, as the island's buttons do;
+   the button itself is the icons' to move (bar.ts). */
+.hit > :not(.dot) {
+  transition: transform 200ms var(--spring);
+}
+
+.hit:active > :not(.dot) {
+  transform: scale(0.92);
+}
+
+/* An app that opens comes in once: its icon grows from a little smaller. */
+.app.born > img,
+.app.born > .letter {
+  animation: dock-in 340ms var(--spring);
+}
+
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes dock-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Grown icons draw no hover tile: their size says it. */
+.dock.magnify .hit.mag:hover {
+  background: none;
+}
+
+.sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: var(--line);
+  flex: none;
+}
+
+.sep[hidden],
+[hidden] {
+  display: none !important;
+}
+
+/* The name of what the pointer is on, above it. */
+.label {
+  position: absolute;
+  z-index: 2;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  max-width: 320px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 140ms ease, transform 200ms var(--ease-out);
+}
+
+.label.on {
+  opacity: 1;
+  transform: none;
+}
+
+.label.volume {
+  min-width: 60px;
+  text-align: center;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.label.volume::after {
+  content: "";
+  display: block;
+  height: 3px;
+  margin: 2px 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor calc(var(--volume) * 100%), var(--line) 0);
+}
+
+/* Start and Windows' panels */
+
+.start {
+  width: 40px;
+  justify-content: center;
+  color: var(--ink);
+}
+
+/* Ciel and his agents */
+
+.agents {
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.agents.quiet {
+  min-width: 40px;
+  justify-content: center;
+}
+
+.agents .ciel {
+  width: 26px;
+  height: 20px;
+  flex: none;
+}
+
+.agents .ciel .body {
+  fill: var(--ink);
+}
+
+.agents .ciel .eye {
+  fill: var(--bar);
+}
+
+/* A dot under Ciel for each session, as under an open app: small while it
+   works, bright once done, long and beating while it asks the user, hollow
+   if it failed. Nothing else until one needs the user. */
+.agents .me {
+  position: relative;
+  display: flex;
+}
+
+.pips {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  display: flex;
+  gap: 2px;
+  transform: translateX(-50%);
+}
+
+.pips i {
+  width: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--dim);
+  transition: width 260ms var(--spring), background-color 200ms ease, box-shadow 200ms ease;
+  animation: dock-fade 300ms ease-out;
+}
+
+.pips i.done {
+  background: currentColor;
+}
+
+.pips i.asking {
+  width: 12px;
+  background: currentColor;
+}
+
+.pips i.error {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--dim);
+}
+
+/* On the tile turned over (one asks): the others in its colour, fainter. */
+.agents.asking .pips i:not(.asking) {
+  background: currentColor;
+  opacity: 0.45;
+}
+
+/* The Claude plan's gauge: a slim bar beside Ciel, filling from the
+   bottom; from 80 % its track is drawn too, so the bar reads as a warning. */
+.gauge {
+  position: relative;
+  width: 3px;
+  height: 20px;
+  margin-left: -4px;
+  border-radius: 2px;
+  overflow: hidden;
+  flex: none;
+}
+
+/* The track in the tile's own colour, faint: right on the tile turned over too. */
+.gauge::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.18;
+}
+
+.gauge i {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--used, 0%);
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 500ms var(--ease-out);
+}
+
+.gauge.high {
+  box-shadow: 0 0 0 1px currentColor;
+}
+
+/* The eyes settle looking up until the last request clears. */
+.ciel .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms var(--ease-out);
+}
+
+.agents.asking .eyes {
+  transform: translateY(-0.09px) scaleY(1.15);
+  animation: double-take 420ms ease-out;
+}
+
+@keyframes double-take {
+  0% { transform: none; }
+  25% { transform: translate(-0.11px, -0.05px) scaleY(0.65); }
+  55% { transform: translate(0.12px, -0.09px) scaleY(1.2); }
+}
+
+/* Who asks: the words come in softly as the tile turns over. */
+.agents .txt:not([hidden]),
+.media:not([hidden]) {
+  animation: dock-fade 240ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.txt {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  max-width: 190px;
+  line-height: 1.2;
+  text-align: start;
+}
+
+.txt .top {
+  font-size: 11px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.txt .main {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agents.asking {
+  background: var(--ink);
+  color: var(--bar);
+}
+
+.agents.asking .txt .top {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.agents.asking .ciel .body {
+  fill: var(--bar);
+}
+
+.agents.asking .ciel .eye {
+  fill: var(--ink);
+}
+
+/* Apps: their buttons are the bar's own items, to grow in one row. */
+
+.apps {
+  display: contents;
+}
+
+.app {
+  width: 40px;
+  justify-content: center;
+}
+
+.app img,
+.app .letter {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.app .letter {
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: rgb(var(--fg) / 0.12);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app .dot {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 4px;
+  height: 3px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--dim);
+  transition: width 260ms var(--spring), margin-left 260ms var(--spring), background-color 200ms ease;
+}
+
+.app.active .dot {
+  width: 14px;
+  margin-left: -7px;
+  background: var(--ink);
+}
+
+.app.attention {
+  background: rgb(var(--fg) / 0.16);
+}
+
+.app.attention .dot {
+  background: var(--ink);
+}
+
+.app.dragging {
+  z-index: 1;
+  opacity: 0.85;
+  transition: none;
+}
+
+.moving-pins .app:not(.dragging) {
+  transition: translate 160ms var(--ease-out);
+}
+
+/* What plays */
+
+.media {
+  position: relative;
+  gap: 2px;
+  padding: 0 4px 0 5px;
+}
+
+.media .info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: 4px;
+  cursor: default;
+}
+
+.media.opens .info {
+  cursor: pointer;
+}
+
+.media .cover {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 7px;
+  background: rgb(var(--fg) / 0.1) center / cover no-repeat;
+  color: var(--dim);
+  transition: background-image 240ms ease;
+}
+
+.media .cover.art svg {
+  display: none;
+}
+
+/* With words, one width: the dock doesn't move with each line. */
+.media.words .txt {
+  width: 190px;
+}
+
+.media .txt .top,
+.media .txt .main {
+  white-space: nowrap;
+}
+
+/* The line being sung: brighter than the artist, and it comes up into place. */
+.media .txt .top.sung {
+  color: var(--ink);
+  opacity: 0.8;
+}
+
+.media .txt .top.rise {
+  animation: dock-rise 320ms var(--spring);
+}
+
+@keyframes dock-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.media .play,
+.media .skip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: background-color 180ms ease;
+}
+
+.media .play {
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+}
+
+.media .skip {
+  width: 24px;
+  height: 30px;
+  border-radius: 12px;
+  color: var(--dim);
+}
+
+.media .play:hover,
+.media .skip:hover {
+  background: rgb(var(--fg) / 0.1);
+}
+
+.media .skip:hover {
+  color: var(--ink);
+}
+
+/* How far the song has gone, a hairline along the bottom of the tile. */
+.media .gone {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.3;
+  transform-origin: left center;
+  transform: scaleX(0);
+  /* Not the press's spring (.hit > *): it steps, unanimated. */
+  transition: none;
+  pointer-events: none;
+}
+
+/* The hidden taskbar, the sound, the network, the battery, the clock */
+
+.tray {
+  width: 30px;
+  justify-content: center;
+  color: var(--dim);
+}
+
+.system {
+  gap: 9px;
+  padding: 0 10px;
+}
+
+.system svg {
+  flex: none;
+}
+
+.system .off {
+  opacity: 0.4;
+}
+
+/* The time large, the date under it. */
+.clock {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock .time {
+  order: -1;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.clock .date {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--dim);
+}
+
+[data-dir="rtl"] .clock {
+  align-items: flex-start;
+}
+
+/* Show desktop: a narrow button at the end, as the taskbar's corner. */
+.desktop {
+  width: 26px;
+  justify-content: center;
+  color: var(--dim);
+}

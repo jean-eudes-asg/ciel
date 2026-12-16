@@ -1,3 +1,4 @@
+import { localeCatalogs } from "./scripts/locale-catalog.mjs";
 // The website (site/), published on GitHub Pages by .github/workflows/pages.yml:
 // the real sky renderer (src/sky) and the real Ciel (src/cloud) in any browser.
 //
@@ -88,7 +89,7 @@ export default defineConfig({
   publicDir: resolve(__dirname, "site/public"),
   // A missing page is a 404 (the "Try it" frame checks for demo.html), not index.html.
   appType: "mpa",
-  plugins: [pageAtRoot(), devLanding(), siteSounds()],
+  plugins: [localeCatalogs(), pageAtRoot(), devLanding(), siteSounds()],
   clearScreen: false,
   server: {
     port: 5180,
