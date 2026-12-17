@@ -1200,14 +1200,7 @@ mod platform {
         // The radio says "enabled" on a computer without Wi-Fi: a device of that kind first.
         let has_wifi = run("nmcli", &["-t", "-f", "TYPE", "device"]).is_some_and(|o| o.lines().any(|l| l == "wifi"));
         let wifi = if has_wifi { run("nmcli", &["radio", "wifi"]).map(|o| o.trim() == "enabled") } else { None };
-        // bluetoothctl waits for bluetoothd for ever: not without an adapter, and never long.
-        let has_bt = std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some());
-        let bt = has_bt
-            .then(|| run("timeout", &["2", "bluetoothctl", "show"]))
-            .flatten()
-            .filter(|o| o.contains("Controller"))
-            .map(|o| o.contains("Powered: yes"));
-        (wifi, bt)
+        (wifi, crate::bluetooth::powered())
     }
 
     pub fn set_wifi(on: bool) -> bool {

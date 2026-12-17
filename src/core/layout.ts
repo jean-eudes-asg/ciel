@@ -148,7 +148,7 @@ export function panelHeightFor(islandH: number): number {
  * the apps) and on Calendar (six weeks beside a day and the world clocks).
  */
 export const TALL_TOOL_H = 348;
-export const TALL_TOOLS: readonly string[] = ["controls", "calendar"];
+export const TALL_TOOLS: readonly string[] = ["controls", "statusbar", "calendar"];
 
 /** The question view with options to pick from: room for two rows of them. */
 export const QUESTION_PICKER_H = 200;

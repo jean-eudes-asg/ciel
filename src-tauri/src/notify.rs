@@ -476,7 +476,7 @@ pub mod desktop {
 
     /// Where a notification's picture may come from, best first.
     #[derive(Debug, PartialEq)]
-    pub(super) enum IconFrom {
+    pub(crate) enum IconFrom {
         /// The spec's image-data: width, height, rowstride, alpha, bits, the bytes.
         Pixels { width: i32, height: i32, rowstride: i32, alpha: bool, bits: i32, data: Vec<u8> },
         /// A file (a path or a file:// URI) or an icon theme's name.
@@ -576,7 +576,7 @@ pub mod desktop {
 
     /// The first picture that can be drawn, as a PNG data URL. GTK's icon theme
     /// is the main thread's, so the drawing happens there.
-    fn icon_url(app: &AppHandle, icons: Vec<IconFrom>) -> Option<String> {
+    pub(crate) fn icon_url(app: &AppHandle, icons: Vec<IconFrom>) -> Option<String> {
         if icons.is_empty() {
             return None;
         }

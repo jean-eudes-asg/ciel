@@ -67,6 +67,10 @@ mod shortcuts;
 mod sounds;
 mod speech;
 mod spotify;
+#[cfg(target_os = "linux")]
+mod statusbar;
+#[cfg(target_os = "linux")]
+mod bluetooth;
 mod tray;
 mod voice;
 mod wallpaper;
@@ -929,6 +933,16 @@ pub fn run() {
             timers::focus_start,
             timers::timer_action,
             controls::controls_state,
+            #[cfg(target_os = "linux")]
+            bluetooth::bluetooth_devices,
+            #[cfg(target_os = "linux")]
+            bluetooth::bluetooth_connect,
+            #[cfg(target_os = "linux")]
+            statusbar::status_items,
+            #[cfg(target_os = "linux")]
+            statusbar::status_menu,
+            #[cfg(target_os = "linux")]
+            statusbar::status_click,
             controls::control_set,
             controls::control_choose,
             quick::system_action,

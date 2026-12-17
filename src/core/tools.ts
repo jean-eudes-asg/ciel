@@ -2,7 +2,7 @@
 // controls.rs, weather.rs, lyrics.rs, shelf.rs). Types only: no DOM, no
 // Tauri, so the pure parts can be tested in Node.
 
-export type ToolId = "clipboard" | "shelf" | "timers" | "controls" | "weather" | "calendar";
+export type ToolId = "clipboard" | "shelf" | "timers" | "controls" | "statusbar" | "weather" | "calendar";
 
 export interface ToolPrefs {
   /** Keep what is copied (clipboard.rs). */
@@ -85,6 +85,34 @@ export interface TimerItem {
 }
 
 // ── Controls ──────────────────────────────────────────────────────────────────
+
+export interface StatusItem {
+  id: string;
+  name: string;
+  icon: string | null;
+  menu: boolean;
+  symbolic: boolean;
+}
+
+export interface StatusEntry {
+  id: number;
+  label: string;
+  enabled: boolean;
+  checked: boolean;
+  submenu: boolean;
+}
+
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  connected: boolean;
+  battery: number | null;
+}
+
+export interface BluetoothState {
+  powered: boolean;
+  devices: BluetoothDevice[];
+}
 
 export interface Controls {
   volume: number | null;

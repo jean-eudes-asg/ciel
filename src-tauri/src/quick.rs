@@ -112,6 +112,7 @@ mod platform {
             "settings" => settings(""),
             "soundSettings" => settings("sound"),
             "networkSettings" => settings("network"),
+            "bluetoothSettings" => settings("bluetooth"),
             "powerSettings" => settings("power"),
             "lock" => ok("loginctl", &["lock-session"]),
             "suspend" => ok("systemctl", &["suspend"]),

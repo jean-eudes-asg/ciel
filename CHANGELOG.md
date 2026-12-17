@@ -16,6 +16,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 - On GNOME, turn on « Ciel's window animations » in the dock settings and windows
   grow from their dock icon when they open and go back into it when minimized
   or closed. Install version 8 or later of Ciel's GNOME extension from Settings.
+- Open OS Statusbar for system controls, the calendar and notifications.
+  On Linux, open tray menus and connect or disconnect paired Bluetooth devices.
 - Setup shows when Ciel last heard from each agent and which project it was
   working in.
 

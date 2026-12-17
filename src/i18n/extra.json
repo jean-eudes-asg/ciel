@@ -1101,6 +1101,94 @@
    "ru": "Основной инструмент",
    "id": "Alat utama"
   },
+  "OS Statusbar": {
+   "zh-Hans": "系统状态栏",
+   "hi": "सिस्टम स्टेटस बार",
+   "es": "Barra de estado",
+   "ar": "شريط حالة النظام",
+   "fr": "Barre d’état système",
+   "bn": "সিস্টেম স্ট্যাটাস বার",
+   "pt-BR": "Barra de status",
+   "ru": "Строка состояния",
+   "id": "Bilah status OS"
+  },
+  "No tray icons": {
+   "zh-Hans": "暂无托盘图标",
+   "hi": "ट्रे में कोई आइकन नहीं",
+   "es": "Sin iconos en la bandeja",
+   "ar": "لا توجد رموز في علبة النظام",
+   "fr": "Aucune icône système",
+   "bn": "ট্রেতে কোনো আইকন নেই",
+   "pt-BR": "Sem ícones na bandeja",
+   "ru": "Нет значков в трее",
+   "id": "Tidak ada ikon baki"
+  },
+  "Bluetooth devices": {
+   "zh-Hans": "蓝牙设备",
+   "hi": "ब्लूटूथ डिवाइस",
+   "es": "Dispositivos Bluetooth",
+   "ar": "أجهزة البلوتوث",
+   "fr": "Appareils Bluetooth",
+   "bn": "ব্লুটুথ ডিভাইস",
+   "pt-BR": "Dispositivos Bluetooth",
+   "ru": "Устройства Bluetooth",
+   "id": "Perangkat Bluetooth"
+  },
+  "Bluetooth settings": {
+   "zh-Hans": "蓝牙设置",
+   "hi": "ब्लूटूथ सेटिंग",
+   "es": "Ajustes de Bluetooth",
+   "ar": "إعدادات البلوتوث",
+   "fr": "Réglages Bluetooth",
+   "bn": "ব্লুটুথ সেটিংস",
+   "pt-BR": "Configurações de Bluetooth",
+   "ru": "Настройки Bluetooth",
+   "id": "Pengaturan Bluetooth"
+  },
+  "Turn on": {
+   "zh-Hans": "开启",
+   "hi": "चालू करें",
+   "es": "Activar",
+   "ar": "تشغيل",
+   "fr": "Activer",
+   "bn": "চালু করুন",
+   "pt-BR": "Ativar",
+   "ru": "Включить",
+   "id": "Aktifkan"
+  },
+  "No paired devices": {
+   "zh-Hans": "没有已配对的设备",
+   "hi": "कोई डिवाइस पेयर नहीं है",
+   "es": "No hay dispositivos vinculados",
+   "ar": "لا توجد أجهزة مقترنة",
+   "fr": "Aucun appareil associé",
+   "bn": "কোনও ডিভাইস পেয়ার করা নেই",
+   "pt-BR": "Nenhum dispositivo pareado",
+   "ru": "Нет сопряжённых устройств",
+   "id": "Tidak ada perangkat tersanding"
+  },
+  "Bluetooth is off": {
+   "zh-Hans": "蓝牙已关闭",
+   "hi": "ब्लूटूथ बंद है",
+   "es": "Bluetooth desactivado",
+   "ar": "البلوتوث متوقف",
+   "fr": "Bluetooth désactivé",
+   "bn": "ব্লুটুথ বন্ধ আছে",
+   "pt-BR": "Bluetooth desativado",
+   "ru": "Bluetooth выключен",
+   "id": "Bluetooth nonaktif"
+  },
+  "Disconnecting…": {
+   "zh-Hans": "正在断开连接…",
+   "hi": "डिस्कनेक्ट हो रहा है…",
+   "es": "Desconectando…",
+   "ar": "جارٍ قطع الاتصال…",
+   "fr": "Déconnexion…",
+   "bn": "সংযোগ বিচ্ছিন্ন হচ্ছে…",
+   "pt-BR": "Desconectando…",
+   "ru": "Отключение…",
+   "id": "Memutus koneksi…"
+  },
   "Meeting": {
    "zh-Hans": "会议",
    "hi": "मीटिंग",
