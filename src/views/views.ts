@@ -118,7 +118,7 @@ function stack(padLeft: number, padRight: number, ...children: Node[]): HTMLElem
 // ── Header ────────────────────────────────────────────────────────────────────
 
 /** The header's icons after home, the most important first. */
-const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "controls"];
+const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "statusbar", "controls"];
 
 export function buildHeader(actions: ViewActions): ViewHost {
   // One row of icons, each a move from any other, by importance (TAB_ORDER).
@@ -137,6 +137,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
       {
         class: "tab",
         title: tab.label,
+        "aria-label": tab.label,
         onclick: () => {
           // Straight to that tool: the island takes its height in the same move.
           Tools.wanted = null;

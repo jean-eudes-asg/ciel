@@ -13,7 +13,7 @@ import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
 import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
-import type { ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, TimerItem, Weather } from "./tools";
+import type { BluetoothState, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
 
 export const IS_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -340,6 +340,11 @@ export const Bridge = {
   controlChoose: (what: string, id: string) => call<Controls>("control_choose", { what, id }),
   /** The buttons beside the controls (src-tauri/src/quick.rs): "screenshot", "lock", "powerOff"… */
   systemAction: (what: string) => call<boolean>("system_action", { what }),
+  bluetoothDevices: () => call<BluetoothState>("bluetooth_devices"),
+  bluetoothConnect: (id: string, connect: boolean) => call<boolean>("bluetooth_connect", { id, connect }),
+  statusItems: () => call<StatusItem[]>("status_items"),
+  statusMenu: (id: string, parent: number) => call<StatusEntry[]>("status_menu", { id, parent }),
+  statusClick: (id: string, action: number | null) => call<boolean>("status_click", { id, action }),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherOpen: (id: string) => call<boolean>("launcher_open", { id }),
   // ── The dock (src-tauri/src/dock) ──
