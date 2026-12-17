@@ -35,6 +35,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Fixed
 
+- GNOME banner preferences no longer mute notification cards in Ciel.
+  A hidden top bar stays hidden when leaving fullscreen.
 - Linux: « OK Ciel » kept quiet for good after the sound server restarted,
   as it may when the computer wakes from sleep: no brief, nothing said when
   an agent finished, and « OK Ciel » no longer heard. Ciel opens the
