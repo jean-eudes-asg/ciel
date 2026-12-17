@@ -102,7 +102,9 @@ async function main() {
     await Bridge.fitZoom(dpr);
   };
 
+  await onEvent<null>("work-area-changed", () => island.refreshScreens());
   await onEvent<null>("screen-changed", async () => {
+    island.refreshScreens();
     await checkZoom();
     void Bridge.reposition();
   });

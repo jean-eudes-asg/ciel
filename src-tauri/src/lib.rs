@@ -141,7 +141,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         };
         let settings = settings::apply_changes(&current, changes).map_err(on_error)?;
         settings::save(&settings).map_err(|error| on_error(error.to_string()))?;
-        let screen_changed = current.screen != settings.screen;
+        let screen_changed = current.screen != settings.screen
+            || (current.island_shape == "floating" && settings.island_shape != "floating");
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
@@ -247,7 +248,17 @@ fn set_panel_height(app: AppHandle, shared: State<Shared>, height: f64) {
 
 /// The front end pushes the island shape; Rust decides click-through from it.
 #[tauri::command]
-fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64, aside: Option<bool>) {
+fn set_island_rect(
+    app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64,
+    aside: Option<bool>, origin: Option<[i32; 2]>,
+) {
+    if let Some([left, top]) = origin {
+        if shared.settings.lock().unwrap().island_shape == "floating" {
+            if let Some(win) = island::window(&app) {
+                let _ = win.set_position(tauri::LogicalPosition::new(left, top));
+            }
+        }
+    }
     let aside_changed = shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height, aside: aside.unwrap_or(false) });
     // Mutter can keep sending clicks to XWayland after just an input shape
     // change. Resizing makes it pick the surface under the pointer again.
@@ -1037,6 +1048,7 @@ pub fn run() {
             sounds::reveal_sounds_folder,
             sounds::reload_sounds,
             spotify::spotify_refresh,
+            spotify::music_meter,
             ytmusic::ytmusic_state,
             updates::update_status,
             updates::update_check,
@@ -1162,6 +1174,7 @@ pub fn run() {
                         let shared = handle.state::<Shared>();
                         let pref = shared.settings.lock().unwrap().screen.clone();
                         island::apply_geometry(&handle, &pref, &shared.gate);
+                        let _ = handle.emit_to(island::WINDOW_LABEL, "work-area-changed", ());
                     });
                 };
                 platform::watch_monitors(place.clone());

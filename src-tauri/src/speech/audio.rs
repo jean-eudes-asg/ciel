@@ -178,6 +178,8 @@ pub enum Source {
     Mic(Option<String>),
     /// What the computer plays (loopback / monitor).
     System,
+    /// Same output, with a short buffer so the equalizer follows playback.
+    SystemMeter,
 }
 
 /// A microphone the user can pick in Settings.
@@ -228,7 +230,7 @@ fn open_device(source: &Source) -> Option<cpal::Device> {
             .and_then(|mut it| it.find(|d| device_name(d) == *name))
             .or_else(|| host.default_input_device()),
         Source::Mic(None) => host.default_input_device(),
-        Source::System => system_device(&host),
+        Source::System | Source::SystemMeter => system_device(&host),
     }
 }
 
@@ -307,7 +309,7 @@ impl Drop for Capture {
 
 fn build_stream(source: &Source, mut sink: impl FnMut(&[f32]) + Send + 'static) -> Result<cpal::Stream, String> {
     let device = open_device(source).ok_or("no audio device")?;
-    let supported = if *source == Source::System && cfg!(windows) {
+    let supported = if matches!(source, Source::System | Source::SystemMeter) && cfg!(windows) {
         device.default_output_config().map_err(|e| e.to_string())?
     } else {
         device.default_input_config().map_err(|e| e.to_string())?
@@ -320,7 +322,9 @@ fn build_stream(source: &Source, mut sink: impl FnMut(&[f32]) + Send + 'static) 
     // loading, a busy moment) and the audio in it is lost, often the first
     // word said. Shared mode takes any length; it changes no timing, only how
     // much can wait before it's read.
-    if cfg!(windows) {
+    if *source == Source::SystemMeter {
+        config.buffer_size = cpal::BufferSize::Fixed(rate * FFT as u32 / SAMPLE_RATE);
+    } else if cfg!(windows) {
         config.buffer_size = cpal::BufferSize::Fixed(buffer_frames(rate));
     }
     let mut resampler = Resampler::new(rate);

@@ -289,8 +289,10 @@ export interface Settings {
   windowTheme: "black" | "white" | "system";
   /** The island's colours (core/theme.ts), on their own: a white window may keep a black island. */
   islandTheme: "black" | "white" | "system";
-  /** The island hung from the screen's edge (a notch), or floating under it (the sky island). */
-  islandShape: "notch" | "sky";
+  /** The top notch, sky pill, or movable always-visible cloud. */
+  islandShape: "notch" | "sky" | "floating";
+  cloudShape: import("../cloud/render-cloud").CloudShape;
+  cloudOpacity: number;
   /** In the sky island, an agent's reply comes in a bubble under it, or opens it as the notch does. */
   replyStyle: "bubble" | "open";
   /** The steps of the window's setup gone through (settings/setup.ts), "later" once put off. */
@@ -357,6 +359,8 @@ export const DEFAULT_SETTINGS: Settings = {
   windowTheme: "black",
   islandTheme: "black",
   islandShape: "notch",
+  cloudShape: "classic",
+  cloudOpacity: 88,
   replyStyle: "bubble",
   setupSteps: [],
 };

@@ -28,6 +28,7 @@ import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { agentsSection } from "./agents";
 import { rulesSection } from "./rules";
 import { brainSection } from "./brain";
+import { cloudShapes } from "./cloud-shapes";
 import { colorDot } from "./colors";
 import { demoRows } from "./demo";
 import { notificationsSection } from "./notifications";
@@ -2240,12 +2241,34 @@ function windowSection(): HTMLElement {
     return group;
   };
   const group = picker("windowTheme", applyTheme);
+  const silhouette = cloudShapes(() => settings, save);
+  if (settings.islandShape === "floating") silhouette.repaint();
+  const opacity = h("input", { type: "range", min: 0, max: 100, value: settings.cloudOpacity ?? 88, "aria-label": t("Cloud opacity") });
+  const amount = h("output", { text: opacity.value + "%" });
+  opacity.oninput = () => { amount.textContent = opacity.value + "%"; };
+  opacity.onchange = () => {
+    settings.cloudOpacity = opacity.valueAsNumber;
+    void save();
+  };
+  const cloud = h("div", { style: settings.islandShape === "floating" ? "display:contents" : "display:none" },
+    h("div", { class: "row" }, h("label", { text: t("Cloud shape") }), silhouette.el),
+    h("div", { class: "row" }, h("label", { text: t("Cloud color") }),
+      colorDot({ id: "floating_cloud", name: t("Floating island"), color: "#F5F6F8" },
+        "width:24px;height:24px;box-shadow:0 0 0 1px #8888", () => settings.pillColors, next => { pickColor(next); silhouette.repaint(); })),
+    h("div", { class: "row" }, h("label", { text: t("Cloud opacity") }), opacity, amount),
+  );
   const shape = h("div", { class: "hub-segmented" });
-  for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")]] as const) {
+  for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")], ["floating", t("Floating island")]] as const) {
     const b = h("button", { class: (settings.islandShape ?? "notch") === value ? "on" : "", text: label });
+    b.setAttribute("aria-pressed", String(b.classList.contains("on")));
     b.addEventListener("click", () => {
-      for (const other of shape.querySelectorAll("button")) other.classList.toggle("on", other === b);
+      for (const other of shape.querySelectorAll("button")) {
+        other.classList.toggle("on", other === b);
+        other.setAttribute("aria-pressed", String(other === b));
+      }
       settings.islandShape = value;
+      if (value === "floating") silhouette.repaint();
+      cloud.style.display = value === "floating" ? "contents" : "none";
       void save();
     });
     shape.append(b);
@@ -2267,6 +2290,8 @@ function windowSection(): HTMLElement {
     h("div", { class: "row" }, h("label", { text: t("Island") }), picker("islandTheme")),
     h("div", { class: "row" }, h("label", { text: t("Shape") }), shape),
     h("div", { class: "hint", text: t("A notch hangs from the top of the screen. The sky island floats under it, and draws in to a dot when it hides.") }),
+    h("div", { class: "hint", text: t("Drag the floating cloud to move it. Flick it toward an edge to snap it there. Click to open.") }),
+    cloud,
     h("div", { class: "row" }, h("label", { text: t("Replies") }), replies),
     h("div", { class: "hint", text: t("In the sky island, what an agent answers shows in a bubble under it; a click opens the island. A permission or a question always opens it.") }),
     h("div", { class: "row" }, h("label", { text: t("Setup") }), setup),
