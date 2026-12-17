@@ -5,7 +5,8 @@
 // the sound, the network and the battery, the time, and show desktop. Off by
 // default, in Settings → Island → Dock. On Windows (win.rs) and on GNOME
 // (linux.rs, through Ciel's GNOME Shell extension, where it can stand in for
-// the Ubuntu Dock); the window previews are Windows' only for now.
+// the Ubuntu Dock); the window previews are Windows' only for now. Not on
+// macOS yet (macos.rs: an empty dock that never shows).
 //
 // Nothing runs while it is off. While it shows on Windows, a hidden window of
 // its own (win.rs) waits in GetMessage: Explorer tells it when a window opens,
@@ -27,6 +28,8 @@ use tauri::AppHandle;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
@@ -36,6 +39,8 @@ mod win;
 
 #[cfg(target_os = "linux")]
 use linux as imp;
+#[cfg(target_os = "macos")]
+use macos as imp;
 #[cfg(windows)]
 use win as imp;
 
@@ -307,6 +312,8 @@ pub fn dock_region(window: tauri::WebviewWindow, hover: bool) {
     imp::region(hover);
     #[cfg(target_os = "linux")]
     imp::region(&window, hover);
+    #[cfg(target_os = "macos")]
+    let _ = (window, hover);
 }
 
 /// A click on an app of the row; `new_window` (a middle click) starts another.
@@ -406,6 +413,11 @@ pub fn dock_pin_move(app: AppHandle, id: String, to: usize) -> bool {
     {
         let _ = app;
         linux::pin_moved(&id, to)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (app, id, to);
+        false
     }
 }
 

@@ -12,6 +12,7 @@ import type { BotStateName } from "../core/layout";
 interface Animated {
   el: HTMLCanvasElement;
   draw(dt: number, t: number): void;
+  dispose?(): void;
   /** Pages are built before they are put in the window: dropped only once gone. */
   shown?: boolean;
   born?: number;
@@ -30,7 +31,10 @@ function loop(now: number) {
   for (const a of live) {
     if (!a.el.isConnected) {
       // Built but not shown yet: wait for it (a few seconds at most).
-      if (a.shown || now - (a.born ??= now) > 5000) live.delete(a);
+      if (a.shown || now - (a.born ??= now) > 5000) {
+        a.dispose?.();
+        live.delete(a);
+      }
       continue;
     }
     a.shown = true;
@@ -78,12 +82,14 @@ export function liveCloud(canvas: HTMLCanvasElement, color = cloudColor(), state
   engine.setState(state, true);
   canvas.addEventListener("click", () => engine.slap());
   let mouse: { x: number; y: number } | null = null;
-  window.addEventListener("pointermove", (e) => {
+  const pointerMoved = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
     mouse = { x: e.clientX - (r.left + r.width / 2), y: e.clientY - (r.top + r.height / 2) };
-  });
+  };
+  window.addEventListener("pointermove", pointerMoved);
   add({
     el: canvas,
+    dispose: () => window.removeEventListener("pointermove", pointerMoved),
     draw(dt) {
       const { w, h, ctx } = fit(canvas);
       if (!ctx || w === 0) return;
