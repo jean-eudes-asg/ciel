@@ -387,6 +387,10 @@ pub mod desktop {
     static ON: AtomicBool = AtomicBool::new(false);
     static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+    pub fn enabled() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+
     pub fn sync(app: &AppHandle, on: bool) {
         if ON.swap(on, Ordering::SeqCst) == on {
             return;

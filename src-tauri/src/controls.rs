@@ -1130,16 +1130,19 @@ mod platform {
 
     const BANNERS: [&str; 2] = ["org.gnome.desktop.notifications", "show-banners"];
 
-    /// GNOME's banners off, unless Ciel turned them off itself to show the
-    /// notifications in the island (notify.rs): that is not do not disturb.
+    /// When Ciel handles desktop notifications, its own DND switch controls
+    /// the cards independently of whether GNOME banners were already muted.
     pub fn dnd() -> Option<bool> {
+        if crate::notify::desktop::enabled() {
+            return None;
+        }
         let off = run("gsettings", &["get", BANNERS[0], BANNERS[1]])?.trim() == "false";
         Some(off && !crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists())
     }
 
     pub fn set_dnd(on: bool) {
         // Ciel showing the notifications keeps GNOME's banners off either way.
-        if crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists() {
+        if crate::notify::desktop::enabled() || crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists() {
             return;
         }
         ok("gsettings", &["set", BANNERS[0], BANNERS[1], if on { "false" } else { "true" }]);
