@@ -13,7 +13,7 @@ import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
 import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
-import type { ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, TimerItem, Weather } from "./tools";
+import type { BluetoothState, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
 
 export const IS_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -109,8 +109,8 @@ export const Bridge = {
    */
   /** The window's height while the island is open: the panel's, or more for a long notifications list. */
   setPanelHeight: (height: number) => call<void>("set_panel_height", { height }),
-  setIslandRect: (x: number, y: number, width: number, height: number, aside = false) =>
-    call<void>("set_island_rect", { x, y, width, height, aside }),
+  setIslandRect: (x: number, y: number, width: number, height: number, aside = false, origin?: [number, number]) =>
+    call<void>("set_island_rect", { x, y, width, height, aside, origin }),
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
@@ -119,7 +119,7 @@ export const Bridge = {
   fitZoom: (dpr: number) => call<boolean>("fit_zoom", { dpr }),
 
   /** Displays the island can be pinned to: `key` is what `settings.screen` stores. */
-  listMonitors: () => call<{ key: string; label: string }[]>("list_monitors"),
+  listMonitors: () => call<{ key: string; label: string; bounds: BootInfo["screen"]; work: BootInfo["screen"] }[]>("list_monitors"),
 
   openUrl: (url: string) => call<void>("open_url", { url }),
 
@@ -290,6 +290,7 @@ export const Bridge = {
   // ── Spotify (src-tauri/src/spotify.rs) ────────────────────────────────────
   /** Reads the player again (the card came on screen) and reports it. */
   spotifyRefresh: () => call<SpotifyState | null>("spotify_refresh"),
+  musicMeter: (on: boolean) => call<boolean>("music_meter", { on }),
   /** True when Spotify took it. `value`: seconds for seek, 0/1 for shuffle and repeat, 0…100 for volume. */
   spotifyControl: (action: SpotifyAction, value?: number) =>
     call<boolean>("spotify_control", { action, value: value ?? null }),
@@ -340,6 +341,11 @@ export const Bridge = {
   controlChoose: (what: string, id: string) => call<Controls>("control_choose", { what, id }),
   /** The buttons beside the controls (src-tauri/src/quick.rs): "screenshot", "lock", "powerOff"… */
   systemAction: (what: string) => call<boolean>("system_action", { what }),
+  bluetoothDevices: () => call<BluetoothState>("bluetooth_devices"),
+  bluetoothConnect: (id: string, connect: boolean) => call<boolean>("bluetooth_connect", { id, connect }),
+  statusItems: () => call<StatusItem[]>("status_items"),
+  statusMenu: (id: string, parent: number) => call<StatusEntry[]>("status_menu", { id, parent }),
+  statusClick: (id: string, action: number | null) => call<boolean>("status_click", { id, action }),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherOpen: (id: string) => call<boolean>("launcher_open", { id }),
   // ── The dock (src-tauri/src/dock) ──

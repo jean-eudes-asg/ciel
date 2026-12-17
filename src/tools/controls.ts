@@ -16,6 +16,8 @@ import { ICONS } from "../views/icons";
 import type { ViewActions } from "../views/views";
 import { N_, t, tl, type Msg } from "../i18n/i18n";
 import { Tools } from "./store";
+import { buildBluetooth } from "./bluetooth";
+import { buildStatusbar } from "./statusbar";
 import { dueText } from "./timers";
 import { throttle, toolSlider } from "./ui";
 import type { ToolPanel } from "./view";
@@ -60,7 +62,7 @@ const POWER_MODES: Record<PowerMode, { icon: string; label: string }> = {
 };
 
 /** The lists a tile opens in place of the tiles. */
-type Menu = "output" | "network" | "powerMode" | "power" | null;
+type Menu = "bluetooth" | "output" | "network" | "powerMode" | "power" | null;
 
 /** The power menu: the first click arms, the second does it. */
 const POWER: { id: string; icon: string; label: string; sure: boolean }[] = [
@@ -70,7 +72,7 @@ const POWER: { id: string; icon: string; label: string; sure: boolean }[] = [
   { id: "logOut", icon: ICONS.arrowUpRight, label: N_("Log out"), sure: true },
 ];
 
-export function buildControls(actions: ViewActions): ToolPanel {
+export function buildControls(actions: ViewActions, statusbar = false): ToolPanel {
   const apply = (c: Controls | null) => {
     if (c) {
       Tools.controls = c;
@@ -97,7 +99,9 @@ export function buildControls(actions: ViewActions): ToolPanel {
   const button = (icon: string, title: Msg, onClick: () => void, filled = false) =>
     h("button", { class: "ctl-round", title, onclick: onClick }, svg(icon, 14, filled ? {} : { stroke: 2 }));
   const powerButton = button(ICONS.power, tl("Power"), () => open("power"));
+  const tray = statusbar ? buildStatusbar(actions) : null;
   const top = h("div", { class: "ctl-top" },
+    tray?.header,
     battery, h("span", { class: "grow" }),
     button(ICONS.camera, tl("Screenshot"), () => system("screenshot")),
     button(ICONS.gear, tl("Settings"), () => system("settings"), true),
@@ -129,10 +133,12 @@ export function buildControls(actions: ViewActions): ToolPanel {
     actions.blip();
     set("wifi", Tools.controls?.wifi ? 0 : 1);
   }, () => openNetwork());
-  const bt = tile(ICONS.bluetooth, tl("Bluetooth"), () => {
-    actions.blip();
-    set("bluetooth", Tools.controls?.bluetooth ? 0 : 1);
-  });
+  const bt = State.os === "linux"
+    ? tile(ICONS.bluetooth, tl("Bluetooth"), () => open("bluetooth"), () => open("bluetooth"))
+    : tile(ICONS.bluetooth, tl("Bluetooth"), () => {
+      actions.blip();
+      set("bluetooth", Tools.controls?.bluetooth ? 0 : 1);
+    });
   const powerMode = tile(ICONS.gauge, tl("Power mode"), () => open("powerMode"), () => open("powerMode"));
   const night = tile(ICONS.moon, tl("Night light"), () => {
     actions.blip();
@@ -202,7 +208,7 @@ export function buildControls(actions: ViewActions): ToolPanel {
     listRows,
     listFoot,
   );
-  const main = h("div", { class: "ctl-main" }, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles, apps);
+  const main = h("div", { class: "ctl-main" }, tray?.el, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles, !tray && apps);
   const el = h("div", { class: "tool tool-controls" }, top, main, list);
 
   function row(icon: string, label: string, sub: string, on: boolean, onClick: () => void, cls = ""): HTMLElement {
@@ -217,12 +223,24 @@ export function buildControls(actions: ViewActions): ToolPanel {
     return h("button", { class: "tool-link", text: label, onclick: () => system(what) });
   }
 
+  const bluetooth = buildBluetooth(actions);
   let listKey = "";
   function paintList(c: Controls | null) {
+    if (menu !== "bluetooth" && listRows.firstChild === bluetooth.el) {
+      bluetooth.close();
+      listRows.replaceChildren();
+    }
     const key = JSON.stringify([menu, armed, c?.outputs, c?.connections, c?.powerMode, c?.powerModes]);
     if (key === listKey) return;
     listKey = key;
-    if (menu === "output") {
+    if (menu === "bluetooth") {
+      listTitle.textContent = t("Bluetooth devices");
+      if (listRows.firstChild !== bluetooth.el) {
+        listRows.replaceChildren(bluetooth.el);
+        bluetooth.show();
+      }
+      listFoot.replaceChildren(settingsLink(tl("Bluetooth settings"), "bluetoothSettings"));
+    } else if (menu === "output") {
       listTitle.textContent = t("Sound output");
       listRows.replaceChildren(...(c?.outputs ?? []).map((d) =>
         row(ICONS.speakerOn, d.name, "", d.default, () => {
@@ -299,14 +317,16 @@ export function buildControls(actions: ViewActions): ToolPanel {
       menu = null;
       armed = null;
       void Tools.refreshControls();
-      void Tools.refreshApps();
+      if (tray) tray.shown();
+      else void Tools.refreshApps();
     },
     sync() {
       const c = Tools.controls;
       el.classList.toggle("listing", menu != null);
       powerButton.classList.toggle("on", menu === "power");
       paintList(c);
-      paintApps();
+      if (tray) tray.sync();
+      else paintApps();
 
       const b = c?.battery;
       battery.style.display = b ? "" : "none";
@@ -344,7 +364,7 @@ export function buildControls(actions: ViewActions): ToolPanel {
       const ssid = net?.kind === "wifi" ? net.name : "";
       wifi.label.textContent = ssid || t("Wi-Fi");
       wifi.sub.textContent = ssid ? t("Connected") : c ? onOff(c.wifi) : "";
-      bt.el.style.display = c?.bluetooth == null ? "none" : "";
+      bt.el.style.display = c?.bluetooth == null && State.os !== "linux" ? "none" : "";
       bt.el.classList.toggle("on", !!c?.bluetooth);
       bt.sub.textContent = c ? onOff(c.bluetooth) : "";
 

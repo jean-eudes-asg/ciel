@@ -428,3 +428,44 @@ html[dir="rtl"] :is(.diff, .path, .keycap, input[type="password"], input[type="t
 button.keycap {
   cursor: pointer;
 }
+
+.cloud-shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+  flex: 1 1 340px;
+  max-width: 450px;
+}
+.row .cloud-shapes button {
+  overflow-wrap: anywhere;
+  position: relative;
+  height: auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 4px;
+  color: var(--text-2);
+  background: var(--surface);
+  border-color: var(--line);
+  font-size: 12px;
+  white-space: normal;
+}
+.cloud-shapes canvas {
+  width: min(65px, 90%);
+  height: auto;
+  filter: drop-shadow(0 2px 2px #1b35572e);
+}
+.row .cloud-shapes button[aria-pressed="true"] {
+  background: var(--raised-2);
+  border-color: var(--hi);
+  color: var(--text);
+}
+.cloud-shapes button[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-shapes canvas { transition: transform .2s ease; }
+  .cloud-shapes button:hover canvas { transform: translateY(-2px) rotate(-4deg); }
+}

@@ -194,6 +194,11 @@ test("the answer key's card changes in place: no new arrival, the answer whole",
   assert.match(card.pop.textContent, /Copy/);
   assert.deepEqual(arrived, ["answer-1"]);
   assert.ok(card.active);
+  assert.equal(card.hovered, false);
+  card.pop.fire("mouseenter");
+  assert.equal(card.hovered, true);
+  card.pop.fire("mouseleave");
+  assert.equal(card.hovered, false);
   // One that isn't showing changes nothing on the card.
   update({ id: "chrome-9", title: "Other", body: "x" });
   assert.doesNotMatch(card.pop.textContent, /Other/);

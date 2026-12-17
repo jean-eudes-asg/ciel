@@ -150,6 +150,8 @@ fn logical_origin(m: &Monitor) -> (i32, i32) {
 pub struct MonitorChoice {
     pub key: String,
     pub label: String,
+    pub work: ScreenInfo,
+    pub bounds: ScreenInfo,
 }
 
 pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
@@ -158,7 +160,20 @@ pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
         .iter()
         .map(|m| {
             let d = describe(m);
+            let area = m.work_area();
+            let scale = m.scale_factor();
             MonitorChoice {
+                bounds: ScreenInfo {
+                    x: d.x as f64, y: d.y as f64,
+                    width: d.w as f64, height: d.h as f64, scale,
+                },
+                work: ScreenInfo {
+                    x: area.position.x as f64 / scale,
+                    y: area.position.y as f64 / scale,
+                    width: area.size.width as f64 / scale,
+                    height: area.size.height as f64 / scale,
+                    scale,
+                },
                 key: d.key(),
                 label: crate::i18n::tf(
                     "{name} — {width}×{height} at {x},{y}",
@@ -453,6 +468,14 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, gate: &PollGate) {
     // sits under it, hidden: start below the panel instead.
     #[cfg(target_os = "linux")]
     let y = if platform::is_layer_surface() { y } else { m.work_area().position.y.max(y) };
+
+    // Preserve the floating window's origin across panel height changes.
+    let floating = !gate.uses_strip() && app.state::<crate::Shared>().settings.lock().unwrap().island_shape == "floating";
+    let (x, y) = if floating {
+        win.outer_position().map(|p| (p.x, p.y)).unwrap_or((x, y))
+    } else {
+        (x, y)
+    };
 
     // GTK never sizes a non-resizable window below its natural size (200 px
     // here), so on Linux the 6 px wake strip would stay a 200 px block. tao

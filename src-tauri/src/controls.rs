@@ -1204,16 +1204,19 @@ mod platform {
 
     const BANNERS: [&str; 2] = ["org.gnome.desktop.notifications", "show-banners"];
 
-    /// GNOME's banners off, unless Ciel turned them off itself to show the
-    /// notifications in the island (notify.rs): that is not do not disturb.
+    /// When Ciel handles desktop notifications, its own DND switch controls
+    /// the cards independently of whether GNOME banners were already muted.
     pub fn dnd() -> Option<bool> {
+        if crate::notify::desktop::enabled() {
+            return None;
+        }
         let off = run("gsettings", &["get", BANNERS[0], BANNERS[1]])?.trim() == "false";
         Some(off && !crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists())
     }
 
     pub fn set_dnd(on: bool) {
         // Ciel showing the notifications keeps GNOME's banners off either way.
-        if crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists() {
+        if crate::notify::desktop::enabled() || crate::platform::config_dir().join(crate::notify::BANNERS_MARKER).exists() {
             return;
         }
         ok("gsettings", &["set", BANNERS[0], BANNERS[1], if on { "false" } else { "true" }]);
@@ -1271,14 +1274,7 @@ mod platform {
         // The radio says "enabled" on a computer without Wi-Fi: a device of that kind first.
         let has_wifi = run("nmcli", &["-t", "-f", "TYPE", "device"]).is_some_and(|o| o.lines().any(|l| l == "wifi"));
         let wifi = if has_wifi { run("nmcli", &["radio", "wifi"]).map(|o| o.trim() == "enabled") } else { None };
-        // bluetoothctl waits for bluetoothd for ever: not without an adapter, and never long.
-        let has_bt = std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some());
-        let bt = has_bt
-            .then(|| run("timeout", &["2", "bluetoothctl", "show"]))
-            .flatten()
-            .filter(|o| o.contains("Controller"))
-            .map(|o| o.contains("Powered: yes"));
-        (wifi, bt)
+        (wifi, crate::bluetooth::powered())
     }
 
     pub fn set_wifi(on: bool) -> bool {

@@ -6,6 +6,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Added
 
+- Choose Floating island in General settings to drag or flick Ciel across
+  displays. Pick a cloud shape, color and opacity. The cloud shows the time
+  and notification count and reacts to weather, music and agent requests.
 - The small island moves out of the way when the pointer comes from below or
   the side, so you can click a tab or title bar underneath. Push the pointer
   against the top edge to bring it back. Alt over the island also moves it
@@ -16,6 +19,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 - On GNOME, turn on « Ciel's window animations » in the dock settings and windows
   grow from their dock icon when they open and go back into it when minimized
   or closed. Install version 8 or later of Ciel's GNOME extension from Settings.
+- Open OS Statusbar for system controls, the calendar and notifications.
+  On Linux, open tray menus and connect or disconnect paired Bluetooth devices.
 - Setup shows when Ciel last heard from each agent and which project it was
   working in.
 
@@ -35,6 +40,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Fixed
 
+- GNOME banner preferences no longer mute notification cards in Ciel.
+  A hidden top bar stays hidden when leaving fullscreen.
 - Linux: « OK Ciel » kept quiet for good after the sound server restarted,
   as it may when the computer wakes from sleep: no brief, nothing said when
   an agent finished, and « OK Ciel » no longer heard. Ciel opens the

@@ -147,7 +147,7 @@ class PanelHider {
         const box = layout.panelBox;
         // As layout.js adds it, but without the room kept for it when hidden.
         layout.removeChrome(box);
-        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: true});
+        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: !hidden});
         if (hidden) {
             this._overview = [
                 Main.overview.connect('showing', () => box.show()),
