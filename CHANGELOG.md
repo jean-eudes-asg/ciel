@@ -6,6 +6,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Added
 
+- Choose Floating island in General settings to drag or flick Ciel across
+  displays. Pick a cloud shape, color and opacity. The cloud shows the time
+  and notification count and reacts to weather, music and agent requests.
 - The small island moves out of the way when the pointer comes from below or
   the side, so you can click a tab or title bar underneath. Push the pointer
   against the top edge to bring it back. Alt over the island also moves it

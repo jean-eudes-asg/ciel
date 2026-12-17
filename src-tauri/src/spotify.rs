@@ -470,6 +470,35 @@ fn emit_state(app: &AppHandle, state: &PlayerState) {
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
+/// Only the floating pet needs this. Send levels from the speaker monitor, never samples.
+#[tauri::command]
+pub async fn music_meter(window: tauri::WebviewWindow, on: bool) -> bool {
+    use crate::speech::audio::{BandMeter, Capture, Source};
+    use tauri::Emitter;
+    static STREAM: std::sync::Mutex<Option<Capture>> = std::sync::Mutex::new(None);
+    if window.label() != crate::island::WINDOW_LABEL {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut stream = STREAM.lock().unwrap();
+        if !on {
+            *stream = None;
+        } else if stream.is_none() {
+            let mut meter = BandMeter::default();
+            let mut scaled = Vec::new();
+            *stream = Capture::start(Source::SystemMeter, move |samples| {
+                // The speech meter expects much quieter input than mastered music.
+                scaled.clear();
+                scaled.extend(samples.iter().map(|s| s * 0.02));
+                if meter.feed(&scaled) {
+                    let _ = window.emit_to(crate::island::WINDOW_LABEL, "music-bands", meter.levels);
+                }
+            }).ok();
+        }
+        stream.is_some()
+    }).await.unwrap_or(false)
+}
+
 /// The player as it is now, read again from Spotify (the card coming on
 /// screen: seeks made in Spotify's own window are never signalled).
 #[tauri::command]

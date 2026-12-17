@@ -30,6 +30,11 @@ import { buildNotificationCard, type NotificationCard } from "./notifications";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
 import { islandHover, isAside, type IslandHover } from "./step-aside";
+import { CLOUD_W, CLOUD_H, FloatingIsland, placement } from "./floating";
+import { StandbyCloud } from "./standby";
+import { Sessions } from "../core/sessions";
+import { moodName } from "../core/mood";
+import { t } from "../i18n/i18n";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -109,6 +114,14 @@ export class Island {
   /** The window's height, as last asked of Rust: the panel's, or more for a long list. */
   private panelH = PANEL_H;
   private wasRoomy = false;
+  private floating: FloatingIsland | null = null;
+  private origin: [number, number] | undefined;
+  private floatHover = 0;
+  private cloud = new StandbyCloud();
+
+  private get standby() {
+    return !!this.floating && State.mode === "compact" && !this.flowStrip.active;
+  }
   /** Where the sky island's islets sit: beside it folded, under it open. */
   private isletsLeft = h("div", { class: "islets left" });
   private isletsRight = h("div", { class: "islets right" });
@@ -172,9 +185,9 @@ export class Island {
     window.addEventListener("resize", onResize);
   }
 
-  private pushRect() {
+  private pushRect(origin?: [number, number]) {
     const { x, y, w, h } = this.pushedRect;
-    void Bridge.setIslandRect(x, y, w, h, isAside(this.hover));
+    void Bridge.setIslandRect(x, y, w, h, isAside(this.hover), origin);
   }
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
@@ -364,10 +377,11 @@ export class Island {
       () => {
         // A notification: the island slides out for it, and Ciel looks up.
         if (State.mode === "hidden") this.revealSilently();
-        this.engine.triggerEmote("surprised");
+        if (!this.floating && !State.pendingApproval) this.engine.triggerEmote("surprised");
         Sound.play("blip");
       },
     );
+    this.notes.pop.addEventListener("mouseleave", () => this.ensureRunning());
     this.countdown = h("div", { id: "countdown" });
     this.clock = h("div", { id: "island-clock" }, this.flip.el);
     this.noteStack = buildNoteStack();
@@ -423,6 +437,7 @@ export class Island {
       this.clipEl,
       this.botGlow,
       this.botCanvas,
+      this.cloud.el,
       this.miniGrid,
       this.clock,
       this.liveChip.el,
@@ -487,7 +502,8 @@ export class Island {
   }
 
   launch() {
-    this.fsm.launch();
+    if (this.floating) this.fsm.forcePetit();
+    else this.fsm.launch();
   }
 
   // ── Mode / view ─────────────────────────────────────────────────────────────
@@ -816,6 +832,10 @@ export class Island {
     if (State.mode === "expanded" && State.view === "notifications") h = this.inboxH;
     if (State.mode === "expanded" && State.view === "tools" && TALL_TOOLS.includes(Tools.tab)) h = TALL_TOOL_H;
     if (State.mode === "expanded" && State.view === "agents") h = sessionsHeight();
+    if (this.floating) {
+      if (this.standby) return { w: CLOUD_W, h: CLOUD_H, r: 40 };
+      return { w, h, r: State.mode === "expanded" ? SKY_EXPANDED_CORNER : h / 2 };
+    }
     if (this.sky) {
       // A pill at rest, rounder corners open, and a dot before it is gone.
       if (State.mode === "hidden") return { w: SKY_DOT, h: SKY_DOT, r: SKY_DOT / 2 };
@@ -886,8 +906,7 @@ export class Island {
     const r = this.radius.value;
     this.islandEl.style.width = `${w}px`;
     this.islandEl.style.height = `${hh}px`;
-    this.islandEl.style.borderRadius = this.sky ? `${r}px` : `0 0 ${r}px ${r}px`;
-    this.islandEl.style.top = `${this.gap}px`;
+    this.islandEl.style.borderRadius = this.sky || this.floating ? `${r}px` : `0 0 ${r}px ${r}px`;
     // These follow the island as it resizes, so they belong here rather than in
     // the state-driven DOM sync.
     // In the sky island the little clouds are an islet of their own (style.css places it).
@@ -904,11 +923,22 @@ export class Island {
     const rh = extra ? Math.max(hh, extra.h) : hh;
     // The gap above a floating island counts as the island: the pointer crosses
     // it coming down from the edge, and must not be taken for having left.
-    const rect = { x: (this.panelWidth - rw) / 2, y: 0, w: rw, h: rh + this.gap + this.isletDrop() };
+    const f = this.floating;
+    // The notification extends above the cloud. Keep the resting point fixed
+    // unless the whole group needs to shift inside a screen edge.
+    const above = this.standby && extra ? rh - hh : 0;
+    const anchor = f && above ? { x: f.spot.x, y: f.spot.y - above / 2 } : f?.spot;
+    const pos = f?.areas.length && anchor ? placement(anchor, f.areas, rw, rh, this.panelH, this.standby && w === CLOUD_W && hh === CLOUD_H) : null;
+    const cx = pos?.x ?? this.panelWidth / 2;
+    this.islandEl.style.left = pos ? `${cx}px` : "50%";
+    this.islandEl.style.top = `${(pos?.y ?? this.gap) + above}px`;
+    const rect = { x: cx - rw / 2, y: pos?.y ?? 0, w: rw, h: rh + this.gap + this.isletDrop() };
+    const moved = pos && (pos.left !== this.origin?.[0] || pos.top !== this.origin[1]);
+    this.origin = pos ? [pos.left, pos.top] : undefined;
     const p = this.pushedRect;
-    if (Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
+    if (moved || Math.abs(p.y - rect.y) > 0.5 || Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
       this.pushedRect = rect;
-      this.pushRect();
+      this.pushRect(moved ? this.origin : undefined);
     }
   }
 
@@ -917,7 +947,8 @@ export class Island {
    * goes back to the panel's size once the island has shrunk.
    */
   private syncPanel(islandH: number, atRest: boolean) {
-    const want = panelHeightFor(islandH);
+    const note = this.standby ? this.notes.hitBox() : null;
+    const want = panelHeightFor(note ? Math.max(islandH, note.h + 24) : islandH);
     if (want > this.panelH || (atRest && want < this.panelH)) {
       this.panelH = want;
       void Bridge.setPanelHeight(want);
@@ -943,6 +974,10 @@ export class Island {
   private islandRect(): { x: number; y: number; w: number; h: number } {
     const w = this.width.value;
     const hh = this.height.value;
+    if (this.floating && this.origin) {
+      const r = this.pushedRect;
+      return { x: r.x + (r.w - w) / 2, y: r.y + (this.standby ? r.h - hh : 0), w, h: hh };
+    }
     return { x: (this.panelWidth - w) / 2, y: this.gap, w, h: hh };
   }
 
@@ -978,8 +1013,43 @@ export class Island {
       if (State.mode === "hidden") this.fsm.mouseEntered();
     });
 
+    this.islandEl.addEventListener("pointerdown", (e) => {
+      const f = this.floating;
+      if (!f?.areas.length || !e.isPrimary || e.button !== 0) return;
+      if (State.mode === "expanded" && !this.isBotHit(e.clientX, e.clientY)) return;
+      if ((e.target as Element).closest("button, input, a, textarea, [role=button], .note-pop")) return;
+      e.preventDefault();
+      window.clearTimeout(this.floatHover);
+      this.fsm.userInteracted();
+      Sound.resume();
+      State.lastActivity = performance.now();
+      this.islandEl.setPointerCapture(e.pointerId);
+      f.start(e, State.mode === "expanded");
+    });
+    this.islandEl.addEventListener("pointermove", (e) => {
+      const f = this.floating;
+      if (!f || !this.islandEl.hasPointerCapture(e.pointerId)) return;
+      f.move(e);
+      if (f.dragging && State.mode === "expanded") this.collapse();
+      this.ensureRunning();
+    });
+    const release = (e: PointerEvent) => {
+      const f = this.floating;
+      if (!f) return;
+      const drag = f.dragging;
+      if (f.release(e, e.type !== "pointerup")) {
+        if (State.mode === "expanded") this.collapse();
+        else this.fsm.click();
+      }
+      if (drag) this.ensureRunning();
+    };
+    this.islandEl.addEventListener("pointerup", release);
+    this.islandEl.addEventListener("lostpointercapture", release);
+    this.islandEl.addEventListener("pointercancel", release);
+
     this.islandEl.addEventListener("mousedown", (e) => {
       if (isAside(this.hover)) return;
+      if (this.floating && State.mode !== "expanded") return;
       Sound.resume();
       State.lastActivity = performance.now();
       // A click makes a hover-opened island an ordinary open one.
@@ -1094,11 +1164,22 @@ export class Island {
     }
 
     const wasIn = this.wasInIsland;
-    const hit = State.mode === "compact" && State.settings.stepAside && !State.pendingApproval && !this.notes.active
+    const stepAside = !this.floating && State.settings.stepAside;
+    const hit = State.mode === "compact" && stepAside && !State.pendingApproval && !this.notes.active
       ? this.pushedRect : rect;
     this.setHover(islandHover(this.hover, hit, { x, y, altPressed, screenTop },
-      State.mode, State.settings.stepAside, !!State.pendingApproval, this.notes.active));
-    if (this.wasInIsland && !wasIn) {
+      State.mode, stepAside, !!State.pendingApproval, this.notes.active));
+    const inIsland = this.wasInIsland;
+    if (!inIsland) window.clearTimeout(this.floatHover);
+    if (inIsland && !wasIn && this.floating && State.mode === "compact") {
+      if (!this.floating.active && this.fsm.openOnHover) {
+        this.floatHover = window.setTimeout(() => {
+          if (this.floating && !this.floating.active && this.wasInIsland && State.mode === "compact") {
+            this.fsm.mouseEntered();
+          }
+        }, 320);
+      }
+    } else if (inIsland && !wasIn) {
       if (this.fsm.state === "ciel") this.greeting.hover();
       this.fsm.mouseEntered();
     }
@@ -1124,7 +1205,7 @@ export class Island {
 
   /** The greeting and the drop sequence draw a Ciel of their own: not that one. */
   private canDragOut(): boolean {
-    if (State.mode === "hidden" || !this.desktop.canPickUp()) return false;
+    if (this.floating || State.mode === "hidden" || !this.desktop.canPickUp()) return false;
     return !(State.mode === "expanded" && (State.view === "greeting" || this.uploadActive));
   }
 
@@ -1198,6 +1279,12 @@ export class Island {
     const dt = Math.min(0.05, (nowMs - this.lastFrame) / 1000);
     this.lastFrame = nowMs;
 
+    const f = this.floating;
+    const flying = f?.flying;
+    const free = this.standby && !this.wasInIsland && !this.notes.hovered &&
+      !State.paused && !State.fileDragOver && !this.cloud.reduced.matches;
+    const moving = f?.step(nowMs, free);
+    if (flying && !f.flying) this.cloud.land();
     this.width.step(dt, nowMs);
     this.height.step(dt, nowMs);
     this.radius.step(dt, nowMs);
@@ -1227,6 +1314,9 @@ export class Island {
         gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.greeting.draw(gctx);
       }
+    } else if (f && this.standby) {
+      const looking = this.wasInIsland && !f.active;
+      this.cloud.step(dt, looking ? this.lookX() : 0, looking ? this.lookY() : 0, f, looking);
     } else {
       // Kept running even while the drop canvas is up, so the island's own Ciel
       // is already in the right place the moment the canvas fades out.
@@ -1256,9 +1346,9 @@ export class Island {
       ? settling
       : settling ||
         !this.botCx.settled || !this.botCy.settled || !this.botSize.settled ||
-        greetingActive || this.engine.busy || UploadSeq.isActive || viewAnimating;
+        greetingActive || (this.standby ? this.cloud.busy : this.engine.busy) || UploadSeq.isActive || viewAnimating;
 
-    if (busy) {
+    if (busy || moving || f?.drifting) {
       requestAnimationFrame(this.frame);
     } else {
       this.running = false;
@@ -1268,6 +1358,11 @@ export class Island {
 
   private updateBotTargets() {
     const p = botPosition(State.mode, State.view, this.height.value, State.uploadProgress);
+    if (this.standby) {
+      p.cx = this.width.value / 2;
+      p.cy = this.height.value / 2;
+      p.opacity = 0;
+    }
     this.botCx.target = p.cx;
     this.botCy.target = p.cy;
     this.botSize.target = p.diameter / 0.6;
@@ -1275,7 +1370,7 @@ export class Island {
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     // The drop canvas draws its own Ciel; two of them would overlap. Out on the
     // desktop, he isn't here at all.
-    const away = State.cloudOnDesktop;
+    const away = State.cloudOnDesktop && !this.floating;
     const visible = p.opacity > 0 && !greetingActive && !this.uploadActive && !away;
     this.botCanvas.style.opacity = visible ? "1" : "0";
 
@@ -1365,7 +1460,7 @@ export class Island {
   }
 
   private lookY(): number {
-    return -Math.tanh((State.mouse.y - this.gap - this.botCy.value) / 200);
+    return -Math.tanh((State.mouse.y - this.islandRect().y - this.botCy.value) / 200);
   }
 
   private updateCountdown(nowMs: number) {
@@ -1429,6 +1524,7 @@ export class Island {
     // the row, and the answer key's cards show under it meanwhile.
     this.flowStrip.sync(State.mode === "compact");
     const dictating = this.flowStrip.active;
+    this.cloud.music(this.standby && !State.paused && State.spotifyPlaying);
     const calling = this.flowStrip.calling;
     this.notes.sync(State.mode === "compact" && (!dictating || calling), calling);
     const busy = dictating || this.notes.active;
@@ -1463,7 +1559,7 @@ export class Island {
     // The folded island's own clock, in its middle. Open, the header has the
     // time in its row (views.ts buildHeader), clear of the icons.
     // On its own islet, what is going on no longer takes the time's place.
-    this.syncClock(State.mode === "compact" && !busy && (!liveShown || this.sky));
+    this.syncClock(this.standby || (!this.floating && State.mode === "compact" && !busy && (!liveShown || this.sky)));
     this.isletsBelow.classList.toggle("on", this.sky && live && State.view === "overview");
     this.noteStack.sync(State.mode === "compact" && !busy);
     // The microphones just went off, a timer rang: the folded island comes out to say so.
@@ -1475,22 +1571,43 @@ export class Island {
     this.planRings.sync();
     if (busy) this.planRings.el.classList.remove("on");
     this.planRings.el.style.right = this.sky ? "" : `${showGrid && State.otherTasks.length ? 62 : 14}px`;
-    // The folded sky island is narrower while nothing writes across it.
+    // The folded shapes make room for dictation and notification cards.
     const roomy = this.flowStrip.active || this.notes.active;
-    if (this.sky && State.mode === "compact" && roomy !== this.wasRoomy) this.animateGeometry(!roomy);
+    if ((this.sky || this.floating) && State.mode === "compact" && roomy !== this.wasRoomy) this.animateGeometry(!roomy);
     this.wasRoomy = roomy;
+    let mood = State.effectiveState;
+    if (State.pendingApproval) mood = State.pendingApproval.questions ? "question" : "approval";
+    if (this.floating && State.mode === "compact") {
+      const session = Sessions.rows(State.pendingApproval, Date.now())[0];
+      const active = session?.phase === "working" || session?.phase === "asking";
+      if (active && !State.pendingApproval) {
+        const state = State.tasks.find(task => task.id === session.pillId)?.state;
+        mood = state === "thinking" || state === "searching" ? state : "working";
+      } else if (mood === "idle" || mood === "sleeping") {
+        mood = State.tasks.find((task) => ["working", "thinking", "searching"].includes(task.state))?.state ?? mood;
+      }
+      const timer = this.liveChip.live?.kind === "timer" || this.liveChip.live?.kind === "rang";
+      const idle = mood === "idle" || mood === "sleeping" || mood === "dizzy";
+      const kind = dictating ? "overlay" : !idle ? "status" : timer ? "timer" : "idle";
+      this.cloud.expression(State.pendingApproval, this.notes.active, State.notifications.length);
+      const agent = active || (session && session.pillId === State.focusTask?.id) ? session.agent + " · " : "";
+      const label = mood === "approval" ? t("Permission") : mood === "question" ? t("Reply") : moodName(mood);
+      this.cloud.status.textContent = kind === "status" ? agent + label : "";
+      this.islandEl.dataset.standby = kind;
+    }
 
     syncMiniBotStates(State.tasks);
-    this.engine.setState(State.effectiveState);
+    this.engine.setState(mood);
   }
 
   /** The time in the middle of the island, redrawn on the minute while it shows. */
   private syncClock(on: boolean) {
-    this.clock.style.opacity = on ? "1" : "0";
+    this.clock.style.opacity = on && !this.standby ? "1" : "0";
     window.clearTimeout(this.clockTimer);
     if (!on) return;
     const now = new Date();
-    this.flip.set(now);
+    if (this.standby) this.cloud.sync(now, State.settings, State.notifications.length, Tools.weather);
+    else this.flip.set(now);
     this.clockTimer = window.setTimeout(() => this.syncClock(true), 60_000 - (now.getTime() % 60_000));
   }
 
@@ -1500,7 +1617,7 @@ export class Island {
    * show when it does, but don't keep it: they may stay off for hours.)
    */
   private mustStay(): boolean {
-    return this.flowStrip.active || this.notes.active || this.reply.active || State.notifications.length > 0 || this.liveHolds();
+    return !!this.floating || this.flowStrip.active || this.notes.active || this.reply.active || State.notifications.length > 0 || this.liveHolds();
   }
 
   /** What the live chip would show holds the island (asked whatever the mode). */
@@ -1517,6 +1634,21 @@ export class Island {
     State.notify();
   }
 
+  async refreshScreens() {
+    const f = this.floating;
+    if (!f) return;
+    const monitors = await Bridge.listMonitors();
+    if (!monitors?.length || f !== this.floating) return;
+    const initial = !f.areas.length;
+    const selected = monitors.find((m) => m.key === State.settings.screen);
+    const home = selected?.work ?? monitors.find((m) =>
+      window.screenX >= m.work.x && window.screenX < m.work.x + m.work.width &&
+      window.screenY >= m.work.y && window.screenY < m.work.y + m.work.height)?.work ?? monitors[0].work;
+    f.screens(monitors.map((m) => ({ ...m.bounds, work: m.work })), home, initial);
+    this.origin = undefined;
+    this.ensureRunning();
+  }
+
   /** Applies settings coming from Rust at boot. */
   applySettings() {
     Sound.setEnabled(State.settings.soundEnabled);
@@ -1526,9 +1658,18 @@ export class Island {
     setClockFormat(State.settings.clockFormat);
     applyTheme(State.settings.islandTheme ?? "black");
     // A change of shape is animated like any other change of size.
-    const shape = this.sky ? "sky" : "notch";
+    const shape = State.settings.islandShape ?? "notch";
     if (this.islandEl.dataset.shape !== shape) {
       this.islandEl.dataset.shape = shape;
+      delete this.islandEl.dataset.standby;
+      window.clearTimeout(this.floatHover);
+      this.floating = shape === "floating" ? new FloatingIsland() : null;
+      this.origin = undefined;
+      if (this.floating) {
+        if (isAside(this.hover)) this.setHover("outside");
+        void this.refreshScreens();
+        if (!State.paused) this.revealSilently();
+      }
       // What the notch carries inside it, the sky island sets down beside it:
       // the other agents and the notifications to its left, what is going on
       // now (a timer, the microphones, rain, a song) and the plans to its right.
@@ -1537,6 +1678,7 @@ export class Island {
         this.isletsRight.append(this.liveChip.el, this.planRings.el, this.planRings.pop);
       } else {
         this.planRings.pop.before(this.miniGrid, this.noteStack.el, this.liveChip.el, this.planRings.el);
+        if (this.floating) this.cloud.el.append(this.liveChip.el);
         this.isletsLeft.before(this.planRings.pop);
       }
       this.isletsBelow.dataset.sky = this.sky ? "1" : "0";

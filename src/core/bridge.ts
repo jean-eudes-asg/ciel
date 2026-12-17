@@ -109,8 +109,8 @@ export const Bridge = {
    */
   /** The window's height while the island is open: the panel's, or more for a long notifications list. */
   setPanelHeight: (height: number) => call<void>("set_panel_height", { height }),
-  setIslandRect: (x: number, y: number, width: number, height: number, aside = false) =>
-    call<void>("set_island_rect", { x, y, width, height, aside }),
+  setIslandRect: (x: number, y: number, width: number, height: number, aside = false, origin?: [number, number]) =>
+    call<void>("set_island_rect", { x, y, width, height, aside, origin }),
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
@@ -119,7 +119,7 @@ export const Bridge = {
   fitZoom: (dpr: number) => call<boolean>("fit_zoom", { dpr }),
 
   /** Displays the island can be pinned to: `key` is what `settings.screen` stores. */
-  listMonitors: () => call<{ key: string; label: string }[]>("list_monitors"),
+  listMonitors: () => call<{ key: string; label: string; bounds: BootInfo["screen"]; work: BootInfo["screen"] }[]>("list_monitors"),
 
   openUrl: (url: string) => call<void>("open_url", { url }),
 
@@ -290,6 +290,7 @@ export const Bridge = {
   // ── Spotify (src-tauri/src/spotify.rs) ────────────────────────────────────
   /** Reads the player again (the card came on screen) and reports it. */
   spotifyRefresh: () => call<SpotifyState | null>("spotify_refresh"),
+  musicMeter: (on: boolean) => call<boolean>("music_meter", { on }),
   /** True when Spotify took it. `value`: seconds for seek, 0/1 for shuffle and repeat, 0…100 for volume. */
   spotifyControl: (action: SpotifyAction, value?: number) =>
     call<boolean>("spotify_control", { action, value: value ?? null }),
