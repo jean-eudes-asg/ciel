@@ -4,7 +4,7 @@
 import { Tracked, Spring, clamp } from "../core/anim";
 import { applyTheme, onWhite } from "../core/theme";
 import { buildReplyBubble, type ReplyBubble } from "./reply";
-import { Bridge, IS_TAURI, onDragDrop } from "../core/bridge";
+import { Bridge, emitToWindow, IS_TAURI, onDragDrop } from "../core/bridge";
 import {
   EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W, ISLET_GAP, SKY_COMPACT_W, SKY_DOT, SKY_EXPANDED_CORNER, SKY_GAP,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
@@ -58,6 +58,8 @@ const ASIDE_SLIDE_MS = 150;
 
 const modeOrder = (m: IslandMode) => (m === "hidden" ? 0 : m === "compact" ? 1 : 2);
 
+export type PetCue = "squint" | "returning" | "blink" | "plip" | "splash" | "slurp" | "patter" | "phew" | "gulp";
+
 export class Island {
   readonly fsm = new IslandStateMachine();
   /** Ciel on the desktop: his life cycle and the drag out of the island. */
@@ -74,6 +76,20 @@ export class Island {
   private miniGrid!: HTMLElement;
   private planRings!: PlanRings;
   private flowStrip!: FlowStrip;
+  onPetAudio?: () => void;
+  onPetActivity?: (finished: boolean) => void;
+  get petAudio() { return this.flowStrip.audio; }
+
+  private glance?: { x: number; y: number; until: number };
+  petLanded([x, y]: [number, number]) {
+    if (State.mode === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    this.glance = { x: x + this.panelWidth / 2, y, until: performance.now() + 620 };
+    this.ensureRunning();
+  }
+
+  private visited(id: string, sessionId?: string | null) {
+    if (State.petVisible && sessionId != null) void emitToWindow("pet", "pet-visited", id + ":" + sessionId);
+  }
   private notes!: NotificationCard;
   private countdown!: HTMLElement;
   private clock!: HTMLElement;
@@ -272,14 +288,16 @@ export class Island {
       foldApproval: () => this.foldApproval(),
       setFocus: (id, sessionId) => {
         State.setFocus(id, sessionId);
+        this.visited(id, sessionId);
         Sound.play("blip");
         // A pill with a waiting request opens on its card: going back to it
         // after looking at another pill brings the card up again.
         const req = State.pendingApproval;
         if (req?.pillId === id && (sessionId === undefined || req.sessionId === sessionId)) this.setView(req.questions ? "question" : "approval");
       },
-      openTerminal: () => {
-        const task = State.focusTask;
+      openTerminal: (session) => {
+        const task = session ?? State.focusTask;
+        if (task) this.visited(task.id, task.sessionId);
         // Sessions from the Claude desktop app live there, not in a terminal.
         if (task?.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else void Bridge.openSession(task?.sessionId ?? null, task?.sessionCwd ?? null);
@@ -296,6 +314,7 @@ export class Island {
           integration_notion: "https://notion.so",
           integration_calcom: "https://app.cal.com/bookings",
         };
+        if (task.sessionId) this.visited(task.id, task.sessionId);
         if (task.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else if (task.id === "integration_claude" || task.sessionId) {
           void Bridge.openSession(task.sessionId ?? null, task.sessionCwd ?? null);
@@ -359,6 +378,7 @@ export class Island {
     this.miniGrid = h("div", { id: "mini-grid" });
     this.planRings = buildPlanRings();
     this.flowStrip = buildFlowStrip(() => this.onOverlayChange());
+    this.flowStrip.onAudioChange = () => this.onPetAudio?.();
     this.notes = buildNotificationCard(
       () => this.onOverlayChange(),
       () => {
@@ -622,6 +642,28 @@ export class Island {
     this.fsm.pinned = false;
     // The countdown the pin held back starts now, if the mouse is elsewhere.
     if (!this.wasInIsland) this.fsm.mouseLeft();
+  }
+
+  petCue(cue: PetCue) {
+    if (cue === "gulp" || cue === "phew" || cue === "plip" || cue === "splash" || cue === "slurp" || cue === "patter") {
+      if (cue === "phew") Sound.play("yawn", 1.65);
+      else Sound.play(cue);
+      // Braking can wake the audio context while the island is asleep.
+      if (!this.running) window.setTimeout(() => { if (!this.running) Sound.idle(); }, 400);
+      return;
+    }
+    if (State.paused) return;
+    if (State.mode === "hidden") this.revealSilently();
+    if (cue === "squint") this.engine.triggerEmote("squint", 0.34);
+    if (cue === "blink") {
+      this.engine.blink();
+      // The smiling eyes are arcs, so let the eyelids close first.
+      window.setTimeout(() => {
+        this.engine.triggerEmote("happy", 0.7);
+        this.ensureRunning();
+      }, 140);
+    }
+    this.ensureRunning();
   }
 
   // ── Keyboard shortcuts (island/shortcuts.ts) ────────────────────────────────
@@ -1219,6 +1261,7 @@ export class Island {
     this.botCy.step(dt);
     this.botSize.step(dt);
 
+    if (this.glance && (State.mode === "hidden" || nowMs >= this.glance.until)) this.glance = undefined;
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     if (greetingActive) {
       const gctx = this.greetingCanvas.getContext("2d");
@@ -1256,7 +1299,7 @@ export class Island {
       ? settling
       : settling ||
         !this.botCx.settled || !this.botCy.settled || !this.botSize.settled ||
-        greetingActive || this.engine.busy || UploadSeq.isActive || viewAnimating;
+        greetingActive || !!this.glance || this.engine.busy || UploadSeq.isActive || viewAnimating;
 
     if (busy) {
       requestAnimationFrame(this.frame);
@@ -1361,11 +1404,11 @@ export class Island {
   private lookX(): number {
     const rect = this.islandRect();
     const botScreenX = rect.x + this.botCx.value;
-    return Math.tanh((State.mouse.x - botScreenX) / 260);
+    return Math.tanh(((this.glance ?? State.mouse).x - botScreenX) / 260);
   }
 
   private lookY(): number {
-    return -Math.tanh((State.mouse.y - this.gap - this.botCy.value) / 200);
+    return -Math.tanh(((this.glance ?? State.mouse).y - this.gap - this.botCy.value) / 200);
   }
 
   private updateCountdown(nowMs: number) {

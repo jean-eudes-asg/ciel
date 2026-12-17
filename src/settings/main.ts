@@ -230,6 +230,7 @@ function toolsSection(): HTMLElement {
   ];
 
   return h("section", {},
+    row(t("Let the pet roam"), toggle(settings.petRoam, (v) => { settings.petRoam = v; void save(); })),
     h("h2", {}, h("span", { text: t("Clipboard") })), ...clipboard,
     h("h2", {}, h("span", { text: t("Music") })), ...lyrics,
     h("h2", {}, h("span", { text: t("Weather") })), ...weather,

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ciel</title>
+    <style>
+      body.preview {
+        background: radial-gradient(ellipse at 18% 115%, #909abb, transparent 63%),
+          linear-gradient(145deg, #192540, #475b85);
+      }
+      .island {
+        margin: auto;
+        width: 160px;
+        height: 32px;
+        border-radius: 0 0 20px 20px;
+        background: #080d19;
+      }
+      body > nav {
+        position: absolute;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        width: max-content;
+        max-width: min(96%, 850px);
+        gap: 5px;
+      }
+      body > nav button, .poses button {
+        font: 600 14px system-ui, sans-serif;
+        color: #f6faff;
+        background: #152442;
+        border: 1px solid #b7e7ff5e;
+        padding: 7px 13px;
+        border-radius: 22px;
+        cursor: pointer;
+      }
+      body[data-scene] > nav { bottom: auto; top: 46px; left: 60%; max-width: 78%; }
+      .ground { display: none; pointer-events: none; }
+      body[data-scene] .ground {
+        display: block;
+        position: absolute;
+        inset: auto 0 0;
+        height: 26px;
+        background: #172943;
+        box-shadow: inset 0 2px #93e5fe;
+      }
+      body[data-scene="water"] .ground { display: none; }
+      body[data-scene="up"] .ground::before, body[data-scene="down"] .ground::before {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 50%;
+        width: 50%;
+        height: 92px;
+        background: inherit;
+        box-shadow: inherit;
+      }
+      body[data-scene="down"] .ground::before { left: 0; }
+      body[data-scene="dock"] .ground {
+        bottom: 8px;
+        margin: auto;
+        width: min(80%, 560px);
+        height: 52px;
+        border-radius: 16px;
+        background: #071427c9;
+        box-shadow: inset 0 0 0 1px #d8fbff75;
+      }
+      body[data-scene="dock"] .ground::before {
+        content: "";
+        position: absolute;
+        inset: 7px 22px;
+        background: radial-gradient(circle, #9cc8eda8 0 33%, transparent 36%) center / 48px 38px;
+      }
+      body[data-scene="call"] .ground::before {
+        content: "";
+        position: absolute;
+        bottom: 24px;
+        right: 127px;
+        width: 17px;
+        height: 23px;
+        clip-path: polygon(0 0, 100% 61%, 58% 65%, 74% 100%, 52% 100%, 36% 70%, 0 96%);
+        background: white;
+      }
+      .poses {
+        position: absolute;
+        top: 12px;
+        left: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: calc(100% - 124px);
+        max-width: min(165px, 20%);
+        overflow-y: auto;
+      }
+      .poses button { font-size: 12px; padding: 5px 7px; }
+      .poses .toggle-panel { background: #14597a; }
+      .poses button:hover, body > nav button:hover, body > nav button:focus-visible { background: #275d93; }
+    </style>
+  </head>
+  <body class="preview">
+    <div class="island"></div>
+    <div class="ground"></div>
+    <main id="pet" hidden></main>
+    <aside class="poses"><button class="toggle-panel" aria-expanded="false"></button></aside>
+    <nav></nav>
+    <script type="module" src="./pet.ts"></script>
+  </body>
+</html>

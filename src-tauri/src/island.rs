@@ -180,7 +180,7 @@ pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
 /// resolution changes (the Mac keeps the display's UUID for the same reason;
 /// Tauri has no stable ID).
 #[derive(Debug, Clone, PartialEq)]
-struct DisplayId {
+pub(crate) struct DisplayId {
     name: String,
     x: i32,
     y: i32,
@@ -190,12 +190,12 @@ struct DisplayId {
 
 impl DisplayId {
     /// `at:<x>,<y>` stays first, so a preference saved before still matches.
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("at:{},{}|{}|{}x{}", self.x, self.y, self.name.replace('|', " "), self.w, self.h)
     }
 }
 
-fn describe(m: &Monitor) -> DisplayId {
+pub(crate) fn describe(m: &Monitor) -> DisplayId {
     let (x, y) = logical_origin(m);
     let scale = m.scale_factor();
     let s = m.size();
@@ -212,7 +212,7 @@ fn describe(m: &Monitor) -> DisplayId {
 /// place and name; the same name and size elsewhere (layout rearranged); the
 /// same name alone when unique (resolution changed); the same place. None
 /// means unplugged, and the caller falls back to the primary display.
-fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
+pub(crate) fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
     let rest = pref.strip_prefix("at:")?;
     let mut parts = rest.split('|');
     let (x, y) = parts.next()?.split_once(',')?;
@@ -262,10 +262,10 @@ fn target_monitor(app: &AppHandle, pref: &str) -> Option<Monitor> {
 }
 
 #[cfg(test)]
-mod display_tests {
+pub(crate) mod display_tests {
     use super::*;
 
-    fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
+    pub(crate) fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
         DisplayId { name: name.into(), x, y, w, h }
     }
 

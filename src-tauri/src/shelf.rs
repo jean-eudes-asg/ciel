@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::files::inbox_dir;
 
@@ -77,8 +77,10 @@ pub fn shelf_list() -> Vec<ShelfFile> {
 }
 
 #[tauri::command]
-pub fn shelf_remove(paths: Vec<String>) -> usize {
-    paths.iter().filter_map(|p| in_inbox(p)).filter(|p| std::fs::remove_file(p).is_ok()).count()
+pub fn shelf_remove(app: AppHandle, paths: Vec<String>) -> usize {
+    let removed = paths.iter().filter_map(|p| in_inbox(p)).filter(|p| std::fs::remove_file(p).is_ok()).count();
+    if removed > 0 { let _ = app.emit("shelf-changed", ()); }
+    removed
 }
 
 #[tauri::command]
@@ -106,14 +108,14 @@ pub fn shelf_copy(paths: Vec<String>) -> bool {
     arboard::Clipboard::new().and_then(|mut b| b.set().file_list(&files)).is_ok()
 }
 
-/// Drags the files out of the island, while the button that started it is down.
+/// Drags the files out of the calling window, while the button that started it is down.
 #[tauri::command]
-pub fn shelf_drag(app: AppHandle, paths: Vec<String>) -> bool {
+pub fn shelf_drag(window: tauri::WebviewWindow, paths: Vec<String>) -> bool {
     let files: Vec<PathBuf> = paths.iter().filter_map(|p| in_inbox(p)).collect();
     if files.is_empty() {
         return false;
     }
-    platform::drag(&app, files)
+    platform::drag(&window, files)
 }
 
 #[cfg(windows)]
@@ -121,7 +123,6 @@ mod platform {
     use std::os::windows::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
 
-    use tauri::AppHandle;
     use windows::core::PCWSTR;
     use windows::Win32::System::Com::IDataObject;
     use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK};
@@ -147,12 +148,11 @@ mod platform {
         }
     }
 
-    pub fn drag(app: &AppHandle, files: Vec<PathBuf>) -> bool {
-        let Some(win) = crate::island::window(app) else { return false };
+    pub fn drag(win: &tauri::WebviewWindow, files: Vec<PathBuf>) -> bool {
         let Ok(hwnd) = win.hwnd() else { return false };
         let hwnd = hwnd.0 as isize;
         // OLE's drag runs a loop of its own on the window's thread until the button goes up.
-        app.run_on_main_thread(move || unsafe {
+        win.run_on_main_thread(move || unsafe {
             let names: Vec<Vec<u16>> = files.iter().map(|f| wide(f)).collect();
             let pidls: Vec<*mut ITEMIDLIST> = names.iter().map(|n| ILCreateFromPathW(PCWSTR(n.as_ptr()))).filter(|p| !p.is_null()).collect();
             if pidls.is_empty() {
@@ -182,8 +182,6 @@ mod platform {
 mod platform {
     use std::path::{Path, PathBuf};
 
-    use tauri::AppHandle;
-
     /// The file manager's own ShowItems, else its folder.
     pub fn reveal(file: &Path) {
         let uri = format!("file://{}", file.to_string_lossy());
@@ -200,7 +198,7 @@ mod platform {
     }
 
     /// The page drags them itself on Linux.
-    pub fn drag(_: &AppHandle, _: Vec<PathBuf>) -> bool {
+    pub fn drag(_: &tauri::WebviewWindow, _: Vec<PathBuf>) -> bool {
         false
     }
 }

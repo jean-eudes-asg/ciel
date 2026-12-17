@@ -44,6 +44,7 @@ mod net;
 mod notes;
 mod notify;
 mod openai_compat;
+mod pet;
 mod pipe;
 mod platform;
 mod play;
@@ -54,6 +55,7 @@ mod recap;
 mod rules;
 mod secrets;
 mod session_window;
+mod session_type;
 mod screensaver;
 mod settings;
 mod shelf;
@@ -160,7 +162,9 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
     }
     if screen_changed {
         island::apply_geometry(&app, &settings.screen, &shared.gate);
+        pet::screens_changed(&app);
     }
+    pet::roaming::settings_saved(&app, settings.pet_roam);
     integrations::settings_saved(&app, &settings.active_integrations);
     spotify::sync(&app, &settings.active_integrations);
     ytmusic::sync(&settings.active_integrations);
@@ -275,6 +279,7 @@ fn focus_window(app: AppHandle, focused: bool) {
 fn reposition(app: AppHandle, shared: State<Shared>) {
     let pref = shared.settings.lock().unwrap().screen.clone();
     island::apply_geometry(&app, &pref, &shared.gate);
+    pet::screens_changed(&app);
 }
 
 /// The panel is laid out in CSS px against the window's own scale. If the webview
@@ -633,8 +638,10 @@ fn chat_reset(chat: State<Chat>) {
 
 /// Copies a dropped file into the inbox and reports its name back.
 #[tauri::command]
-fn ingest_file(path: String) -> Result<DroppedFile, String> {
-    files::ingest(&path)
+fn ingest_file(app: AppHandle, path: String) -> Result<DroppedFile, String> {
+    let file = files::ingest(&path)?;
+    let _ = app.emit("shelf-changed", ());
+    Ok(file)
 }
 
 /// The island may only ask whether a key exists — never read it.
@@ -975,6 +982,7 @@ pub fn run() {
             open_url,
             open_in_vscode,
             open_session,
+            session_type::session_type,
             open_claude_desktop,
             open_file_in_vscode,
             quit_app,
@@ -1022,6 +1030,13 @@ pub fn run() {
             recap::recap_clear,
             recap::recap_save_png,
             recap::recap_reveal_saved,
+            pet::pet_toggle,
+            pet::roaming::pet_activity,
+            pet::pet_pointer,
+            pet::pet_hover,
+            pet::pet_panel,
+            pet::pet_approval,
+            pet::pet_frame,
             desktop::desktop_cloud_info,
             desktop::desktop_cloud_pick_up,
             desktop::desktop_cloud_carry,
@@ -1121,6 +1136,7 @@ pub fn run() {
             // Same rule for Ciel's desktop window, the dictation pill, the
             // screensaver's clock and the games' window.
             desktop::setup(&handle);
+            pet::setup(&handle);
             flow::setup(&handle);
             screensaver::setup(&handle);
             play::setup(&handle);
@@ -1130,7 +1146,7 @@ pub fn run() {
             capture::sync(&handle, loaded.hide_from_screen_sharing);
 
             gate.collapsed.store(false, Ordering::Relaxed);
-            if let Some(win) = island::window(&handle) {
+            for win in [island::window(&handle), handle.get_webview_window(pet::LABEL)].into_iter().flatten() {
                 // Where Tauri takes the drop itself (Linux), its paths are the
                 // ones ingest_file may copy (files.rs).
                 win.on_window_event(|event| {
@@ -1138,9 +1154,11 @@ pub fn run() {
                         files::allow_dropped(paths.iter().map(|p| p.to_string_lossy().to_string()));
                     }
                 });
-                platform::make_non_activating(&win);
                 #[cfg(windows)]
-                webview_drop::install(&handle);
+                webview_drop::install(&win);
+            }
+            if let Some(win) = island::window(&handle) {
+                platform::make_non_activating(&win);
                 island::apply_geometry(&handle, &loaded.screen, &gate);
                 let _ = win.show();
             }
@@ -1162,6 +1180,7 @@ pub fn run() {
                         let shared = handle.state::<Shared>();
                         let pref = shared.settings.lock().unwrap().screen.clone();
                         island::apply_geometry(&handle, &pref, &shared.gate);
+                        pet::screens_changed(&handle);
                     });
                 };
                 platform::watch_monitors(place.clone());

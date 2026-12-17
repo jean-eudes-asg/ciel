@@ -1,0 +1,41 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pet {
+  position: absolute;
+  touch-action: none;
+  cursor: grab;
+}
+
+#pet:active { cursor: grabbing; }
+#pet.small { cursor: pointer; }
+#pet canvas { position: absolute; pointer-events: none; }
+#pet section {
+  position: absolute;
+  inset: 50px 32px;
+  color: #1e2948;
+  text-align: center;
+  font: 700 16px system-ui, sans-serif;
+}
+
+#pet h1 {
+  margin: 0 auto;
+  width: max-content;
+  padding: 5px 16px;
+  font: inherit;
+  border-radius: 24px;
+  background: #edfbff99;
+  box-shadow: 0 0 15px 6px #edfbff55;
+}
+
+#pet .night h1 {
+  color: #f4fbff;
+  background: #122744a6;
+  box-shadow: 0 0 15px 6px #12274459;
+}

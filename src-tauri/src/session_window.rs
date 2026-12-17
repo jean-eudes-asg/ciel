@@ -160,7 +160,15 @@ pub fn folder_name(path: &str) -> &str {
 /// an old session is dropped once there are more than this many.
 const MAX_SESSIONS: usize = 64;
 
-static SESSIONS: Mutex<Vec<(String, Vec<u32>)>> = Mutex::new(Vec::new());
+#[derive(Clone)]
+pub struct Session {
+    id: String,
+    owners: Vec<u32>,
+    pub cwd: Option<String>,
+    pub pane: Option<crate::session_type::Pane>,
+}
+
+static SESSIONS: Mutex<Vec<Session>> = Mutex::new(Vec::new());
 
 /// A session ID arrives in a hook payload: only what Claude Code sends (a
 /// UUID) is kept, at most 128 characters.
@@ -168,14 +176,14 @@ fn valid_session(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub fn remember(session: &str, mut owners: Vec<u32>) {
+pub fn remember(session: &str, mut owners: Vec<u32>, cwd: Option<&str>, pane: Option<crate::session_type::Pane>) {
     if !valid_session(session) {
         return;
     }
     owners.truncate(MAX_DEPTH);
     let mut list = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    list.retain(|(s, _)| s != session);
-    list.push((session.to_string(), owners));
+    list.retain(|s| s.id != session);
+    list.push(Session { id: session.to_string(), owners, cwd: cwd.map(str::to_owned), pane });
     let excess = list.len().saturating_sub(MAX_SESSIONS);
     list.drain(..excess);
 }
@@ -183,17 +191,21 @@ pub fn remember(session: &str, mut owners: Vec<u32>) {
 /// True once the session has been looked at, window found or not.
 pub fn known(session: &str) -> bool {
     let list = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    list.iter().any(|(s, _)| s == session)
+    list.iter().any(|s| s.id == session)
+}
+
+pub fn target(session: &str) -> Option<Session> {
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.id == session).cloned()
 }
 
 /// The processes that may own the session's window, nearest first, if any.
 pub fn lookup(session: &str) -> Option<Vec<u32>> {
     let list = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    list.iter().find(|(s, _)| s == session).map(|(_, pids)| pids.clone()).filter(|pids| !pids.is_empty())
+    list.iter().find(|s| s.id == session).map(|s| s.owners.clone()).filter(|pids| !pids.is_empty())
 }
 
 pub fn forget(session: &str) {
-    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(s, _)| s != session);
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| s.id != session);
 }
 
 #[cfg(test)]
@@ -377,6 +389,7 @@ mod tests {
 
     #[test]
     fn sessions_are_remembered_by_id_and_only_plausible_ids_are_kept() {
+        let remember = |id: &str, owners| super::remember(id, owners, None, None);
         remember("s-test-1", vec![42]);
         remember("s-test-1", vec![43, 44]);
         assert_eq!(lookup("s-test-1"), Some(vec![43, 44]));

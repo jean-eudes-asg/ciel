@@ -5,7 +5,7 @@ import { resolve, join, extname } from "node:path";
 
 // ───────────────────────────────────────────────────────────────────────────────
 // THE one and only place the sound folder is declared.
-// Ciel's 29 WAVs live in this repo, in sounds/. They are synthesized from code by
+// Ciel's WAVs live in this repo, in sounds/. They are synthesized from code by
 // scripts/gen-sounds.mjs: `npm run sounds` makes them again, byte for byte.
 export const SOUNDS_DIR = resolve(__dirname, "sounds");
 // ───────────────────────────────────────────────────────────────────────────────
@@ -64,6 +64,7 @@ export default defineConfig({
       input: {
         island: resolve(__dirname, "index.html"),
         settings: resolve(__dirname, "settings.html"),
+        pet: resolve(__dirname, "pet.html"),
         cloud: resolve(__dirname, "cloud.html"),
         pill: resolve(__dirname, "pill.html"),
         wallpaper: resolve(__dirname, "wallpaper.html"),

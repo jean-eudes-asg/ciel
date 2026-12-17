@@ -26,6 +26,8 @@ export interface FlowStrip {
   pop: HTMLElement;
   /** Dictation shows in the island and has something to show. */
   readonly active: boolean;
+  readonly audio: { dictating: boolean; recording: boolean };
+  onAudioChange?: () => void;
   /** What shows is a call the Notetaker records, nothing under it: a card has room there. */
   readonly calling: boolean;
   /** The part of the pop that takes clicks (a message's buttons), in island pixels; null when none. */
@@ -217,28 +219,25 @@ export function buildFlowStrip(onChange: () => void, source: FlowSource = FROM_R
     onChange();
   }
 
-  source.onState((s) => {
+  function receive(s: PillState) {
     const was = active();
+    const before = strip.audio;
     state = s;
+    const after = strip.audio;
+    if (before.dictating !== after.dictating || before.recording !== after.recording) strip.onAudioChange?.();
     if (!active() && !was) {
       // Nothing to show, before or now: nothing to do (the pill has it, or all is quiet).
       render();
       return;
     }
     changed();
-  });
-  source.onBands((b) => {
-    for (let i = 0; i < BANDS; i++) voice[i] = b[i] ?? 0;
-  });
-  void source.initial().then((s) => {
-    if (s) {
-      state = s;
-      changed();
-    }
-  });
+  }
 
-  return {
+  const strip: FlowStrip = {
     el: el_,
+    get audio() {
+      return { dictating: state.phase === "listening" || state.phase === "locked", recording: state.noteStartedAt != null };
+    },
     pop,
     get active() {
       return active();
@@ -256,4 +255,16 @@ export function buildFlowStrip(onChange: () => void, source: FlowSource = FROM_R
       changed();
     },
   };
+  let received = false;
+  source.onState((s) => {
+    received = true;
+    receive(s);
+  });
+  source.onBands((b) => {
+    for (let i = 0; i < BANDS; i++) voice[i] = b[i] ?? 0;
+  });
+  void source.initial().then((s) => {
+    if (s && !received) receive(s);
+  });
+  return strip;
 }

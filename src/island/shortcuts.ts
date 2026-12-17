@@ -134,6 +134,10 @@ export function runGlobalShortcut(host: ShortcutHost, action: string, resume: ()
       host.flyOutOrHome();
       break;
 
+    case "petToggle":
+      void Bridge.petToggle();
+      break;
+
     // Every microphone at once; the folded island says so while they are off.
     case "micToggle":
       void Bridge.micToggle().then((muted) => {
@@ -223,6 +227,7 @@ function inTextField(target: EventTarget | null): boolean {
 }
 
 export function registerShortcutHandlers(host: ShortcutHost, resume: () => void) {
+  void onEvent<boolean>("pet-visible", (visible) => { State.petVisible = visible; State.notify(); });
   void onEvent<string>("shortcut", (action) => runGlobalShortcut(host, action, resume));
 
   // Capture phase: the chat field stops its own key events from bubbling.

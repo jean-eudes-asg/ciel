@@ -1,5 +1,5 @@
 // SoundEngine — port of SoundEngine.swift.
-// The 29 WAVs are Ciel's own, synthesized from code by scripts/gen-sounds.mjs
+// The WAVs are Ciel's own, synthesized from code by scripts/gen-sounds.mjs
 // into sounds/ (`npm run sounds`; see SOUNDS_DIR in vite.config.ts); they are
 // served at sounds/<name>.wav, next to the page (the app's pages, and the
 // website's demo.html, which may live under a sub-path such as /ciel/).
@@ -15,7 +15,7 @@ export const SOUND_NAMES = [
   "peek", "open", "close", "hover", "blip", "slap", "annoyed", "dizzy", "greet",
   "work", "finish", "error", "approval", "question", "approve", "gulp", "tick",
   "send", "love", "pop", "proud", "wink", "yawn", "attach", "think", "search",
-  "rate", "sleep", "greeting",
+  "rate", "sleep", "greeting", "plip", "splash", "slurp", "patter",
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];

@@ -111,6 +111,8 @@ pub struct Settings {
     /// Ciel on the desktop: whether he lives there, and his spot. Owned by
     /// the Rust side (desktop.rs) — what a webview sends back is ignored.
     pub desktop_cloud: DesktopCloudPref,
+    pub pet_spot: Option<PetSpot>,
+    pub pet_roam: bool,
     /// The Finance pill's folder (expenses.csv and settings.json). Empty means
     /// `<config dir>/finance`; see finance.rs.
     pub finance_folder: String,
@@ -449,6 +451,15 @@ pub struct DesktopSpot {
     pub space: String,
 }
 
+/// The panel's centre, in logical pixels from its display's work area.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PetSpot {
+    pub display: String,
+    pub space: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 fn default_model() -> String {
     crate::claude::DEFAULT_MODEL.to_string()
 }
@@ -503,6 +514,8 @@ impl Default for Settings {
             pill_colors: BTreeMap::new(),
             language: String::new(),
             desktop_cloud: DesktopCloudPref::default(),
+            pet_spot: None,
+            pet_roam: true,
             finance_folder: String::new(),
             company_folder: String::new(),
             work_folders: Vec::new(),
@@ -552,7 +565,7 @@ pub fn apply_changes(current: &Settings, changes: Vec<PreferenceChange>) -> Resu
     let mut snapshot = serde_json::to_value(current).map_err(|e| e.to_string())?;
     for change in changes {
         let Some((key, parents)) = change.path.split_last() else { return Err("Empty preference path".into()) };
-        if matches!(change.path[0].as_str(), "desktopCloud" | "hooksInstalled" | "planRelayInstalled") {
+        if matches!(change.path[0].as_str(), "desktopCloud" | "petSpot" | "hooksInstalled" | "planRelayInstalled") {
             continue;
         }
         let mut target = &mut snapshot;
@@ -812,10 +825,12 @@ mod tests {
         ]))).unwrap();
         let second = apply_changes(&first, patch(json!([
             {"path": ["language"], "value": "tr"},
+            {"path": ["petSpot"], "value": {"display": "", "space": "screen", "x": 30, "y": 40}},
             {"path": ["hooksInstalled"], "value": false}
         ]))).unwrap();
         assert!(second.tools.clipboard);
         assert!(second.hooks_installed);
+        assert!(second.pet_spot.is_none());
         assert_eq!(second.language, "tr");
         assert!(apply_changes(&second, patch(json!([{"path": ["language"], "value": 12}]))).is_err());
     }
@@ -865,6 +880,8 @@ mod tests {
   "pillColors": { "integration_claude": "#2DD4BF" },
   "language": "pt-BR",
   "desktopCloud": { "onDesktop": true, "spot": { "x": 1500.5, "y": -300.0, "space": "screen" } },
+  "petRoam": false,
+  "petSpot": { "display": "at:0,0|Display|1920x1080", "space": "screen", "x": 840.0, "y": 490.0 },
   "financeFolder": "/srv/dashboard/data",
   "companyFolder": "/srv/company",
   "workFolders": ["/srv/work", "/home/me/Drive"],
@@ -982,6 +999,14 @@ mod tests {
         let mut expected = custom();
         expected["model"] = json!(crate::claude::DEFAULT_MODEL);
         assert_eq!(loaded, expected);
+    }
+
+    #[test]
+    fn pet_roaming_defaults_on_and_respects_an_explicit_opt_out() {
+        assert!(parse(&custom_with("petRoam", None)).unwrap().pet_roam);
+        let off = parse(&custom_with("petRoam", Some(json!(false)))).unwrap();
+        assert!(!off.pet_roam);
+        assert!(!serde_json::from_value::<Settings>(serde_json::to_value(off).unwrap()).unwrap().pet_roam);
     }
 
     #[test]
@@ -1360,6 +1385,8 @@ mod tests {
                 "pillColors",
                 "language",
                 "desktopCloud",
+                "petSpot",
+                "petRoam",
                 "financeFolder",
                 "companyFolder",
                 "workFolders",

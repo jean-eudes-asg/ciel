@@ -2,6 +2,7 @@
 // colours and wording are copied from the Swift views so both platforms read
 // identically.
 
+import { CLICK_GUARD_MS } from "../core/approval";
 import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";
 import { Ticker } from "./ticker";
@@ -45,7 +46,7 @@ export interface ViewActions {
   /** Folds a waiting card to the compact island without answering it. */
   foldApproval(): void;
   setFocus(id: string, sessionId?: string): void;
-  openTerminal(): void;
+  openTerminal(session?: Pick<AgentTask, "id" | "sessionId" | "sessionCwd">): void;
   /** The ↗ button: opens whatever the focused pill points at. */
   openTarget(): void;
   openUrl(url: string): void;
@@ -158,6 +159,9 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const clockSlot = h("div", { class: "header-clock" }, headerClock.el);
   let stopClock: (() => void) | null = null;
 
+  const petBtn = h("button", {
+    onclick: () => void (State.petVisible ? Bridge.petHome() : Bridge.petToggle()),
+  }, svg(ICONS.pet, 15, { evenOdd: true }));
   const gearBtn = h("button", { title: tl("Settings"), onclick: () => go("settings") }, svg(ICONS.gear, 14));
   const soundBtn = h("button", { title: tl("Mute"), onclick: () => actions.toggleSound() }, svg(ICONS.speakerOn, 14));
   // Plan usage pills (off by default): before the gear, Claude first, as on the Mac.
@@ -197,7 +201,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
     { id: "header" },
     tabsRow,
     clockSlot,
-    h("div", { class: "header-actions" }, planPills, gearBtn, soundBtn),
+    h("div", { class: "header-actions" }, planPills, petBtn, gearBtn, soundBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
 
@@ -235,6 +239,9 @@ export function buildHeader(actions: ViewActions): ViewHost {
         tabsRow.dataset.order = key;
         tabsRow.replaceChildren(...order.map((id) => tabEls[id]));
       }
+      petBtn.title = State.petVisible ? t("Call the pet home") : t("Show the pet");
+      petBtn.setAttribute("aria-label", petBtn.title);
+      petBtn.classList.toggle("on", State.petVisible);
       gearBtn.classList.toggle("on", v === "settings");
       clear(gearBtn);
       gearBtn.append(svg(v === "settings" ? ICONS.gearFill : ICONS.gear, 14));
@@ -750,9 +757,6 @@ function lighten(hex: string, amount: number): string {
 }
 
 // ── Approval ──────────────────────────────────────────────────────────────────
-
-/** How long a fresh permission card ignores clicks on its buttons. */
-const CLICK_GUARD_MS = 600;
 
 /**
  * The ⌃ in the corner of a waiting card: folds the island to its compact size
