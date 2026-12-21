@@ -23,6 +23,8 @@ export interface ToolPanel {
   sync(): void;
   /** Came on screen: refresh what it shows. */
   shown?(): void;
+  /** Folded, or replaced by another view or panel. */
+  hidden?(): void;
   /** Every frame while on screen; true while it animates. */
   tick?(nowMs: number): boolean;
   /** Ctrl+F / typing goes to its search field, if it has one. */
@@ -69,6 +71,7 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
       }
       const id = Tools.tab;
       const panel = panels[id];
+      if (wasOn && current && (!on || current !== id)) panels[current].hidden?.();
       if (current !== id) {
         current = id;
         holder.replaceChildren(panel.el);
@@ -82,7 +85,10 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
       wasOn = on;
       panel.sync();
     },
-    idle() { wasOn = false; },
+    idle() {
+      if (wasOn && current) panels[current].hidden?.();
+      wasOn = false;
+    },
     tick(nowMs: number) {
       return current ? panels[current].tick?.(nowMs) === true : false;
     },
