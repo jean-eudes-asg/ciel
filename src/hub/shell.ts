@@ -17,7 +17,7 @@ import { icon, keyLabel } from "./ui";
 export type PageId =
   | "home" | "games" | "canvas"
   | "dictation" | "notes" | "insights" | "dictionary" | "snippets" | "styles" | "flowsettings"
-  | "general" | "pills" | "agents" | "chat" | "voice" | "tools" | "dock" | "integrations" | "shortcuts" | "wallpaper"
+  | "general" | "pets" | "pills" | "agents" | "chat" | "voice" | "tools" | "dock" | "integrations" | "shortcuts" | "wallpaper"
   | "screensaver" | "updates" | "setup";
 
 export type SpaceId = "today" | "island" | "listen" | "sky" | "prefs";
@@ -77,6 +77,7 @@ export const SPACES: SpaceDef[] = [
   {
     id: "prefs", icon: "sliders", title: () => t("Preferences"), pages: [
       { id: "general", title: () => t("General"), subtitle: () => t("Ciel, his sounds and how the island behaves.") },
+      { id: "pets", title: () => t("Pets") },
       { id: "shortcuts", title: () => t("Shortcuts"), subtitle: () => t("The keys that open the island and its actions.") },
       { id: "updates", title: () => t("Updates and privacy"), subtitle: () => t("New versions of Ciel, and what reaches the network.") },
     ],

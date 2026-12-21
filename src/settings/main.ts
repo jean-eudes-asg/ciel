@@ -28,12 +28,12 @@ import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { agentsSection } from "./agents";
 import { rulesSection } from "./rules";
 import { brainSection } from "./brain";
-import { cloudShapes } from "./cloud-shapes";
+import { petsPage } from "./pets";
 import { colorDot } from "./colors";
 import { demoRows } from "./demo";
 import { notificationsSection } from "./notifications";
 import { updatesSection } from "./updates";
-import { renderDiff, statusDot } from "./parts";
+import { renderDiff, statusDot, toggle } from "./parts";
 import { wallpaperSections } from "./wallpaper";
 import { setClockFormat } from "../views/flipclock";
 import {
@@ -49,6 +49,7 @@ let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
 /** Ciel sees a press anywhere on screen (Windows, X11); Wayland shows it none. */
 let clicksOutside = true;
+let floatingSupported = true;
 
 const windowRoot = document.getElementById("hub")!;
 /** Where the Notch page being shown draws its sections. */
@@ -70,18 +71,6 @@ function followSound() {
 function pickColor(next: Record<string, string>) {
   settings.pillColors = next;
   void save();
-}
-
-// ── Reusable bits ─────────────────────────────────────────────────────────────
-
-function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
-  const el = h("button", { class: on ? "switch on" : "switch", "aria-pressed": on });
-  el.addEventListener("click", () => {
-    const next = !el.classList.contains("on");
-    el.classList.toggle("on", next);
-    onChange(next);
-  });
-  return el;
 }
 
 // ── Dock ──────────────────────────────────────────────────────────────────────
@@ -1674,7 +1663,7 @@ function generalSection(): HTMLElement {
       h("label", { text: t("Open on hover") }),
       toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); }),
     ),
-    h("div", { class: "hint", text: t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open.") }),
+    h("div", { class: "hint", text: t("Only the notch and sky island use this setting. The island folds shortly after the pointer leaves. Click inside to keep it open.") }),
     h("div", { class: "row" },
       h("label", { text: t("Auto-close") }),
       autoClose,
@@ -2154,6 +2143,7 @@ async function main() {
     followSound();
     version = boot.version;
     clicksOutside = boot.clicksOutside;
+    floatingSupported = boot.floatingSupported;
   }
   await setLanguage(resolveLanguage(settings.language, systemLanguages()));
   applyDirection();
@@ -2241,24 +2231,8 @@ function windowSection(): HTMLElement {
     return group;
   };
   const group = picker("windowTheme", applyTheme);
-  const silhouette = cloudShapes(() => settings, save);
-  if (settings.islandShape === "floating") silhouette.repaint();
-  const opacity = h("input", { type: "range", min: 0, max: 100, value: settings.cloudOpacity ?? 88, "aria-label": t("Cloud opacity") });
-  const amount = h("output", { text: opacity.value + "%" });
-  opacity.oninput = () => { amount.textContent = opacity.value + "%"; };
-  opacity.onchange = () => {
-    settings.cloudOpacity = opacity.valueAsNumber;
-    void save();
-  };
-  const cloud = h("div", { style: settings.islandShape === "floating" ? "display:contents" : "display:none" },
-    h("div", { class: "row" }, h("label", { text: t("Cloud shape") }), silhouette.el),
-    h("div", { class: "row" }, h("label", { text: t("Cloud color") }),
-      colorDot({ id: "floating_cloud", name: t("Floating island"), color: "#F5F6F8" },
-        "width:24px;height:24px;box-shadow:0 0 0 1px #8888", () => settings.pillColors, next => { pickColor(next); silhouette.repaint(); })),
-    h("div", { class: "row" }, h("label", { text: t("Cloud opacity") }), opacity, amount),
-  );
   const shape = h("div", { class: "hub-segmented" });
-  for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")], ["floating", t("Floating island")]] as const) {
+  for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")]] as const) {
     const b = h("button", { class: (settings.islandShape ?? "notch") === value ? "on" : "", text: label });
     b.setAttribute("aria-pressed", String(b.classList.contains("on")));
     b.addEventListener("click", () => {
@@ -2267,8 +2241,6 @@ function windowSection(): HTMLElement {
         other.setAttribute("aria-pressed", String(other === b));
       }
       settings.islandShape = value;
-      if (value === "floating") silhouette.repaint();
-      cloud.style.display = value === "floating" ? "contents" : "none";
       void save();
     });
     shape.append(b);
@@ -2290,8 +2262,6 @@ function windowSection(): HTMLElement {
     h("div", { class: "row" }, h("label", { text: t("Island") }), picker("islandTheme")),
     h("div", { class: "row" }, h("label", { text: t("Shape") }), shape),
     h("div", { class: "hint", text: t("A notch hangs from the top of the screen. The sky island floats under it, and draws in to a dot when it hides.") }),
-    h("div", { class: "hint", text: t("Drag the floating cloud to move it. Flick it toward an edge to snap it there. Click to open.") }),
-    cloud,
     h("div", { class: "row" }, h("label", { text: t("Replies") }), replies),
     h("div", { class: "hint", text: t("In the sky island, what an agent answers shows in a bubble under it; a click opens the island. A permission or a question always opens it.") }),
     h("div", { class: "row" }, h("label", { text: t("Setup") }), setup),
@@ -2357,6 +2327,7 @@ async function render() {
   clear(root);
   const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
     general: () => [windowSection(), generalSection()],
+    pets: () => petsPage(() => settings, save, floatingSupported),
     screensaver: () => [screensaverSection()],
     updates: () => [
       updatesSection({

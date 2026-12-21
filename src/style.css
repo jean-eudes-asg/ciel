@@ -1619,14 +1619,10 @@ body {
 .header-actions button {
   border: 0;
   background: transparent;
-  color: var(--dim-2);
+  color: var(--ink);
   display: grid;
   place-items: center;
-  cursor: default;
-}
-
-.header-actions button.on {
-  color: var(--ink);
+  cursor: pointer;
 }
 
 #views {
@@ -1671,7 +1667,9 @@ body {
 /* A view that is not on is only transparent, not gone: an infinite animation
    inside it (the drop frame's marching dashes) would keep the webview
    repainting every frame for as long as the app runs, island hidden or not. */
-.view:not(.on) *, #content:not(.live) .view * {
+.view:not(.on) *,
+#content:not(.live) .view *,
+#island[data-shape="floating"] #content:not(.live) * {
   animation-play-state: paused;
 }
 
@@ -3442,8 +3440,7 @@ input[type="range"]::-webkit-slider-thumb {
   display: none;
   align-items: center;
   gap: 5px;
-  /* .header-actions spaces its items 14px apart; the Mac puts 8px between
-     the pills and the gear. */
+  /* Leave 8px between the pills and Ciel. */
   margin-right: -6px;
 }
 
@@ -3451,8 +3448,7 @@ input[type="range"]::-webkit-slider-thumb {
   display: flex;
 }
 
-/* Both pills: the Mac tightens the right side (icons 10px apart, pills 5px
-   from the gear, 8px from the edge). */
+/* With both pills, leave 5px before Ciel and 8px at the edge. */
 .header-actions.both-plans {
   gap: 10px;
   padding-right: 8px;
@@ -6951,8 +6947,8 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   color: var(--ink);
 }
 
-/* Floating island. Only the cloud and its live activity travel together. */
-#standby-cloud, #float-status,
+/* The island owns the pet's placement, pin and timer. */
+#standby-pet,
 #island[data-shape="floating"] :is(#mini-grid, #note-stack, #plan-rings),
 #island[data-shape="floating"]:not([data-standby="timer"]) #island-live {
   display: none;
@@ -6967,261 +6963,66 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   background: transparent;
   box-shadow: none;
 }
-#island[data-shape="floating"][data-mode="compact"]:not([data-standby="overlay"]) #standby-cloud {
+#island[data-shape="floating"][data-mode="compact"]:not([data-standby="overlay"]) #standby-pet {
   display: block;
+  contain: layout;
   position: absolute;
   left: 50%;
   top: 50%;
   pointer-events: none;
-  color: #162f58;
+  transform: translate(-50%, -50%);
 }
-#standby-cloud canvas { display: block; width: 100%; height: 100%; }
-#standby-cloud .cloud-shadow {
+.pet-pin {
   position: absolute;
-  left: -12px;
-  top: 42px;
-  width: 248px;
-  height: 160px;
-  opacity: var(--cloud-opacity);
-}
-#standby-cloud .cloud-wind {
-  position: absolute;
-  top: 95px;
-  left: 50%;
-  translate: -50% -50%;
-  width: 328px;
-  height: 328px;
-  opacity: var(--cloud-opacity);
-  pointer-events: none;
-}
-.cloud-body {
-  position: absolute;
-  inset: 54px 0 auto;
-  height: 136px;
-  opacity: var(--cloud-opacity);
-  transform-origin: 50% 84%;
-}
-.cloud-face {
-  position: absolute;
-  inset-inline: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-.cloud-face { top: 100px; gap: 21px; }
-.cloud-face i {
-  width: 11px;
-  height: 15px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 32% 26%, white 0 13%, transparent 17%),
-    linear-gradient(#0b1a36 48%, #42619d);
-  box-shadow: 0 1px 1px white, 0 -1px 2px #305da744;
-}
-.cloud-face b {
-  width: 14px;
-  height: 8px;
-  border: solid #162f58;
-  border-width: 0 3px 3px;
-  border-radius: 0 0 12px 12px;
-  margin-top: 13px;
-}
-.cloud-face::before, .cloud-face::after {
-  content: "";
-  width: 21px;
-  height: 11px;
-  background: radial-gradient(ellipse, #ff94aaad, transparent 70%);
-  margin: 21px -15px 0;
-}
-/* Small companions share the body lighting, but their numbers stay steady. */
-.cloud-drop {
-  position: absolute;
+  top: 0;
+  left: 0;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 1px #ffffffbc;
-}
-.cloud-drop canvas {
-  position: absolute;
-  inset: 0;
-  opacity: var(--cloud-opacity);
-}
-.cloud-drop::before {
-  content: "";
-  position: absolute;
-  width: 9px;
-  height: 8px;
+  border: 0;
   border-radius: 50%;
-  opacity: var(--cloud-opacity);
-  background: radial-gradient(ellipse at 35% 20%, #fff, var(--cloud-tint) 70%, #98abe2);
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #802c54;
 }
-.cloud-thought { width: 46px; height: 32px; top: 0; left: 21px; }
-.cloud-thought::before { left: 28px; bottom: -10px; }
-.cloud-time { width: 108px; height: 42px; bottom: 0; left: 34px; }
-.cloud-time::before { left: 57px; top: -6px; }
-.cloud-clock {
-  --flip-size: 18px;
-  position: relative;
-  top: 3px;
-  --flip-ink: currentColor;
-  --flip-card: transparent;
-  --flip-gap: 5px;
-  --flip-hinge: #1c365533;
+.pet-pin svg {
+  scale: -1 1;
+  filter: drop-shadow(0 1px 1px white) drop-shadow(0 2px 2px #14204455);
 }
-.cloud-clock .flip-card + .flip-card::before {
-  content: ":";
-  position: absolute;
-  left: -5px;
-  top: 50%;
-  transform: translateY(-56%);
-  font-size: 16px;
+.pet-pin path { fill: #ff96ac; }
+.pet-pin[aria-pressed="true"] svg { rotate: 45deg; translate: 0 4px; color: #115745; }
+.pet-pin[aria-pressed="true"] path { fill: #5ff2bd; }
+.pet-pin:hover svg, .pet-pin:focus-visible svg { scale: -1.16 1.16; }
+.pet-pin:focus-visible { outline: 2px solid #1766aa; }
+#island[data-shape="floating"][data-mode="compact"]:has(.pet-pin[aria-pressed="true"]) { cursor: pointer; }
+#standby-pet #island-live {
+  top: calc(50% + 12px);
+  max-width: min(114px, 100%);
+  background: transparent;
+  color: #162f58;
+  --fg: 22 47 88;
 }
-/* Transparent flaps must hide the stationary digit while they overlap. */
-.cloud-clock .flipping .flip-half.flip-top { animation: cloud-reveal .32s step-end both; }
-.cloud-clock .flipping .flip-half.flip-bottom { animation: cloud-hide .32s step-end forwards; }
-@keyframes cloud-hide { to { opacity: 0; } }
-@keyframes cloud-reveal { from { opacity: 0; } to { opacity: 1; } }
-.cloud-badge {
-  position: relative;
-  top: 2px;
-  color: #253f69;
-  font-size: 14px;
-  line-height: 1;
-}
-.cloud-badge.waiting { color: #ab1743; }
-#island[data-standby="status"] #float-status, #standby-cloud #island-live {
-  position: absolute;
-  top: 109px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 114px;
-  font-size: 11px;
-  line-height: 20px;
-  font-weight: 750;
-}
-#island[data-standby="status"] #float-status, #standby-cloud .live-text {
-  display: block;
-  white-space: nowrap;
+#standby-pet .live-text {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#standby-cloud #island-live {
-  background: transparent;
-  color: inherit;
-  --fg: 22 47 88;
+#standby-pet #island-live.rang { animation-iteration-count: 3; }
+@media (prefers-reduced-motion: reduce) {
+  #standby-pet #island-live.rang { animation: none; }
 }
-#island[data-standby="idle"] .cloud-face { top: 112px; }
 @media (prefers-reduced-motion: no-preference) {
+  .pet-pin svg { transition: rotate .2s, translate .2s, scale .15s; }
   #island[data-shape="floating"] { transition: background-color 160ms ease; }
   #island[data-shape="floating"][data-mode="expanded"] {
     animation: panel-unfold 230ms cubic-bezier(.18,.8,.22,1);
   }
-  #standby-cloud {
-    animation: cloud-return 0.38s cubic-bezier(.2,.92,.34,1.22);
-  }
-  .cloud-body { animation: cloud-breathe 5.6s ease-in-out infinite; }
-  .cloud-thought { animation: cloud-float 5.6s ease-in-out -1s infinite; }
-  .cloud-time { animation: cloud-float 5.6s ease-in-out -2.2s infinite; }
-  .cloud-face i { animation: cloud-blink 5.4s linear infinite; }
-}
-@keyframes cloud-float { 50% { translate: 0 -2px; } }
-@keyframes cloud-breathe {
-  0%, 100% { transform: scale(1, 1); }
-  43% { transform: scale(1.012, 1.027); }
 }
 @keyframes panel-unfold {
   from { opacity: .35; scale: .88 .76; rotate: x 24deg; }
   to { opacity: 1; scale: 1; rotate: x 0deg; }
 }
-@keyframes cloud-return {
-  from { opacity: 0; scale: .72; rotate: x -40deg; }
-  to { opacity: 1; scale: 1; rotate: x 0deg; }
-}
-@keyframes cloud-blink { 0%, 47%, 51%, 100% { transform: scaleY(1); } 49% { transform: scaleY(.09); } }
-
-/* Weather sits behind the crown, clear of the eyes and the clock. */
-.cloud-sky {
-  position: absolute;
-  inset: 54px 0 auto;
-  z-index: -1;
-}
-.cloud-sky .weather-icon {
-  position: absolute;
-  left: 140px;
-  top: -19px;
-  filter: drop-shadow(0 1px 3px #20356359);
-}
-#standby-cloud[data-sky="partly"] .weather-icon { top: -11px; }
-#standby-cloud[data-sky="fog"] .weather-icon { top: -32px; }
-#standby-cloud:is([data-silhouette="puffy"], [data-silhouette="oval"]) .cloud-sky {
-  z-index: auto;
-  left: 8px;
-}
-#standby-cloud:is([data-sky="rain"], [data-sky="drizzle"], [data-sky="storm"], [data-sky="snow"], [data-sky="fog"]) .cloud-sky {
-  z-index: auto;
-}
-#standby-cloud[data-sky="clear"][data-night="no"] .weather-icon {
-  filter: drop-shadow(0 0 7px #ffbb3b9e);
-}
-#standby-cloud[data-sky="clear"][data-night="no"] .weather-icon circle {
-  fill: #ffda66;
-  filter: drop-shadow(0 0 2px #ffae19);
-}
-#standby-cloud[data-sky="clear"][data-night="yes"] .cloud-sky::before {
-  content: "✦ ·";
-  position: absolute;
-  left: 184px;
-  top: -1px;
-  color: #ffedac;
-  font-size: 14px;
-  text-shadow: 0 0 5px #ffde67;
-}
-#standby-cloud[data-night="yes"] canvas:not(.cloud-wind) { filter: brightness(.92) saturate(1.5); }
-#standby-cloud:is([data-sky="clear"], [data-sky="partly"])[data-night="no"] canvas:not(.cloud-wind) {
-  filter: sepia(.13) saturate(1.3);
-}
-#standby-cloud:is([data-sky="rain"], [data-sky="storm"], [data-sky="drizzle"]) canvas:not(.cloud-wind) {
-  filter: brightness(.89) saturate(1.45);
-}
-#standby-cloud[data-sky="fog"] canvas:not(.cloud-wind) { filter: saturate(.45); }
-.cloud-sky i {
-  position: absolute;
-  top: 12px;
-  width: 3px;
-  height: 12px;
-  border-radius: 8px;
-  background: linear-gradient(#9be6ff, #3687ef);
-  transform: rotate(20deg);
-}
-#standby-cloud[data-sky="snow"] .cloud-sky i {
-  width: 6px;
-  height: 6px;
-  background: white;
-  box-shadow: 0 0 3px #6ebeff;
-}
-#standby-cloud[data-sky="storm"] .weather-icon path:last-child { filter: drop-shadow(0 0 2px #ffd12f); }
-@media (prefers-reduced-motion: no-preference) {
-  #standby-cloud[data-sky="clear"][data-night="no"] .weather-icon { animation: cloud-sun 28s linear infinite; }
-  #standby-cloud[data-sky="fog"] .weather-icon,
-  #standby-cloud[data-sky="cloudy"] .weather-icon { animation: cloud-drift 4s ease-in-out infinite alternate; }
-  .cloud-sky i { animation: cloud-rain .86s linear infinite; }
-  #standby-cloud[data-sky="drizzle"] .cloud-sky i { animation-duration: 1.4s; }
-  #standby-cloud[data-sky="snow"] .cloud-sky i { animation: cloud-snow 3s ease-in-out infinite; }
-  #standby-cloud[data-sky="storm"] .weather-icon path:last-child { animation: cloud-bolt 3.5s ease-in-out infinite; }
-}
-@keyframes cloud-sun { to { transform: rotate(360deg); } }
-@keyframes cloud-drift { to { transform: translate(-12px, 3px); } }
-@keyframes cloud-rain {
-  0% { opacity: 0; transform: translate(6px, -16px) rotate(20deg); }
-  20%, 68% { opacity: 1; }
-  100% { opacity: 0; transform: translate(-9px, 26px) rotate(20deg); }
-}
-@keyframes cloud-snow {
-  0% { opacity: 0; transform: translate(0, -15px); }
-  38% { opacity: 1; transform: translate(-7px, 3px); }
-  100% { opacity: 0; transform: translate(4px, 28px); }
-}
-@keyframes cloud-bolt { 0%, 55%, 100% { opacity: .55; } 70% { opacity: 1; } }
 
 /* The expanded thought sits above the counter, leaving the clock visible. */
 #island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop {
@@ -7239,6 +7040,14 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   border-radius: 50%;
   background: var(--pop);
 }
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin {
+  top: calc(100% + 5px);
+  bottom: auto;
+}
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin::after {
+  top: -6px;
+  bottom: auto;
+}
 #island[data-shape="floating"]:not([data-standby="overlay"]) .note-strip { display: none; }
 #island[data-shape="floating"] .note-pop .note-title {
   display: -webkit-box;
@@ -7246,179 +7055,3 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.cloud-face[data-look="surprised"] i { scale: 1.32; }
-.cloud-face[data-look="surprised"] b {
-  width: 10px;
-  height: 12px;
-  margin-top: 17px;
-  border: 2px solid #192b50;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 100%, #ff90a1 32%, #253051 40%);
-}
-.cloud-face[data-look="unread"] { rotate: 5deg; }
-.cloud-face[data-look="unread"] i { translate: -3px -2px; }
-.cloud-face[data-look="unread"] i:first-child::before,
-.cloud-face:is([data-look="approval"], [data-look="question"]) i::before {
-  content: "";
-  display: block;
-  width: 14px;
-  height: 5px;
-  border-top: 2.5px solid #243458;
-  border-radius: 50%;
-  transform: translate(-2px,-8px) rotate(-18deg);
-}
-.cloud-face[data-look="approval"] i { scale: 1.15; }
-.cloud-face[data-look="approval"] i:last-child::before { transform: translate(-1px,-8px) rotate(18deg); }
-.cloud-face[data-look="approval"] b {
-  border-width: 3px 0 0;
-  border-radius: 50% 50% 0 0;
-  margin-top: 20px;
-}
-.cloud-face[data-look="question"] { rotate: -9deg; }
-.cloud-face[data-look="question"] i:last-child { scale: .87 .74; }
-.cloud-face[data-look="question"] b { height: 5px; width: 10px; }
-.cloud-face:is([data-look="approval"], [data-look="question"]) b::after {
-  content: "!";
-  position: absolute;
-  right: 56px;
-  top: -10px;
-  font: 900 25px/1 var(--font);
-  color: #b24a00;
-  text-shadow: 0 0 4px white;
-}
-.cloud-face[data-look="question"] b::after { content: "?"; color: #055ca7; }
-@media (prefers-reduced-motion: no-preference) {
-  .cloud-face, .cloud-face i { transition: rotate .32s ease, scale .3s ease, translate .3s ease; }
-  .cloud-face[data-look="surprised"] { animation: cloud-notice .55s ease-out; }
-  .cloud-face[data-look="approval"] b::after { animation: cloud-ask 1.8s ease-in-out infinite; }
-}
-@keyframes cloud-notice { 35% { translate: 0 -5px; scale: 1.09; } }
-@keyframes cloud-ask { 50% { translate: 0 -3px; } }
-
-/* The cushions and face bob together. The two little clouds stay readable. */
-.cloud-pet { position: absolute; width: 224px; height: 248px; top: -29px; left: -24px; scale: .78; }
-.cloud-pin {
-  position: absolute;
-  left: 43px;
-  top: 54px;
-  width: 46px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  pointer-events: auto;
-  cursor: pointer;
-  color: #802c54;
-}
-.cloud-pin svg {
-  scale: -1 1;
-  filter: drop-shadow(0 1px 1px white) drop-shadow(0 2px 2px #14204455);
-}
-.cloud-pin path { fill: #ff96ac; }
-.cloud-pin[aria-pressed="true"] svg { rotate: 45deg; translate: 0 4px; color: #115745; }
-.cloud-pin[aria-pressed="true"] path { fill: #5ff2bd; }
-.cloud-pin:hover svg, .cloud-pin:focus-visible svg { scale: -1.16 1.16; }
-.cloud-pin:focus-visible { outline: 2px solid #1766aa; }
-#island[data-shape="floating"][data-mode="compact"]:has(.cloud-pin[aria-pressed="true"]) { cursor: pointer; }
-#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin {
-  top: calc(100% + 5px);
-  bottom: auto;
-}
-#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin::after { top: -6px; }
-@media (prefers-reduced-motion: no-preference) {
-  .cloud-pin svg { transition: rotate .2s, translate .2s, scale .15s; }
-}
-.cloud-face[data-look="curious"] { rotate: -7deg; }
-.cloud-face[data-look="curious"] i { scale: 1.18; }
-.cloud-face:is([data-look="held"], [data-look="music"]) i {
-  width: 15px;
-  height: 10px;
-  background: none;
-  box-shadow: none;
-  border-radius: 0 0 12px 12px;
-  border-bottom: 4px solid #132649;
-}
-.cloud-face[data-look="held"] i { rotate: 180deg; }
-.cloud-face:is([data-look="gliding"], [data-look="held"], [data-look="music"]) b {
-  width: 18px;
-  height: 11px;
-  background: radial-gradient(ellipse at 50% 110%, #ff91a6 37%, #182a4d 43%);
-  border-width: 0 2px 2px;
-}
-.cloud-face[data-look="flying"] i { scale: 1.36; }
-.cloud-face[data-look="flying"] b {
-  width: 12px;
-  height: 14px;
-  border-radius: 50%;
-  background: #182a4d;
-}
-.cloud-headphones, .cloud-eq { display: none; }
-.listening .cloud-headphones {
-  display: block;
-  position: absolute;
-  top: 48px;
-  left: 17px;
-  width: 190px;
-  height: 88px;
-  border: 9px solid #28375a;
-  border-bottom: 0;
-  border-radius: 52% 52% 0 0 / 96% 96% 0 0;
-  box-shadow: inset 0 3px 0 #101938, 0 -2px 0 #8495b7;
-}
-.cloud-headphones i {
-  position: absolute;
-  top: 51px;
-  left: -12px;
-  width: 31px;
-  height: 51px;
-  rotate: -11deg;
-  border-radius: 52% 35% 35% 52%;
-  background: linear-gradient(90deg, #253455 60%, #526181 72%, #172342 90%);
-  box-shadow: inset 1px 3px 3px #acbbd9, inset 0 -4px 6px #0e1531, 2px 4px 5px #12245255;
-}
-.cloud-headphones i + i { left: auto; right: -12px; scale: -1 1; rotate: 11deg; }
-.cloud-headphones i::after {
-  content: "";
-  position: absolute;
-  inset: 7px 11px 7px -3px;
-  border-radius: 50%;
-  border: 2px solid #65f4ef;
-  background: radial-gradient(ellipse at 34% 20%, #788bc0, #223257 64%);
-  box-shadow: 0 0 calc(2px + 6px * var(--bass, 0)) #3efbff;
-}
-.listening .cloud-eq {
-  display: flex;
-  position: absolute;
-  top: 147px;
-  left: 50%;
-  translate: -50% 0;
-  gap: 3px;
-  direction: ltr;
-}
-#island:is([data-standby="status"], [data-standby="timer"]) .cloud-eq { top: 76px; }
-.cloud-eq i {
-  height: 18px;
-  width: 4px;
-  border-radius: 4px;
-  background: #1a335a;
-  scale: 1 .34;
-}
-.cloud-eq i:nth-child(even) { scale: 1 .7; }
-@media (prefers-reduced-motion: no-preference) {
-  .cloud-face[data-look="calm"] { animation: cloud-rest 5.6s ease-in-out infinite; }
-  .cloud-face[data-look="gliding"] { animation: cloud-sail 4s ease-in-out infinite alternate; }
-  .listening { translate: 0 calc(-6px * var(--bass, 0)); transition: translate 90ms ease-out; }
-  .listening .cloud-headphones { animation: headphones-on .42s ease-out; }
-  .cloud-face[data-look="music"] { animation: cloud-groove 1.65s ease-in-out infinite alternate; }
-  .cloud-eq i { transition: scale 85ms linear; }
-  .listening:not(.metered) .cloud-eq i { animation: cloud-bars .55s ease-in-out var(--delay, 0s) infinite alternate; }
-  .cloud-eq i:nth-child(3n) { --delay: -.31s; }
-  .cloud-eq i:nth-child(even) { --delay: -.72s; }
-}
-@keyframes cloud-rest { 43% { translate: 0 -3px; } }
-@keyframes cloud-sail { from { rotate: -4deg; } to { rotate: 4deg; translate: 0 -3px; } }
-@keyframes cloud-groove { from { rotate: -7deg; } to { rotate: 7deg; } }
-@keyframes headphones-on { from { opacity: 0; translate: 0 -12px; } 65% { translate: 0 3px; } }
-@keyframes cloud-bars { from { scale: 1 .16; } to { scale: 1 .94; } }

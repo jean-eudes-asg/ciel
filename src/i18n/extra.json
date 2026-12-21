@@ -1,6 +1,127 @@
 {
  "_about": "Strings added for Windows and Linux, keyed by their English text, with every language but English. Written by hand, like strings.json. See src/i18n/i18n.ts.",
  "strings": {
+  "Pets": {
+   "zh-Hans": "宠物",
+   "hi": "पालतू साथी",
+   "es": "Mascotas",
+   "ar": "الحيوانات الأليفة",
+   "fr": "Compagnons",
+   "bn": "পোষ্য",
+   "pt-BR": "Mascotes",
+   "ru": "Питомцы",
+   "id": "Hewan peliharaan"
+  },
+  "Cloud": {
+   "zh-Hans": "云朵",
+   "hi": "बादल",
+   "es": "Nube",
+   "ar": "سحابة",
+   "fr": "Nuage",
+   "bn": "মেঘ",
+   "pt-BR": "Nuvem",
+   "ru": "Облако",
+   "id": "Awan"
+  },
+  "Choose a pet": {
+   "zh-Hans": "选择宠物",
+   "hi": "एक पालतू साथी चुनें",
+   "es": "Elige una mascota",
+   "ar": "اختر حيوانًا أليفًا",
+   "fr": "Choisir un compagnon",
+   "bn": "একটি পোষ্য বেছে নিন",
+   "pt-BR": "Escolha um mascote",
+   "ru": "Выберите питомца",
+   "id": "Pilih hewan peliharaan"
+  },
+  "Open the island on hover": {
+   "zh-Hans": "悬停时打开岛屿",
+   "hi": "माउस ले जाने पर द्वीप खोलें",
+   "es": "Abrir la isla al pasar el puntero",
+   "ar": "فتح الجزيرة عند تمرير المؤشر",
+   "fr": "Ouvrir l'île au survol",
+   "bn": "মাউস পয়েন্টার রাখলে দ্বীপ খুলুন",
+   "pt-BR": "Abrir a ilha ao passar o ponteiro",
+   "ru": "Открывать остров при наведении",
+   "id": "Buka pulau saat penunjuk diarahkan ke hewan peliharaan"
+  },
+  "Only the notch and sky island use this setting. The island folds shortly after the pointer leaves. Click inside to keep it open.": {
+   "zh-Hans": "此设置仅适用于刘海和天空岛。指针移开后，岛屿很快会收起。点击岛内即可保持展开。",
+   "hi": "यह सेटिंग सिर्फ़ नॉच और आकाश द्वीप पर लागू होती है। पॉइंटर हटने के थोड़ी देर बाद द्वीप सिमट जाता है। इसे खुला रखने के लिए अंदर क्लिक करें।",
+   "es": "Este ajuste solo se aplica al notch y a la isla del cielo. La isla se pliega poco después de retirar el puntero. Haz clic dentro para mantenerla abierta.",
+   "ar": "ينطبق هذا الإعداد على النتوء وجزيرة السماء فقط. تنطوي الجزيرة بعد مغادرة المؤشر بقليل. انقر داخلها لإبقائها مفتوحة.",
+   "fr": "Ce réglage concerne uniquement le notch et l'île du ciel. L'île se replie peu après le départ du pointeur. Cliquez à l'intérieur pour la garder ouverte.",
+   "bn": "এই সেটিং শুধু নচ ও আকাশ দ্বীপের জন্য। পয়েন্টার সরিয়ে নেওয়ার কিছুক্ষণ পর দ্বীপটি গুটিয়ে যায়। খোলা রাখতে ভেতরে ক্লিক করুন।",
+   "pt-BR": "Este ajuste se aplica apenas ao notch e à ilha do céu. A ilha se recolhe logo após a saída do ponteiro. Clique dentro dela para mantê-la aberta.",
+   "ru": "Эта настройка действует только для выреза и небесного острова. Остров сворачивается вскоре после того, как вы уберёте указатель. Нажмите внутри, чтобы оставить его открытым.",
+   "id": "Pengaturan ini hanya berlaku untuk notch dan pulau langit. Pulau akan menciut sesaat setelah penunjuk pergi. Klik di dalamnya agar tetap terbuka."
+  },
+  "Island settings": {
+   "zh-Hans": "岛屿设置",
+   "hi": "द्वीप की सेटिंग",
+   "es": "Ajustes de la isla",
+   "ar": "إعدادات الجزيرة",
+   "fr": "Réglages de l'île",
+   "bn": "দ্বীপের সেটিংস",
+   "pt-BR": "Configurações da ilha",
+   "ru": "Настройки острова",
+   "id": "Pengaturan pulau"
+  },
+  "Let your pet wander": {
+   "zh-Hans": "让宠物四处走动",
+   "hi": "अपने पालतू साथी को घूमने दें",
+   "es": "Dejar que tu mascota pasee",
+   "ar": "اسمح لحيوانك الأليف بالتجول",
+   "fr": "Laisser votre compagnon se promener",
+   "bn": "আপনার পোষ্যকে ঘুরে বেড়াতে দিন",
+   "pt-BR": "Deixar o mascote passear",
+   "ru": "Разрешить питомцу гулять",
+   "id": "Biarkan hewan peliharaan berkeliaran"
+  },
+  "Follow the mouse": {
+   "zh-Hans": "跟随鼠标指针",
+   "hi": "माउस पॉइंटर का पीछा करें",
+   "es": "Seguir el puntero del ratón",
+   "ar": "تتبّع مؤشر الفأرة",
+   "fr": "Suivre le pointeur de la souris",
+   "bn": "মাউসের পয়েন্টার অনুসরণ করুন",
+   "pt-BR": "Seguir o ponteiro do mouse",
+   "ru": "Следить за указателем мыши",
+   "id": "Ikuti penunjuk mouse"
+  },
+  "Use system audio for the equalizer": {
+   "zh-Hans": "使用系统音频驱动均衡器",
+   "hi": "इक्वलाइज़र के लिए सिस्टम ऑडियो का उपयोग करें",
+   "es": "Usar el audio del sistema para el ecualizador",
+   "ar": "استخدام صوت النظام لموازن الصوت",
+   "fr": "Utiliser le son du système pour l'égaliseur",
+   "bn": "ইকুয়ালাইজারের জন্য সিস্টেমের অডিও ব্যবহার করুন",
+   "pt-BR": "Usar o áudio do sistema para o equalizador",
+   "ru": "Использовать системный звук для эквалайзера",
+   "id": "Gunakan audio sistem untuk ekualiser"
+  },
+  "Pets are unavailable on Wayland with layer-shell.": {
+   "zh-Hans": "使用 layer-shell 的 Wayland 桌面不支持宠物。",
+   "hi": "layer-shell वाले Wayland पर पालतू साथी उपलब्ध नहीं हैं।",
+   "es": "Las mascotas no están disponibles en Wayland con layer-shell.",
+   "ar": "الحيوانات الأليفة غير متاحة على Wayland عند استخدام layer-shell.",
+   "fr": "Les compagnons ne sont pas disponibles sous Wayland avec layer-shell.",
+   "bn": "layer-shell সহ Wayland-এ পোষ্য পাওয়া যায় না।",
+   "pt-BR": "Os mascotes não estão disponíveis no Wayland com layer-shell.",
+   "ru": "Питомцы недоступны в Wayland с layer-shell.",
+   "id": "Hewan peliharaan tidak tersedia di Wayland dengan layer-shell."
+  },
+  "Drag your pet to move it. Flick it toward an edge to snap it there. Click to open the island.": {
+   "zh-Hans": "拖动宠物可移动它。朝屏幕边缘快速一甩，即可贴边。点击宠物打开岛。",
+   "hi": "अपने पालतू साथी को खींचकर ले जाएँ। किसी किनारे पर लगाने के लिए उस ओर झटका दें। द्वीप खोलने के लिए क्लिक करें।",
+   "es": "Arrastra a tu mascota para moverla. Lánzala hacia un borde para fijarla allí. Haz clic para abrir la isla.",
+   "ar": "اسحب حيوانك الأليف لتحريكه. ادفعه بسرعة نحو الحافة ليستقر هناك. انقر عليه لفتح الجزيرة.",
+   "fr": "Faites glisser votre compagnon pour le déplacer. Lancez-le vers un bord pour l'y fixer. Cliquez dessus pour ouvrir l'île.",
+   "bn": "আপনার পোষ্যকে সরাতে টানুন। কোনো প্রান্তে আটকাতে সেদিকে ঝটকা দিন। দ্বীপটি খুলতে ক্লিক করুন।",
+   "pt-BR": "Arraste o mascote para movê-lo. Lance-o em direção a uma borda para fixá-lo ali. Clique para abrir a ilha.",
+   "ru": "Перетащите питомца, чтобы переместить его. Бросьте к краю экрана, чтобы он там закрепился. Нажмите на питомца, чтобы открыть островок.",
+   "id": "Seret hewan peliharaan untuk memindahkannya. Lempar ke tepi layar agar menempel di sana. Klik untuk membuka pulau."
+  },
   "Kitten": {
    "zh-Hans": "小猫",
    "hi": "बिल्ली का बच्चा",
@@ -187,28 +308,6 @@
    "pt-BR": "Oval",
    "ru": "Овальное",
    "id": "Oval"
-  },
-  "Floating island": {
-   "zh-Hans": "悬浮岛",
-   "hi": "तैरता द्वीप",
-   "es": "Isla flotante",
-   "ar": "جزيرة عائمة",
-   "fr": "Île flottante",
-   "bn": "ভাসমান দ্বীপ",
-   "pt-BR": "Ilha flutuante",
-   "ru": "Плавающий островок",
-   "id": "Pulau mengambang"
-  },
-  "Drag the floating cloud to move it. Flick it toward an edge to snap it there. Click to open.": {
-   "zh-Hans": "拖动浮云可移动它。朝屏幕边缘快速一甩，即可贴边。点击打开。",
-   "hi": "बादल को खींचकर ले जाएँ। किसी किनारे पर लगाने के लिए उस ओर झटका दें। खोलने के लिए क्लिक करें।",
-   "es": "Arrastra la nube para moverla. Lánzala hacia un borde para fijarla allí. Haz clic para abrirla.",
-   "ar": "اسحب السحابة العائمة لتحريكها. ادفعها بسرعة نحو الحافة لتستقر هناك. انقر لفتحها.",
-   "fr": "Déplacez le nuage en le faisant glisser. Lancez-le vers un bord pour l’y fixer. Cliquez pour l’ouvrir.",
-   "bn": "মেঘটিকে সরাতে টানুন। কোনো প্রান্তে আটকাতে সেদিকে ঝটকা দিন। খুলতে ক্লিক করুন।",
-   "pt-BR": "Arraste a nuvem para movê-la. Lance-a em direção a uma borda para fixá-la ali. Clique para abrir.",
-   "ru": "Перетащите облако, чтобы переместить его. Бросьте к краю экрана, чтобы оно там закрепилось. Нажмите, чтобы открыть.",
-   "id": "Seret awan untuk memindahkannya. Lempar ke tepi layar agar menempel di sana. Klik untuk membuka."
   },
   " · until {date}": {
    "zh-Hans": " · 截至 {date}",

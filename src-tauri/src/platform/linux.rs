@@ -458,7 +458,7 @@ pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
                     let Some(win) = POINTER_WIN.get() else { continue };
                     let shared = win.state::<crate::Shared>();
                     if shared.gate.collapsed.load(Ordering::Relaxed)
-                        || shared.settings.lock().unwrap().island_shape != "floating" {
+                        || !shared.settings.lock().unwrap().pet_enabled() {
                         continue;
                     }
                     let reply = conn.get_property(false, root, e.atom, AtomEnum::WINDOW, 0, u32::MAX)?.reply()?;

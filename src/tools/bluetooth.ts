@@ -1,5 +1,4 @@
 import { Bridge } from "../core/bridge";
-import { State } from "../core/state";
 import type { BluetoothDevice, BluetoothState } from "../core/tools";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -43,7 +42,7 @@ export function buildBluetooth(actions: ViewActions) {
   }
 
   async function read() {
-    if (pending) return;
+    if (!visible || pending) return;
     window.clearTimeout(timer);
     const rev = ++revision;
     const next = await Bridge.bluetoothDevices();
@@ -52,13 +51,11 @@ export function buildBluetooth(actions: ViewActions) {
       state = next;
       paint();
     }
-    timer = window.setTimeout(() => {
-      if (State.mode === "expanded" && State.view === "tools" && el.isConnected) void read();
-    }, 3500);
+    timer = window.setTimeout(read, 3500);
   }
 
   async function change(device: BluetoothDevice | null) {
-    if (!state || pending) return;
+    if (!visible || !state || pending) return;
     actions.blip();
     pending = true;
     ++revision;

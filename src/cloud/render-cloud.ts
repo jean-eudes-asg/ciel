@@ -1,6 +1,6 @@
 import { N_ } from "../i18n/i18n";
 import { BASE, PUFFS } from "./shape";
-import { hexToRGB } from "./engine";
+import { hexToRGB } from "../core/pill-colors";
 import { clamp } from "../core/anim";
 import { h } from "../views/dom";
 

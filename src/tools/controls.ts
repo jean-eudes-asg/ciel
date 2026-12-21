@@ -5,7 +5,8 @@
 // do not disturb, VPN, every microphone at once, keeping the computer awake,
 // Ciel's eyes wide open meanwhile); and the user's own apps, from GNOME's dock
 // or the taskbar. A tile with an arrow opens its list in place. Read when the
-// panel comes on screen (src-tauri/src/controls.rs, quick.rs); nothing polls.
+// panel comes on screen (src-tauri/src/controls.rs, quick.rs). Only the
+// Bluetooth picker and the status icons poll while visible.
 
 import { Bridge } from "../core/bridge";
 import { State } from "../core/state";
@@ -224,6 +225,7 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   }
 
   const bluetooth = buildBluetooth(actions);
+  let visible = false;
   let listKey = "";
   function paintList(c: Controls | null) {
     if (menu !== "bluetooth" && listRows.firstChild === bluetooth.el) {
@@ -314,19 +316,28 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   return {
     el,
     shown() {
+      visible = true;
       menu = null;
       armed = null;
       void Tools.refreshControls();
-      if (tray) tray.shown();
-      else void Tools.refreshApps();
+      if (!tray) void Tools.refreshApps();
+    },
+    hidden() {
+      visible = false;
+      bluetooth.close();
+      tray?.hidden();
     },
     sync() {
+      if (!visible) return;
       const c = Tools.controls;
       el.classList.toggle("listing", menu != null);
       powerButton.classList.toggle("on", menu === "power");
       paintList(c);
-      if (tray) tray.sync();
-      else paintApps();
+      if (tray) {
+        if (menu) tray.hidden();
+        else tray.shown();
+        tray.sync();
+      } else paintApps();
 
       const b = c?.battery;
       battery.style.display = b ? "" : "none";

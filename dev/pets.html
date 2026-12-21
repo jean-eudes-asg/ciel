@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Ciel pet preview</title>
+    <style>
+      :root { --font: system-ui, sans-serif; color-scheme: dark; font: 14px/1.5 var(--font); }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { background: #171922; color: #f8faff; display: grid; grid-template-columns: minmax(300px, 370px) 1fr; }
+      form { display: grid; gap: 16px; padding: 24px; }
+      h1 { font-size: 21px; }
+      fieldset { display: grid; gap: 8px; border: 1px solid #414555; padding: 14px; border-radius: 14px; }
+      legend { padding: 0 6px; color: #b5ceff; font-weight: 600; }
+      label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      select, input:not([type=checkbox]), button { width: 48%; padding: 4px; min-width: 0; }
+      input { accent-color: #abc7ff; }
+      #bands { display: flex; justify-content: space-between; }
+      #bands input { writing-mode: vertical-lr; direction: rtl; height: 70px; width: 10%; }
+      main { display: grid; place-items: center; position: sticky; top: 0; height: 100vh;
+        overflow: hidden; background: radial-gradient(ellipse at 55% 45%, #a4cbf2, #6782b9 65%, #566894); }
+      #drawing { position: relative; contain: layout; pointer-events: none; }
+      #timer { position: absolute; top: calc(50% + 12px); left: 50%; transform: translateX(-50%); color: #162f58; font: 700 12px/22px var(--font); }
+      output { position: absolute; bottom: 24px; padding: 6px 14px; border-radius: 18px; background: #182136c9; }
+      main.reduced * { animation: none !important; transition: none !important; }
+      @media (max-width: 720px) {
+        body { grid-template-columns: 1fr; }
+        main { grid-row: 1; height: 330px; z-index: 1; }
+        output { bottom: 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <form>
+      <h1>Pet preview</h1>
+      <label>Pet <select id="pet"></select></label>
+      <fieldset id="options"></fieldset>
+      <fieldset>
+        <legend>Island</legend>
+        <label>Clock <input id="time" type="time" value="09:41"></label>
+        <label>Unread <input id="count" type="number" min="0" value="0"></label>
+        <label>Notification open <input id="notifying" type="checkbox"></label>
+        <label>Agent <select id="attention">
+          <option>idle</option><option>working</option><option>thinking</option><option>searching</option>
+          <option>approval</option><option>question</option><option>error</option><option>finished</option>
+          <option>ratelimit</option><option>sleeping</option><option>dizzy</option>
+        </select></label>
+        <label>Status <input id="status" placeholder="Agent status"></label>
+        <label>Timer <input id="timerOn" type="checkbox"></label>
+        <label>Weather <select id="sky">
+          <option value="">None</option><option>clear</option><option>partly</option><option>cloudy</option>
+          <option>fog</option><option>drizzle</option><option>rain</option><option>snow</option><option>storm</option>
+        </select></label>
+        <label>Night <input id="night" type="checkbox"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Motion</legend>
+        <label>Movement <select id="motion"><option>still</option><option>dragging</option><option>flying</option><option>strolling</option></select></label>
+        <label>Velocity X <input id="vx" type="range" min="-1000" max="1000" value="270"></label>
+        <label>Velocity Y <input id="vy" type="range" min="-1000" max="1000" value="-95"></label>
+        <button id="land" type="button">Land</button>
+        <label>Look X <input id="x" type="range" min="-100" max="100" value="0"></label>
+        <label>Look Y <input id="y" type="range" min="-100" max="100" value="0"></label>
+        <label>Follow pointer in preview <input id="follow" type="checkbox" checked></label>
+        <label>Hover <input id="hover" type="checkbox"></label>
+        <label>Reduced motion <input id="reduced" type="checkbox"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Music</legend>
+        <label>Playing <input id="playing" type="checkbox"></label>
+        <label>Simulate audio bands <input id="meter" type="checkbox" checked></label>
+        <div id="bands"></div>
+      </fieldset>
+    </form>
+    <main><div id="drawing"></div><output></output></main>
+    <script type="module" src="./pets.ts"></script>
+  </body>
+</html>
