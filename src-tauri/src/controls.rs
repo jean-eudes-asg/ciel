@@ -12,7 +12,7 @@
 // connection profile, the power mode overlays, the theme in the registry,
 // and an execution state held by a thread of its own. Linux: PipeWire's wpctl
 // (PulseAudio's pactl without it), logind's SetBrightness on
-// /sys/class/backlight, NetworkManager's nmcli, bluetoothctl,
+// /sys/class/backlight, NetworkManager's nmcli, BlueZ,
 // power-profiles-daemon, GNOME's settings, /sys/class/power_supply, and
 // systemd-inhibit.
 
@@ -131,6 +131,16 @@ pub fn setup(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
+fn remember(c: &mut Controls) {
+    let mut last = LAST.lock().unwrap();
+    // A slow read started before the switch must not restore GNOME's DND.
+    #[cfg(target_os = "linux")]
+    if crate::notify::desktop::enabled() {
+        c.dnd = DND.load(std::sync::atomic::Ordering::Relaxed);
+    }
+    *last = Some(c.clone());
+}
+
 fn read_all() -> Controls {
     let (volume, muted) = platform::volume().map_or((None, None), |(v, m)| (Some(v), Some(m)));
     let (mic_muted, mics) = platform::mics();
@@ -138,7 +148,7 @@ fn read_all() -> Controls {
     let awake = *AWAKE.lock().unwrap();
     let (network, connections) = platform::network();
     let (power_mode, power_modes) = platform::power_mode().map_or((None, Vec::new()), |(m, all)| (Some(m), all));
-    let c = Controls {
+    let mut c = Controls {
         volume,
         muted,
         mic_muted,
@@ -158,7 +168,7 @@ fn read_all() -> Controls {
         dnd: dnd(),
         battery: platform::battery(),
     };
-    *LAST.lock().unwrap() = Some(c.clone());
+    remember(&mut c);
     c
 }
 
@@ -166,6 +176,26 @@ fn emit(c: &Controls) {
     if let Some(app) = APP.get() {
         let _ = app.emit(EVENT, c);
     }
+}
+
+// Switching who shows notifications also switches whose DND setting the island uses.
+#[cfg(target_os = "linux")]
+pub fn refresh_dnd() {
+    let on = dnd();
+    let updated = changed_dnd(&mut LAST.lock().unwrap(), on);
+    if let Some(c) = updated {
+        emit(&c);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn changed_dnd(last: &mut Option<Controls>, on: bool) -> Option<Controls> {
+    let c = last.as_mut()?;
+    if c.dnd == on {
+        return None;
+    }
+    c.dnd = on;
+    Some(c.clone())
 }
 
 /// All of them, or with `light` only the sound and the microphones (at
@@ -188,14 +218,21 @@ fn read_light() -> Controls {
     (c.mic_muted, c.mics) = platform::mics();
     // Ciel's cards wait from the start when it is on.
     c.dnd = dnd();
-    *LAST.lock().unwrap() = Some(c.clone());
+    remember(&mut c);
     c
+}
+
+pub fn bluetooth_window(label: &str) -> bool {
+    label == crate::island::WINDOW_LABEL || (cfg!(target_os = "linux") && label == "dock-panel")
 }
 
 /// "volume" (0…1), "muted", "mic", "brightness" (0…1), "wifi", "bluetooth",
 /// "nightLight", "dark", "dnd" (1 on, 0 off). Returns the controls as they are after.
 #[tauri::command]
-pub async fn control_set(what: String, value: f64) -> Controls {
+pub async fn control_set(window: tauri::WebviewWindow, what: String, value: f64) -> Option<Controls> {
+    if what == "bluetooth" && !bluetooth_window(window.label()) {
+        return None;
+    }
     let c = tauri::async_runtime::spawn_blocking(move || {
         let on = value >= 0.5;
         let done = match what.as_str() {
@@ -218,7 +255,8 @@ pub async fn control_set(what: String, value: f64) -> Controls {
             crate::log::line(format!("controls: could not set {what}"));
         }
         // Only what changed is read again: DDC/CI and the radios are slow.
-        let mut c = LAST.lock().unwrap().clone().unwrap_or_else(read_all);
+        let last = LAST.lock().unwrap().clone();
+        let mut c = last.unwrap_or_else(read_all);
         match what.as_str() {
             "volume" | "muted" => {
                 if let Some((v, m)) = platform::volume() {
@@ -234,13 +272,13 @@ pub async fn control_set(what: String, value: f64) -> Controls {
             "dnd" => c.dnd = dnd(),
             _ => {}
         }
-        *LAST.lock().unwrap() = Some(c.clone());
+        remember(&mut c);
         c
     })
     .await
     .unwrap_or_default();
     emit(&c);
-    c
+    Some(c)
 }
 
 /// A choice from a list: "output" (the speakers' id), "powerMode" (its name),
@@ -258,7 +296,8 @@ pub async fn control_choose(what: String, id: String) -> Controls {
         if !done {
             crate::log::line(format!("controls: could not choose {what}"));
         }
-        let mut c = LAST.lock().unwrap().clone().unwrap_or_else(read_all);
+        let last = LAST.lock().unwrap().clone();
+        let mut c = last.unwrap_or_else(read_all);
         match what.as_str() {
             "output" => {
                 c.outputs = platform::outputs();
@@ -271,7 +310,7 @@ pub async fn control_choose(what: String, id: String) -> Controls {
             "connection" => (c.network, c.connections) = platform::network(),
             _ => {}
         }
-        *LAST.lock().unwrap() = Some(c.clone());
+        remember(&mut c);
         c
     })
     .await
@@ -289,7 +328,7 @@ pub async fn mic_toggle() -> Option<bool> {
         platform::set_mics_muted(next);
         let mut c = LAST.lock().unwrap().clone().unwrap_or_default();
         (c.mic_muted, c.mics) = platform::mics();
-        *LAST.lock().unwrap() = Some(c.clone());
+        remember(&mut c);
         c
     })
     .await
@@ -325,7 +364,7 @@ pub fn awake_set(minutes: f64) -> Controls {
     let awake = *AWAKE.lock().unwrap();
     c.awake = awake.is_some();
     c.awake_until = awake.map(|(u, _)| u).filter(|u| *u < f64::MAX);
-    *LAST.lock().unwrap() = Some(c.clone());
+    remember(&mut c);
     emit(&c);
     c
 }
@@ -1208,7 +1247,7 @@ mod platform {
     }
 
     pub fn set_bluetooth(on: bool) -> bool {
-        ok("timeout", &["5", "bluetoothctl", "power", if on { "on" } else { "off" }])
+        crate::bluetooth::set_powered(on).is_some()
     }
 
     const NIGHT: [&str; 2] = ["org.gnome.settings-daemon.plugins.color", "night-light-enabled"];
@@ -1247,6 +1286,28 @@ mod platform {
 
     #[cfg(test)]
     mod tests {
+        #[test]
+        fn only_windows_with_the_bluetooth_picker_can_use_it() {
+            use crate::controls::bluetooth_window;
+            assert!(bluetooth_window("island"));
+            assert!(bluetooth_window("dock-panel"));
+            for label in ["dock", "dock-hover", "settings", "island-other"] {
+                assert!(!bluetooth_window(label));
+            }
+        }
+
+        #[test]
+        fn changing_notification_source_updates_the_cached_and_published_controls() {
+            use crate::controls::{changed_dnd, Controls};
+            let mut last = Some(Controls { dnd: true, volume: Some(0.4), ..Controls::default() });
+            let update = changed_dnd(&mut last, false).unwrap();
+            assert!(!update.dnd);
+            assert_eq!(update.volume, Some(0.4));
+            assert_eq!(last, Some(update));
+            assert!(changed_dnd(&mut last, false).is_none());
+            assert!(changed_dnd(&mut last, true).unwrap().dnd);
+        }
+
         #[test]
         fn pactl_volumes_read_as_a_fraction() {
             assert_eq!(super::first_percent("Volume: front-left: 26214 /  40% / -23.88 dB,"), Some(0.4));

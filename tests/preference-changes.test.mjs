@@ -70,3 +70,18 @@ test("saves made while a write is pending retain the later edit", async () => {
   await Promise.all([first, second]);
   assert.deepEqual(written, [[{ path: ["a"], value: 1 }], [{ path: ["b"], value: 2 }]]);
 });
+
+test("the old floating shape becomes the cloud and preserves its appearance", () => {
+  const old = { ...DEFAULT_SETTINGS, islandShape: "floating", cloudShape: "bunny", cloudOpacity: 61,
+    pillColors: { floating_cloud: "#ABCDEF" } };
+  const next = receivePreferences(old);
+  assert.deepEqual(next, { ...old, islandShape: "notch", pet: "cloud" });
+  assert.equal(old.islandShape, "floating");
+  assert.deepEqual(receivePreferences(next), next);
+  assert.equal(DEFAULT_SETTINGS.pet, "");
+  assert.deepEqual(DEFAULT_SETTINGS.petOptions, {});
+  assert.equal(next.petOpenOnHover, false);
+  for (const key of ["petWander", "petMusicMeter", "petFollowsPointer"]) assert.equal(next[key], true);
+  const sky = { ...next, islandShape: "sky", pet: "other", petFollowsPointer: false };
+  assert.deepEqual(receivePreferences(sky), sky);
+});

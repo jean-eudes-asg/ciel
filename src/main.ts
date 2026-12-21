@@ -48,6 +48,7 @@ async function main() {
 
   const boot = await Bridge.boot();
   if (boot) {
+    island.floatingSupported = boot.floatingSupported;
     State.settings = receivePreferences({ ...State.settings, ...boot.settings });
   }
   // A language change redraws the island in place: the texts given as tl(…)

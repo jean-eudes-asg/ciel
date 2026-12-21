@@ -395,6 +395,7 @@ pub mod desktop {
         if ON.swap(on, Ordering::SeqCst) == on {
             return;
         }
+        crate::controls::refresh_dnd();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         if !on {
             return;
@@ -574,24 +575,28 @@ pub mod desktop {
     /// The pixel size icons are drawn at: crisp in the list's 28 px on a 2x screen.
     const ICON_PX: i32 = 64;
 
-    /// The first picture that can be drawn, as a PNG data URL. GTK's icon theme
-    /// is the main thread's, so the drawing happens there.
+    /// Only the theme lookup needs GTK's main thread. Read and scale the file
+    /// on the worker that asked for the icon.
     pub(crate) fn icon_url(app: &AppHandle, icons: Vec<IconFrom>) -> Option<String> {
-        if icons.is_empty() {
-            return None;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(icons.iter().find_map(render));
-        })
-        .ok()?;
-        rx.recv_timeout(Duration::from_secs(2)).ok().flatten()
+        use gtk::prelude::IconThemeExt;
+        let lookup = |name: &str| {
+            let name = name.to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.run_on_main_thread(move || {
+                let path = gtk::IconTheme::default()
+                    .and_then(|theme| theme.lookup_icon(&name, ICON_PX, gtk::IconLookupFlags::FORCE_SIZE))
+                    .and_then(|info| info.filename());
+                let _ = tx.send(path);
+            })
+            .ok()?;
+            rx.recv_timeout(Duration::from_secs(2)).ok().flatten()
+        };
+        icons.iter().find_map(|icon| render(icon, lookup))
     }
 
-    fn render(from: &IconFrom) -> Option<String> {
+    fn render(from: &IconFrom, lookup: impl FnOnce(&str) -> Option<std::path::PathBuf>) -> Option<String> {
         use base64::Engine as _;
         use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
-        use gtk::prelude::IconThemeExt;
         let pixbuf = match from {
             IconFrom::Pixels { width, height, rowstride, alpha, bits, data } => {
                 let full = Pixbuf::from_bytes(&gtk::glib::Bytes::from(data.as_slice()), Colorspace::Rgb, *alpha, *bits, *width, *height, *rowstride);
@@ -601,15 +606,25 @@ pub mod desktop {
             }
             IconFrom::Named(name) => {
                 let name = name.strip_prefix("file://").unwrap_or(name);
-                if name.starts_with('/') {
-                    Pixbuf::from_file_at_size(name, ICON_PX, ICON_PX).ok()?
-                } else {
-                    gtk::IconTheme::default()?.load_icon(name, ICON_PX, gtk::IconLookupFlags::FORCE_SIZE).ok()??
-                }
+                let path = if name.starts_with('/') { name.into() } else { lookup(name)? };
+                Pixbuf::from_file_at_size(path, ICON_PX, ICON_PX).ok()?
             }
         };
         let png = pixbuf.save_to_bufferv("png", &[]).ok()?;
         Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    }
+
+    #[test]
+    fn file_icons_render_without_gtk_and_the_theme_only_supplies_a_path() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/32x32.png");
+        let file = IconFrom::Named(format!("file://{}", path.display()));
+        let png = render(&file, |_| panic!("a file needs no theme")).unwrap();
+        assert!(png.starts_with("data:image/png;base64,iVBOR"));
+        let named = render(&IconFrom::Named("ciel".into()), |name| {
+            assert_eq!(name, "ciel");
+            Some(path)
+        });
+        assert_eq!(named, Some(png));
     }
 
     /// The body's markup (the spec allows <b>, <i>, <a>...) as plain text.

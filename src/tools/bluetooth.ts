@@ -42,7 +42,7 @@ export function buildBluetooth(actions: ViewActions) {
   }
 
   async function read() {
-    if (pending) return;
+    if (!visible || pending) return;
     window.clearTimeout(timer);
     const rev = ++revision;
     const next = await Bridge.bluetoothDevices();
@@ -51,13 +51,11 @@ export function buildBluetooth(actions: ViewActions) {
       state = next;
       paint();
     }
-    timer = window.setTimeout(() => {
-      if (el.isConnected && el.getClientRects().length) void read();
-    }, 3500);
+    timer = window.setTimeout(read, 3500);
   }
 
   async function change(device: BluetoothDevice | null) {
-    if (!state || pending) return;
+    if (!visible || !state || pending) return;
     actions.blip();
     pending = true;
     ++revision;

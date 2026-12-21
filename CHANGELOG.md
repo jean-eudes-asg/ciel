@@ -2,13 +2,19 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-21
 
 ### Added
 
-- Choose Floating island in General settings to drag or flick Ciel across
-  displays. Pick a cloud shape, color and opacity. The cloud shows the time
-  and notification count and reacts to weather, music and agent requests.
+- Choose a pet on the new Pets page in Settings and it lives on your desktop
+  instead of the notch. Drag it or flick it across displays; it also wanders
+  between your screens on its own. The first pet is a cloud, by
+  @mohsenkhashei (#12): pick its shape, color and opacity. It shows the time
+  and notification count, reacts to weather, music and agent requests, and
+  its eyes follow the pointer. Turn wandering, following the mouse, the music
+  equalizer and opening the island on hover on or off on the same page.
+- Developers can add pets to Ciel: a pet is a module in the repository. See
+  [Adding a pet](https://github.com/jean-eudes-asg/ciel/blob/main/docs/pets.md).
 - The small island moves out of the way when the pointer comes from below or
   the side, so you can click a tab or title bar underneath. Push the pointer
   against the top edge to bring it back. Alt over the island also moves it
@@ -21,6 +27,7 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   or closed. Install version 8 or later of Ciel's GNOME extension from Settings.
 - Open OS Statusbar for system controls, the calendar and notifications.
   On Linux, open tray menus and connect or disconnect paired Bluetooth devices.
+  By @mohsenkhashei (#11).
 - Setup shows when Ciel last heard from each agent and which project it was
   working in.
 
@@ -37,11 +44,15 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   file changes, even in the same project.
 - Settings changed in two windows at once no longer overwrite each other.
   Ciel tells you when a setting could not be saved.
+- At the top right of the island, a small Ciel face opens Ciel's window. The
+  sound button is gone from there; sound stays in the island's settings.
+- The tray menu's « Island settings » opens the settings inside the island.
 
 ### Fixed
 
 - GNOME banner preferences no longer mute notification cards in Ciel.
-  A hidden top bar stays hidden when leaving fullscreen.
+  A hidden top bar stays hidden when leaving fullscreen. By @mohsenkhashei
+  (#10). Install version 10 of Ciel's GNOME extension from Settings.
 - Linux: « OK Ciel » kept quiet for good after the sound server restarted,
   as it may when the computer wakes from sleep: no brief, nothing said when
   an agent finished, and « OK Ciel » no longer heard. Ciel opens the
@@ -813,6 +824,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.6.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.0
 [0.5.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.2
 [0.5.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.0

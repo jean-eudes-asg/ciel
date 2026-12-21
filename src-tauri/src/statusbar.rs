@@ -6,6 +6,7 @@ use dbus::blocking::{stdintf::org_freedesktop_dbus::Properties, Connection, Prox
 use dbus::{strings::BusName, Path};
 use gtk::gio::{prelude::AppInfoExt, AppLaunchContext, DesktopAppInfo};
 use serde::Serialize;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tauri::AppHandle;
 
@@ -30,6 +31,80 @@ pub struct Entry {
     enabled: bool,
     checked: bool,
     submenu: bool,
+}
+
+// Only the island shows a tray. A slow read must not put back a menu it left.
+static TRAY: LazyLock<Mutex<Tray>> = LazyLock::new(|| Mutex::new(Tray::default()));
+
+#[derive(Default)]
+struct Tray {
+    revision: u64,
+    items: Vec<(String, bool)>,
+    menu: Option<ShownMenu>,
+}
+
+#[derive(Default)]
+struct ShownMenu {
+    item: String,
+    path: Path<'static>,
+    parents: Vec<i32>,
+    // Enabled entries only: (id, opens a submenu).
+    entries: Vec<(i32, bool)>,
+}
+
+impl Tray {
+    fn refresh(&mut self) -> u64 {
+        self.revision += 1;
+        self.menu = None;
+        self.revision
+    }
+
+    fn open(&mut self, id: &str, parent: i32) -> Option<u64> {
+        if parent == 0 {
+            if !self.items.iter().any(|(item, menu)| item == id && *menu) {
+                return None;
+            }
+            self.menu = Some(ShownMenu {
+                item: id.into(),
+                ..Default::default()
+            });
+        } else {
+            let menu = self.menu.as_mut().filter(|m| m.item == id)?;
+            if let Some(i) = menu.parents.iter().position(|&p| p == parent) {
+                menu.parents.truncate(i + 1); // Back
+            } else if menu.entries.contains(&(parent, true)) {
+                menu.parents.push(parent);
+            } else {
+                return None;
+            }
+            menu.entries.clear();
+        }
+        self.revision += 1;
+        Some(self.revision)
+    }
+
+    fn show(&mut self, revision: u64, path: Path<'static>, entries: &[Entry]) -> Option<()> {
+        if self.revision != revision {
+            return None;
+        }
+        let menu = self.menu.as_mut()?;
+        menu.path = path;
+        menu.entries = entries
+            .iter()
+            .filter(|e| e.enabled)
+            .map(|e| (e.id, e.submenu))
+            .collect();
+        Some(())
+    }
+
+    fn allows(&self, id: &str, action: Option<i32>, path: Option<&Path>) -> bool {
+        let Some(key) = action else {
+            return self.items.iter().any(|(item, _)| item == id);
+        };
+        self.menu.as_ref().is_some_and(|m| {
+            m.item == id && Some(&m.path) == path && m.entries.contains(&(key, false))
+        })
+    }
 }
 
 fn registered(c: &Connection) -> Option<Vec<String>> {
@@ -168,8 +243,12 @@ fn read(app: &AppHandle, c: &Connection, id: String) -> Option<Indicator> {
 }
 
 #[tauri::command]
-pub async fn status_items(app: AppHandle) -> Option<Vec<Indicator>> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn status_items(window: tauri::WebviewWindow, app: AppHandle) -> Option<Vec<Indicator>> {
+    if window.label() != crate::island::WINDOW_LABEL {
+        return None;
+    }
+    let revision = TRAY.lock().unwrap().refresh();
+    let items: Option<Vec<Indicator>> = tauri::async_runtime::spawn_blocking(move || {
         let c = Connection::new_session().ok()?;
         Some(
             registered(&c)?
@@ -181,7 +260,17 @@ pub async fn status_items(app: AppHandle) -> Option<Vec<Indicator>> {
     })
     .await
     .ok()
-    .flatten()
+    .flatten();
+    let mut tray = TRAY.lock().unwrap();
+    if tray.revision != revision {
+        return None;
+    }
+    tray.items = items
+        .iter()
+        .flatten()
+        .map(|i| (i.id.clone(), i.menu))
+        .collect();
+    items
 }
 
 // Never accept a bus destination or menu object path from the webview alone.
@@ -215,7 +304,15 @@ fn entry(Variant((id, props, _)): Child) -> Option<Entry> {
 }
 
 #[tauri::command]
-pub async fn status_menu(id: String, parent: i32) -> Option<Vec<Entry>> {
+pub async fn status_menu(
+    window: tauri::WebviewWindow,
+    id: String,
+    parent: i32,
+) -> Option<Vec<Entry>> {
+    if window.label() != crate::island::WINDOW_LABEL {
+        return None;
+    }
+    let revision = TRAY.lock().unwrap().open(&id, parent)?;
     tauri::async_runtime::spawn_blocking(move || {
         let c = Connection::new_session().ok()?;
         if !registered(&c)?.contains(&id) {
@@ -234,7 +331,9 @@ pub async fn status_menu(id: String, parent: i32) -> Option<Vec<Entry>> {
         let (_, (_, _, children)): (u32, Layout) = m
             .method_call(MENU, "GetLayout", (parent, 1i32, fields))
             .ok()?;
-        Some(children.into_iter().take(256).filter_map(entry).collect())
+        let entries: Vec<_> = children.into_iter().take(256).filter_map(entry).collect();
+        TRAY.lock().unwrap().show(revision, m.path, &entries)?;
+        Some(entries)
     })
     .await
     .ok()
@@ -251,12 +350,19 @@ pub async fn status_click(window: tauri::WebviewWindow, id: String, action: Opti
         if !registered(&c)?.contains(&id) {
             return None;
         }
-        if action.is_none() && id.ends_with("/spotify_client") {
-            return spotify()?.launch(&[], None::<&AppLaunchContext>).ok();
-        }
         let result: Result<(), _> = if let Some(key) = action {
-            menu(&c, &id)?.method_call(MENU, "Event", (key, "clicked", Variant(0i32), 0u32))
+            let m = menu(&c, &id)?;
+            if !TRAY.lock().unwrap().allows(&id, action, Some(&m.path)) {
+                return None;
+            }
+            m.method_call(MENU, "Event", (key, "clicked", Variant(0i32), 0u32))
         } else {
+            if !TRAY.lock().unwrap().allows(&id, None, None) {
+                return None;
+            }
+            if id.ends_with("/spotify_client") {
+                return spotify()?.launch(&[], None::<&AppLaunchContext>).ok();
+            }
             indicator(&c, &id)?.method_call(ITEM, "Activate", (0i32, 0i32))
         };
         result.ok()
@@ -265,4 +371,51 @@ pub async fn status_click(window: tauri::WebviewWindow, id: String, action: Opti
     .ok()
     .flatten()
     .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_last_tray_and_its_current_enabled_leaves_can_be_clicked() {
+        let mut tray = Tray {
+            items: vec![("app".into(), true), ("other".into(), false)],
+            ..Tray::default()
+        };
+        assert!(tray.allows("other", None, None));
+        assert!(!tray.allows("unlisted", None, None));
+        assert!(tray.open("other", 0).is_none());
+        assert!(tray.open("app", 77).is_none());
+        let root = tray.open("app", 0).unwrap();
+        let path = Path::from("/Menu");
+        let row = |id, enabled, submenu| Entry {
+            id,
+            label: "Row".into(),
+            enabled,
+            checked: false,
+            submenu,
+        };
+        let rows = [
+            row(1, true, false),
+            row(2, false, false),
+            row(3, true, true),
+        ];
+        tray.show(root, path.clone(), &rows).unwrap();
+        assert!(tray.allows("app", Some(1), Some(&path)));
+        assert!(!tray.allows("other", Some(1), Some(&path)));
+        assert!(!tray.allows("app", Some(1), Some(&Path::from("/Changed"))));
+        for key in [2, 3, 77] {
+            assert!(!tray.allows("app", Some(key), Some(&path)));
+        }
+        assert!(tray.open("app", 1).is_none());
+        let sub = tray.open("app", 3).unwrap();
+        assert!(tray.show(root, path.clone(), &rows).is_none());
+        assert!(!tray.allows("app", Some(1), Some(&path)));
+        tray.show(sub, path.clone(), &[row(4, true, true)]).unwrap();
+        tray.open("app", 4).unwrap();
+        let back = tray.open("app", 3).unwrap();
+        tray.refresh();
+        assert!(tray.show(back, path, &rows).is_none());
+    }
 }
