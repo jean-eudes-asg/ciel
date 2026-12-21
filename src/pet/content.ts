@@ -135,7 +135,6 @@ export class Content {
   show(frame: Frame | null) {
     const visible = !!frame && !this.view.content.hidden && !document.hidden;
     this.stable = frame?.state === "rest" || frame?.state === "sitting";
-    const opened = visible && !this.visible;
     if (visible !== this.visible) {
       this.visible = visible;
       if (!visible) {
@@ -159,8 +158,6 @@ export class Content {
       this.opening = undefined;
       this.select("agents");
       this.agents.open(key);
-    } else if (opened && this.showing("agents")) {
-      this.agents.focusInput();
     }
     this.approval();
   }

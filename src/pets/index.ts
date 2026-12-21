@@ -5,6 +5,10 @@ import type { PetControl, PetDefinition } from "./types";
 
 export { portrait, type Pose } from "./friends/index";
 
+export function hasPortrait(id: string) {
+  return id === cloud.id || friends.some(pet => pet.id === id);
+}
+
 const controls: PetControl[] = [
   { key: "accessory", label: N_("Accessory"), type: "choice", default: "none", choices: {
     none: N_("None"), scarf: N_("Scarf"), hat: N_("Hat"), phones: N_("Headphones"),

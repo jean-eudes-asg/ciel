@@ -155,7 +155,7 @@ const rhythms: Record<string, [number, number]> = {
   ember: [2, 2.5],
   pico: [3.1, 2.6],
   yuki: [1.6, 1.5],
-  mochi: [2.2, 2.8],
+  sprout: [2.2, 2.8],
   orbit: [1.6, 4],
   inky: [2.3, 3.7],
   byte: [2.5, 3.4],
@@ -204,13 +204,13 @@ export function portrait(id: string, options: PetOptions, thumbnail = false) {
     c.save();
     if (!still && music) {
       const rhythm = sin(t * (4 + tempo));
-      if (id === "pip" || id === "pico" || id === "mochi") jump += abs(rhythm) * 6;
+      if (id === "pip" || id === "pico" || id === "sprout") jump += abs(rhythm) * 6;
       if (id === "orbit" || id === "boo" || id === "lumi") c.translate(8 * rhythm, 0);
       if (id === "ember" || id === "inky" || id === "noir") roll += rhythm * 0.12;
     }
     if (!still) roll += clamp((pose.speed ?? 0) / 3500, -0.22, 0.22);
     switch (id) {
-      case "mochi":
+      case "sprout":
       case "blob":
         jump += abs(stride) * 13;
         break;

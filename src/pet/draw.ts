@@ -1,6 +1,6 @@
 import { petOptions } from "../core/pet-options";
 import type { Settings } from "../core/state";
-import { selectedPet, portrait, type Pose } from "../pets/index";
+import { hasPortrait, selectedPet, portrait, type Pose } from "../pets/index";
 import { BALANCE_MS, smooth, unit, type Frame, type Motion } from "./motion";
 import { finish, type Personality } from "./personality";
 
@@ -44,7 +44,7 @@ export class Companion {
   private id = "";
   private color = "";
   private opacity = 1;
-  private art?: ReturnType<typeof portrait>;
+  private art?: ReturnType<typeof portrait>["draw"];
   private followsPointer = true;
 
   configure(settings: Settings) {
@@ -68,9 +68,16 @@ export class Companion {
     if (pet.id !== this.id || !this.art) {
       const options = petOptions(pet, this.settings);
       this.id = pet.id;
-      this.color = String(options.color);
-      this.opacity = Number(options.opacity) / 100;
-      this.art = portrait(pet.id, options, true);
+      this.color = String(options.color ?? "#F5F6F8");
+      this.opacity = Number(options.opacity ?? 100) / 100;
+      if (hasPortrait(pet.id)) {
+        this.art = portrait(pet.id, options, true).draw;
+      } else {
+        const image = pet.preview(options);
+        const scale = 218 / Math.max(image.width, image.height);
+        const w = image.width * scale, h = image.height * scale;
+        this.art = ctx => ctx.drawImage(image, -w / 2, -h / 2, w, h);
+      }
     }
     const [width, height] = f.size;
     const open = width === 340 ? (f.part === "expand" || f.part === "shrink" ? smooth(f.progress) : 1) : 0;
@@ -106,7 +113,7 @@ export class Companion {
     c.rotate(wobble * 0.15 + carry * motion.legs[0].angle * 0.1 + (dance?.move === "sway" ? beat * 0.19 : 0));
     c.scale(scale * appear * (1 - 0.07 * carry), scale * appear * (1 + 0.08 * carry));
     c.globalAlpha = this.opacity;
-    this.art.draw(c, {
+    this.art(c, {
       t: time / 1000,
       reduced,
       night,

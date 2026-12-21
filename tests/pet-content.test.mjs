@@ -6,6 +6,7 @@ import { Sessions } from "../src/core/sessions.ts";
 import { makeDiffStep } from "../src/core/diff.ts";
 import { handlePetAction, registerPet } from "../src/island/pet.ts";
 import { snapshot } from "../src/pet/snapshot.ts";
+import { Tools } from "../src/tools/store.ts";
 
 const pending = {
   requestId: "r2", pillId: "agent_codex", sessionId: "two", tool: "Bash", command: "Bash · npm test",
@@ -68,16 +69,22 @@ test("only the current request can be decided, answered or handed back, never re
   current("allow");
   current("deny");
   current("answer", {});
-  current("answer", { "Which ones?": ["injected"] });
+  for (const value of [[], ["injected"], ["A", "A"], "A", "something else"]) {
+    current("answer", { "Which ones?": value });
+  }
   current("answer", { "Which ones?": ["A"] });
+  State.pendingApproval = { ...pending, questions: [{ ...question, multiSelect: false }] };
   current("answer", { "Which ones?": "something else" });
+  current("answer", { "Which ones?": ["A"] });
+  current("answer", { "Which ones?": "A", extra: "B" });
+  current("answer", { "Which ones?": "B" });
   current("answerInTerminal");
   State.pendingApproval = null;
   current("allow");
   assert.equal(sent("log_line").length, 16);
   assert.deepEqual(actions, [
     ["decide", "allow"], ["decide", "deny"], ["answer", { "Which ones?": ["A"] }],
-    ["answer", { "Which ones?": "something else" }], ["terminal"],
+    ["answer", { "Which ones?": "B" }], ["terminal"],
   ]);
 });
 
@@ -133,4 +140,58 @@ test("a ready pet gets the current snapshot, changes coalesce and home is silent
   emit("pet-ready", null);
   assert.equal(pushes().length, 3);
   assert.equal(sent("pet_activity").length, count);
+});
+
+test("a quiet Sprout gets minute snapshots only during a running focus session away from home", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const minute = 60000;
+  const scheduled = t.mock.method(window, "setTimeout");
+  const cancelled = t.mock.method(window, "clearTimeout");
+  const stopped = () => {
+    const timer = scheduled.mock.calls.at(-1).result;
+    assert.ok(cancelled.mock.calls.some(call => call.arguments[0] === timer));
+  };
+  const focus = { kind: "focus", phase: "focus", focusMs: 25 * minute, due: Date.now() + 25 * minute };
+  const original = State.settings.pet;
+  t.after(() => { Tools.timers = []; State.settings.pet = original; });
+  Tools.timers = [focus];
+  State.settings.pet = "sprout";
+  State.petVisible = true;
+  const growth = () => sent("plugin:event|emit_to").filter(e => e.event === "pet-snapshot")
+    .map(e => e.payload.summary.growth);
+  let changed;
+  t.mock.method(State, "subscribe", fn => { changed = fn; });
+  const notify = async () => { changed(); await Promise.resolve(); };
+  await registerPet(host);
+  t.mock.timers.tick(minute);
+  assert.deepEqual(growth(), [0, .04]);
+  focus.left = focus.due - Date.now();
+  focus.due = 0;
+  await notify();
+  stopped();
+  t.mock.timers.tick(minute);
+  assert.equal(growth().length, 2);
+  focus.due = Date.now() + focus.left;
+  await notify();
+  for (let i = 0; i < 24; ++i) t.mock.timers.tick(minute);
+  assert.equal(growth().length, 26);
+  assert.equal(growth().at(-1), 1);
+  const ticks = scheduled.mock.callCount();
+  t.mock.timers.tick(minute);
+  assert.equal(growth().length, 26);
+  assert.equal(scheduled.mock.callCount(), ticks);
+  focus.due = Date.now() + focus.focusMs;
+  await notify();
+  State.settings.pet = "noir";
+  await notify();
+  stopped();
+  assert.equal(growth().at(-1), undefined);
+  State.settings.pet = "sprout";
+  await notify();
+  State.petVisible = false;
+  await notify();
+  stopped();
+  const count = growth().length;
+  t.mock.timers.tick(minute);
+  assert.equal(growth().length, count);
 });

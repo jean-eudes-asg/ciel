@@ -773,6 +773,9 @@ impl Drop for ShellPointer {
 // Share its last signal and subscription. Only the last user sends "off".
 thread_local! {
     static SHELL_POINTER: std::cell::RefCell<std::rc::Weak<ShellPointer>> = std::cell::RefCell::default();
+    static PET_SHELL: std::cell::RefCell<Option<std::rc::Rc<ShellPointer>>> = const { std::cell::RefCell::new(None) };
+    static PET_TIMER: std::cell::RefCell<Option<gtk::glib::SourceId>> = const { std::cell::RefCell::new(None) };
+    static PET_RELEASE: std::cell::RefCell<Option<(gtk::gdk::Keymap, gtk::glib::SignalHandlerId)>> = const { std::cell::RefCell::new(None) };
 }
 
 fn listen_shell_pointer(win: &WebviewWindow) -> Option<std::rc::Rc<ShellPointer>> {
@@ -794,6 +797,10 @@ fn listen_shell_pointer(win: &WebviewWindow) -> Option<std::rc::Rc<ShellPointer>
     let alt = bus.signal_subscribe(Some("org.gnome.Shell"), Some(iface), Some("Alt"), Some(path), None,
         DBusSignalFlags::NONE, move |_, _, _, _, _, args| {
             down.set(args.get() == Some((true,)));
+            if supported.get() && PET_SHELL.with(|s| s.borrow().is_some()) {
+                use tauri::Manager;
+                crate::pet::alt_sample(win.app_handle(), down.get());
+            }
             if WATCH_WANTED.load(Ordering::Relaxed) && supported.get() && down.get() {
                 if let Some(pos) = point.get().and_then(shell_to_island) {
                     emit_pointer(&win, pos, true);
@@ -843,26 +850,45 @@ pub fn pet_pointer_once(app: AppHandle, request: u64) {
     });
 }
 
+pub fn stop_pet_alt(waiting: bool) {
+    if let Some(timer) = PET_TIMER.take() { timer.remove(); }
+    if !waiting {
+        PET_SHELL.take();
+        if let Some((keys, id)) = PET_RELEASE.take() { keys.disconnect(id); }
+    }
+}
+
 pub fn watch_pet_alt(app: AppHandle) {
     use gtk::gdk::ModifierType as M;
-    let x11 = sees_whole_screen();
-    let shell = if x11 { None } else { pet_shell() };
-    if !x11 && shell.is_none() { return crate::pet::no_alt(&app); }
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
-        let down = if let Some(shell) = &shell {
-            shell.refresh();
-            shell.supports_alt.get() && shell.alt_down.get()
-        } else {
-            ISLAND_GTK.with(|g| {
-                let window = g.borrow().as_ref()?.window()?;
-                let pointer = window.display().default_seat()?.pointer()?;
-                let (_, _, _, mask) = window.device_position(&pointer);
-                Some(mask.contains(M::MOD1_MASK) && !mask.intersects(M::SHIFT_MASK | M::CONTROL_MASK |
-                    M::MOD3_MASK | M::MOD4_MASK | M::MOD5_MASK | M::SUPER_MASK | M::HYPER_MASK | M::META_MASK))
-            }).unwrap_or(false)
-        };
-        crate::pet::alt_sample(&app, down).into()
+    if !sees_whole_screen() {
+        let Some(shell) = pet_shell() else { return crate::pet::no_alt(&app) };
+        let held = shell.supports_alt.get() && shell.alt_down.get();
+        PET_SHELL.set(Some(shell));
+        if held { crate::pet::alt_sample(&app, true); }
+        return;
+    }
+    stop_pet_alt(false);
+    // A sidestep moves the pet out from under the pointer. Hear Alt up
+    // even after leaving has stopped the X11 pointer samples.
+    if let Some(keys) = gtk::gdk::Display::default().and_then(|d| gtk::gdk::Keymap::for_display(&d)) {
+        let handle = app.clone();
+        let id = keys.connect_state_changed(move |keys| {
+            if keys.modifier_state() & M::MOD1_MASK.bits() == 0 { crate::pet::alt_sample(&handle, false); }
+        });
+        PET_RELEASE.set(Some((keys, id)));
+    }
+    let timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+        let down = ISLAND_GTK.with(|g| {
+            let window = g.borrow().as_ref()?.window()?;
+            let pointer = window.display().default_seat()?.pointer()?;
+            let (_, _, _, mask) = window.device_position(&pointer);
+            Some(mask.contains(M::MOD1_MASK) && !mask.intersects(M::SHIFT_MASK | M::CONTROL_MASK |
+                M::MOD3_MASK | M::MOD4_MASK | M::MOD5_MASK | M::SUPER_MASK | M::HYPER_MASK | M::META_MASK))
+        }).unwrap_or(false);
+        crate::pet::alt_sample(&app, down);
+        gtk::glib::ControlFlow::Continue
     });
+    PET_TIMER.set(Some(timer));
 }
 
 

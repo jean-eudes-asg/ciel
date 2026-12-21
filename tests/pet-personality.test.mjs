@@ -197,6 +197,41 @@ test("tab and drip both require a fresh trusted press on the same guarded decisi
   }
 });
 
+test("question cards accept only option clicks and require a nonempty multi-selection", t => {
+  installFakeDom();
+  calls.length = 0;
+  let time = 0;
+  t.mock.method(performance, "now", () => time);
+  const options = [{ label: "A" }, { label: "B" }];
+  const questions = [{ question: "One?", options }, { question: "Many?", options, multiSelect: true }];
+  const build = () => card({ ...request, questions }, undefined, () => true).el;
+  const el = build();
+  const press = button => {
+    time += CLICK_GUARD_MS;
+    button.isConnected = true;
+    button.contains = target => target === button;
+    document.elementFromPoint = () => button;
+    const click = { button: 0, detail: 1, isTrusted: true };
+    button.onpointerdown(click);
+    button.onclick(click);
+  };
+  assert.equal(el.find("input").length, 0);
+  const done = el.querySelector(".decisions").children.at(-1);
+  const choices = el.querySelector(".options");
+  assert.equal(done.hidden, true);
+  press(choices.children[0]);
+  assert.equal(done.hidden, false);
+  press(done);
+  assert.equal(calls.length, 0);
+  press(choices.children[1]);
+  press(choices.children[0]);
+  press(done);
+  press(build().querySelector(".decisions").children[1]);
+  const replies = sent("plugin:event|emit_to").map(e => e.payload);
+  assert.deepEqual({ ...replies[0].answers }, { "One?": "A", "Many?": ["B", "A"] });
+  assert.equal(replies[1].kind, "answerInTerminal");
+});
+
 test("one local decode per song, no cover in summaries, and audio changes without the Music tab", async (t) => {
   const { state, artwork } = Spotify;
   const settings = State.settings;

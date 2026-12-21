@@ -162,6 +162,9 @@ export class Pendulum {
       this.speed -= ((200 + side * 22) * Math.sin(this.angle) + 7.8 * this.speed) * dt;
       this.angle += this.speed * dt;
     }
+    this.angle %= 2 * Math.PI;
+    if (this.angle > Math.PI) this.angle -= 2 * Math.PI;
+    else if (this.angle <= -Math.PI) this.angle += 2 * Math.PI;
     if (Math.abs(this.angle) > 0.002 || Math.abs(this.speed) > 0.025) return true;
     this.angle = this.speed = 0;
     return false;

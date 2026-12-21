@@ -712,8 +712,13 @@ test("floating island", async t => {
     assert.equal(island.floating, null);
     assert.equal(island.pet, undefined);
     assert.equal(State.settings.pet, "future-pet");
+    island.header.sync();
+    const toggle = island.header.el.querySelector(".header-actions").children.at(-2);
+    assert.equal(toggle.hidden, true);
     State.settings.pet = "cloud";
     island.applySettings();
+    island.header.sync();
+    assert.equal(toggle.hidden, false);
   });
 
   await t.test("layer-shell falls back to the notch without overwriting the saved shape", () => {

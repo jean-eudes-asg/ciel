@@ -3,6 +3,7 @@
 // identically.
 
 import { CLICK_GUARD_MS } from "../core/approval";
+import { selectedPet } from "../pets/index";
 import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";
 import { Ticker } from "./ticker";
@@ -253,7 +254,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
         tabsRow.dataset.order = key;
         tabsRow.replaceChildren(...order.map((id) => tabEls[id]));
       }
-      petBtn.hidden = !State.settings.pet && !State.petVisible;
+      petBtn.hidden = !State.petVisible && !selectedPet(State.settings.pet);
       petBtn.title = State.petVisible ? t("Call the pet home") : t("Show the pet");
       petBtn.setAttribute("aria-label", petBtn.title);
       petBtn.classList.toggle("on", State.petVisible);

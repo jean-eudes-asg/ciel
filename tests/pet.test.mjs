@@ -11,6 +11,44 @@ const frame = {
   pad: 80, scale: 1, offset: zero,
 };
 
+test("the Windows dock forwards display changes to the detached pet on the main thread", () => {
+  const win = readFileSync(new URL("../src-tauri/src/dock/win.rs", import.meta.url), "utf8");
+  const change = win.slice(win.indexOf("WM_DISPLAYCHANGE =>"), win.indexOf("WM_SETTINGCHANGE if"));
+  assert.match(change, /gate\.detached\.load/);
+  assert.match(change, /run_on_main_thread\(move \|\| crate::pet::screens_changed\(app\)\)/);
+});
+
+test("the GNOME Alt signal drives the pet directly and only X11 starts a hover timer", () => {
+  const linux = readFileSync(new URL("../src-tauri/src/platform/linux.rs", import.meta.url), "utf8");
+  const signal = linux.slice(linux.indexOf('Some("Alt")'), linux.indexOf("let shell = Rc::new(ShellPointer"));
+  assert.match(signal, /pet::alt_sample/);
+  const watch = linux.split("pub fn watch_pet_alt")[1].split("\n}")[0];
+  assert.match(watch, /if !sees_whole_screen\(\)[\s\S]+return;[\s\S]+timeout_add_local/);
+  assert.doesNotMatch(watch.split("timeout_add_local")[1], /shell\./);
+});
+
+test("a fast circular drag can spin the legs a full turn and still stop the frame loop", () => {
+  const motion = new Motion();
+  let previous = frame;
+  const circle = i => {
+    const angle = 2 * Math.PI * 1.2 * i / 60;
+    return [Math.round(460 * Math.sin(angle)), -Math.round(460 * Math.cos(angle))];
+  };
+  for (let i = 0; i <= 75; i++) {
+    const centre = circle(i), start = Math.max(0, i - 5), first = circle(start);
+    const velocity = centre.map((v, j) => (v - first[j]) * 60 / Math.max(1, i - start));
+    const held = { ...frame, state: "carried", centre, velocity, edge: zero };
+    motion.receive(held, previous, i * 1000 / 60);
+    motion.step(held, i * 1000 / 60, 1 / 60);
+    previous = held;
+  }
+  for (let i = 76; i <= 83; i++) motion.step(previous, i * 1000 / 60, 1 / 60);
+  motion.receive(frame, previous, 1400);
+  let active = true;
+  for (let i = 0; i < 300 && active; i++) active = motion.step(frame, 1400 + i * 1000 / 60, 1 / 60);
+  assert.equal(active, false);
+});
+
 test("the twelve springs conserve area through a flick and a bounce, then park exactly", () => {
   for (const [rx, ry, opened] of [[169, 209, 1], [26, 26, 0]]) {
     const water = new Membrane();

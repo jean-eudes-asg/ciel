@@ -7,6 +7,7 @@
 // shortcut opens it.
 
 import { Bridge, onEvent } from "../core/bridge";
+import { selectedPet } from "../pets/index";
 import type { BotEmoteName, IslandViewName } from "../core/layout";
 import { cyclePill, islandKeyAction, navigate, pillByNumber, type IslandKeyAction } from "../core/shortcuts";
 import { Sound } from "../core/sound";
@@ -137,7 +138,7 @@ export function runGlobalShortcut(host: ShortcutHost, action: string, resume: ()
 
     case "petToggle":
       if (State.petVisible) void Bridge.petHome();
-      else if (State.settings.pet) void Bridge.petToggle();
+      else if (selectedPet(State.settings.pet)) void Bridge.petToggle();
       else void Bridge.openSettingsWindow("pets");
       break;
 

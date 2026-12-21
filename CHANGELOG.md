@@ -6,6 +6,17 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Added
 
+- Cloud is still here, with 12 new pets to choose from. Pick a favorite in
+  Settings or let Pet of the day choose for you at midnight.
+  Give each pet its own color, opacity, accessory and personality. Sprout
+  grows as your focus timer runs.
+- Press Ctrl+Alt+P to take your pet out of the island or call it home. You
+  can also use the tray or the button in the island header. Your pet can
+  wander across your screens and sit on the dock. Click it to open its own
+  panel with Agents, Music, Clipboard and Shelf. You can approve requests
+  and answer questions right there.
+- Want to draw your own? See [Adding a pet](docs/pets.md) for the shared
+  controls and drawing helpers.
 - Pin your pet with the hairpin on its corner: it stays where it is, doesn't
   wander, can't be dragged or thrown and stays pinned after a restart. Near
   the top of a screen, notifications show below a pinned pet. By

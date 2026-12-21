@@ -1,7 +1,7 @@
-import { petOptions, setPetOption } from "../core/pet-options";
+import { dailySwitch, petOptions, setPetOption } from "../core/pet-options";
 import type { Settings } from "../core/state";
 import { t } from "../i18n/i18n";
-import { pets, selectedPet, portrait } from "../pets/index";
+import { hasPortrait, pets, selectedPet, portrait } from "../pets/index";
 import { displayKeys, effective, SHORTCUTS } from "../core/shortcuts";
 import type { PetDefinition, PetOptions } from "../pets/types";
 import { h } from "../views/dom";
@@ -122,7 +122,7 @@ function optionRows(pet: PetDefinition, settings: () => Settings, save: () => vo
   });
 }
 
-export function petsPage(settings: () => Settings, save: () => void, supported: boolean) {
+export function petsPage(settings: () => Settings, save: () => void, supported: boolean, signal?: AbortSignal) {
   const cards = h("div", { class: "pet-choices pet-cards", role: "group", "aria-label": t("Choose a pet") });
   const details = h("div", { class: "pet-details" });
   function select(pet: PetDefinition | undefined, card: HTMLElement) {
@@ -144,6 +144,8 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
 
   const selected = selectedPet(settings().pet);
   const daily = settings().pet === "daily";
+  const schedule = dailySwitch(selectDaily);
+  signal?.addEventListener("abort", () => schedule(false), { once: true });
   const buttons = new Map<string, HTMLElement>();
   for (const pet of [undefined, ...pets]) {
     const card = h("button", { type: "button", disabled: !supported, "aria-pressed": "false" },
@@ -152,19 +154,21 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
     card.onclick = () => {
       if (!supported) return;
       settings().pet = pet?.id ?? "";
+      schedule(false);
       select(pet, card);
       save();
     };
     cards.append(card);
     if (pet) {
       buttons.set(pet.id, card);
-      if (supported) animateCard(card, pet, settings);
+      if (supported && hasPortrait(pet.id)) animateCard(card, pet, settings);
     }
     if (!daily && pet === selected) select(pet, card);
   }
   const shuffle = h("button", { type: "button", disabled: !supported, "aria-pressed": "false" },
     h("span", { class: "pet-daily", "aria-hidden": "true", text: "✦" }), t("Pet of the day"));
   function selectDaily() {
+    schedule(supported && !signal?.aborted);
     const today = selectedPet("daily")!;
     select(today, buttons.get(today.id)!);
     buttons.get(today.id)!.setAttribute("aria-pressed", "false");

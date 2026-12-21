@@ -8,6 +8,20 @@ const { pets } = await import("../src/pets/index.ts");
 const { petOptions } = await import("../src/core/pet-options.ts");
 const { DEFAULT_SETTINGS } = await import("../src/core/state.ts");
 
+test("the changelog links the pet guide and explains how to take a pet out", () => {
+  const log = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const release = log.split(/^## /m).find(entry => entry.includes("Pet of the day"));
+  assert.ok(release?.includes("Ctrl+Alt+P"));
+  assert.ok(release.includes("[Adding a pet](docs/pets.md)"));
+});
+
+test("the pet guide covers the frame, cleanup, shared controls and drawing helpers", () => {
+  const guide = readFileSync(new URL("../docs/pets.md", import.meta.url), "utf8");
+  for (const term of ["growth", "dispose()", "petWidgets", "adorn", "accessory", "personality", "pet window"]) {
+    assert.ok(guide.includes(term), term);
+  }
+});
+
 test("Rust recognizes exactly the registered pet ids", () => {
   const rust = readFileSync(new URL("../src-tauri/src/settings.rs", import.meta.url), "utf8");
   const list = rust.match(/const PET_IDS:\s*&\[&str\]\s*=\s*&\[([^\]]*)\];/);

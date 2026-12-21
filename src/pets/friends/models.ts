@@ -751,7 +751,7 @@ export function model(id: string, options: PetOptions, thumbnail: boolean): Mode
       },
     };
   }
-  const young = tint(paint("3d9d65", "94e374", "edffac", "c5ffc7", 0.24), id === "mochi" ? color : undefined);
+  const young = tint(paint("3d9d65", "94e374", "edffac", "c5ffc7", 0.24), id === "sprout" ? color : undefined);
   const foliage = paint("14825c", "4fc45f", "b9f668", "cdffbd", 0.23);
   const clay = paint("b14c41", "ed8152", "ffbd85", "ffcc99", 0.12);
   function sproutModel(): Model {
@@ -1293,7 +1293,7 @@ export function model(id: string, options: PetOptions, thumbnail: boolean): Mode
       return penguinModel();
     case "yuki":
       return foxModel();
-    case "mochi":
+    case "sprout":
       return sproutModel();
     case "orbit":
       return planetModel();

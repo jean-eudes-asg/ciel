@@ -73,17 +73,16 @@ export function card(request: PetApproval, owner: PetSession | undefined, visibl
   } else {
     const answers: Answers = Object.create(null);
     let index = 0;
-    const input = h("input", { type: "text", placeholder: tl("Answer"), "aria-label": tl("Answer") });
     const picked = new Set<string>();
     const options = h("div", { class: "options" });
-    body.append(options, input);
+    body.append(options);
     const draw = () => {
       shown = performance.now();
       const q = questions[index];
       title.textContent = (questions.length > 1 ? (index + 1) + "/" + questions.length + "  " : "") + q.question;
       title.title = q.question;
       picked.clear();
-      input.value = "";
+      done.hidden = !q.multiSelect;
       options.replaceChildren();
       for (const option of q.options) {
         const choice = h("button", { text: option.label, title: option.description || option.label, "aria-pressed": "false" });
@@ -97,14 +96,15 @@ export function card(request: PetApproval, owner: PetSession | undefined, visibl
       options.scrollTop = title.scrollTop = 0;
     };
     const answer = (value: string | string[]): PetAction | undefined => {
-      if (!value.length) return;
+      if (Array.isArray(value) && !value.length) return;
       answers[questions[index].question] = value;
       if (++index === questions.length) return { kind: "answer", requestId, answers };
       draw();
     };
+    const done = guarded(h("button", { class: "primary", text: tl("Done") }), () => answer([...picked]));
     controls.append(open,
       guarded(h("button", { class: "link", text: tl("Answer in terminal") }), () => ({ kind: "answerInTerminal", requestId })),
-      guarded(h("button", { class: "primary", text: tl("Done") }), () => answer(input.value.trim() || [...picked])));
+      done);
     draw();
   }
   return { el, get sending() { return sending; }, rearm: () => { shown = performance.now(); } };
@@ -172,11 +172,6 @@ export class Agents {
 
   get sending() {
     return this.current?.sending;
-  }
-
-  focusInput() {
-    const field = this.current?.el.querySelector("input");
-    field?.focus();
   }
 
   open(key: string) {

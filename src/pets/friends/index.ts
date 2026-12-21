@@ -13,7 +13,7 @@ const cast = [
   ["Ember", "#FA694C"],
   ["Pico", "#214675"],
   ["Yuki", "#D4E7FF"],
-  ["Mochi", "#94E374"],
+  ["Sprout", "#94E374"],
   ["Orbit", "#FFA466"],
   ["Inky", "#FF71A0"],
   ["Byte", "#DCECFF"],

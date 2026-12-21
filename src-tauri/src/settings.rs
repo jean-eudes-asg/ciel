@@ -553,7 +553,7 @@ impl Default for Settings {
 
 // Keep in sync with the definitions in src/pets/index.ts.
 const PET_IDS: &[&str] = &[
-    "cloud", "blob", "noir", "lumi", "boo", "ember", "pico", "yuki", "mochi", "orbit", "inky", "byte", "pip",
+    "cloud", "blob", "noir", "lumi", "boo", "ember", "pico", "yuki", "sprout", "orbit", "inky", "byte", "pip",
 ];
 
 impl Settings {

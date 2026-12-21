@@ -504,8 +504,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             return LRESULT(0);
         }
         WM_DISPLAYCHANGE => {
+            use tauri::Manager;
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_PLACE, WPARAM(0), LPARAM(0));
+            }
+            if let Some(app) = APP.get().filter(|app| app.state::<crate::Shared>().gate.detached.load(Ordering::Relaxed)) {
+                let _ = app.run_on_main_thread(move || crate::pet::screens_changed(app));
             }
         }
         WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA => {

@@ -1,4 +1,5 @@
 import { focusGrowth } from "../core/pet-focus";
+import { dailySwitch } from "../core/pet-options";
 import { Tools } from "../tools/store";
 import { Bridge, emitToWindow, onEvent } from "../core/bridge";
 import { SPOTIFY_PLAYER, YTMUSIC_PLAYER } from "../core/player";
@@ -78,15 +79,22 @@ export function handlePetAction(host: Host, action: PetAction) {
     case "answerInTerminal":
       if (current.questions) host.viewActions.answerInTerminal();
       break;
-    case "answer":
-      if (current.questions && action.answers && typeof action.answers === "object" &&
-          Object.keys(action.answers).length === current.questions.length && current.questions.every((q) => {
-            const value = action.answers[q.question];
-            if (typeof value === "string") return !!value.trim();
-            return q.multiSelect && Array.isArray(value) && value.length > 0 &&
-              value.every((label) => q.options.some((option) => option.label === label));
-          })) host.viewActions.answer(action.answers);
+    case "answer": {
+      const { questions } = current;
+      const { answers } = action;
+      if (!questions?.length || !answers || typeof answers !== "object" || Array.isArray(answers) ||
+          Object.keys(answers).length !== questions.length) break;
+      const fits = questions.every(q => {
+        if (!Object.hasOwn(answers, q.question)) return false;
+        const value = answers[q.question];
+        const labels = new Set(q.options.map(option => option.label));
+        if (!q.multiSelect) return typeof value === "string" && labels.has(value);
+        return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length &&
+          value.every(label => labels.has(label));
+      });
+      if (fits) host.viewActions.answer(answers);
       break;
+    }
   }
 }
 
@@ -98,8 +106,24 @@ export async function registerPet(host: Host) {
   let waiting: string | null = null;
   let playing = false;
   let music: PetMusic | undefined;
+  let growthTimer = 0;
+  const daily = dailySwitch(push);
   const track = soundtrack(push);
   function push() {
+    const now = Date.now();
+    const sprout = State.petVisible && selectedPet(State.settings.pet)?.id === "sprout";
+    const focus = State.petVisible && Tools.timers.find(t => t.kind === "focus" && t.phase === "focus");
+    const running = focus && !!focus.focusMs && focus.due > now;
+    daily(State.settings.pet === "daily" && !!running);
+    if (sprout && running) {
+      if (!growthTimer) growthTimer = window.setTimeout(() => {
+        growthTimer = 0;
+        push();
+      }, Math.min(60000, focus.due - now));
+    } else if (growthTimer) {
+      window.clearTimeout(growthTimer);
+      growthTimer = 0;
+    }
     if (!State.petVisible) {
       last = "";
       activity = finished = playing = false;
@@ -109,12 +133,9 @@ export async function registerPet(host: Host) {
       return;
     }
     const pending = State.pendingApproval;
-    const now = Date.now();
     const data = snapshot(Sessions.rows(pending, now), pending, track(), host.petAudio);
     data.summary.error = State.effectiveState === "error";
-    if (selectedPet(State.settings.pet)?.id === "mochi") {
-      data.summary.growth = Math.round(focusGrowth(Tools.timers, now) * 100) / 100;
-    }
+    if (sprout) data.summary.growth = Math.round(focusGrowth(Tools.timers, now) * 100) / 100;
     // Repeated hooks still count as activity. Track refreshes and cover
     // colour changes should never keep a quiet pet awake.
     const request = pending && !pending.questions ? pending.requestId :

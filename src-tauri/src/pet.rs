@@ -28,11 +28,17 @@ mod logic {
     use serde::Serialize;
 
     pub type Point = [f64; 2];
+
     pub const SIZE: f64 = 64.0;
     pub const PET: Point = [SIZE; 2];
     pub const PANEL: Point = [340.0, 420.0];
     const SWELL: u64 = 224;
     const THROW_SPEED: f64 = 850.0;
+
+    pub fn changed_origin(last: &mut Option<[i32; 2]>, p: Point) -> Option<[i32; 2]> {
+        let next = p.map(|v| v.round() as i32);
+        (last.replace(next) != Some(next)).then_some(next)
+    }
 
     fn is_throw(velocity: Point, scale: f64) -> bool {
         velocity[0].hypot(velocity[1]) >= THROW_SPEED * scale
@@ -363,6 +369,15 @@ mod logic {
             Step::Rest
         }
 
+        pub fn stay(&mut self, world: &World) -> Step {
+            self.stop();
+            self.pos = world.fit(self.pos);
+            if let Some(panel) = &mut self.panel {
+                panel.centre = panel_centre(world.display(self.pos), self.pos);
+            }
+            Step::Resized
+        }
+
         // Test at release and on descending throw substeps only. A strut
         // reserves a small gap above the painted top of the bar.
         fn land_on_bar(&mut self, world: &World) -> bool {
@@ -407,6 +422,18 @@ mod logic {
             self.motion = Motion::Thrown;
             let step = self.settle(world);
             if step == Step::Rest { self.impact = 0.2; }
+            step
+        }
+
+        // Follow the same bounces, dock catches and home zone without showing intermediate frames.
+        pub fn resolve_throw(&mut self, world: &World, mut step: Step, reduced: bool) -> Step {
+            if reduced && matches!(self.motion, Motion::Thrown | Motion::Spring(_)) {
+                // A throw lands in a few hundred ticks. Never hold the main thread on one that doesn't.
+                for _ in 0..2000 {
+                    if step != Step::Moving { break; }
+                    step = self.tick(world);
+                }
+            }
             step
         }
 
@@ -606,6 +633,51 @@ mod logic {
                 if result != Step::Moving { return result; }
             }
             panic!("still ticking at {:?}, velocity {:?}", drop.pos, drop.velocity);
+        }
+
+        #[test]
+        fn native_moves_only_follow_changes_to_the_rounded_origin() {
+            let mut last = None;
+            assert_eq!(changed_origin(&mut last, [-94.6, 12.4]), Some([-95, 12]));
+            assert_eq!(changed_origin(&mut last, [-95.2, 12.0]), None);
+            assert_eq!(changed_origin(&mut last, [-95.2, 12.5]), Some([-95, 13]));
+            last = None;
+            assert_eq!(changed_origin(&mut last, [-95.2, 12.5]), Some([-95, 13]));
+        }
+
+        #[test]
+        fn an_expanded_pet_stays_inside_the_remaining_work_area_when_its_dock_disappears() {
+            let remaining = desk();
+            let other = display(1600.0, 0.0, 1600.0, 1000.0);
+            let both = World::new(vec![remaining.displays[0], other], remaining.home);
+            let mut drop = at([2400.0, 800.0]);
+            drop.sit(&both, &crate::dock::Bar { label: "second".into(), left: 1600.0, right: 3200.0, top: 960.0 });
+            drop.set_panel(&both, true, true);
+            assert_eq!(drop.stay(&remaining), Step::Resized);
+            assert_eq!(drop.seat(), None);
+            assert_eq!(drop.body(), ([1430.0, 790.0], PANEL));
+        }
+
+        #[test]
+        fn reduced_motion_finishes_a_throw_on_release_or_in_flight() {
+            let world = desk();
+            for (origin, speed) in [
+                ([410.0, 600.0], [1800.0, 0.0]),
+                ([45.0, 720.0], [-20.0, 0.0]),
+                ([730.0, 600.0], [0.0, -5000.0]),
+            ] {
+                let mut animated = at(origin);
+                assert_eq!(animated.release(&world, speed), Step::Moving);
+                let end = run(&mut animated, &world);
+                for elapsed in [0, 2] {
+                    let mut drop = at(origin);
+                    let mut step = drop.release(&world, speed);
+                    for _ in 0..elapsed { step = drop.tick(&world); }
+                    assert_eq!(drop.resolve_throw(&world, step, false), Step::Moving);
+                    assert_eq!(drop.resolve_throw(&world, step, true), end);
+                    assert_eq!(drop.pos, animated.pos);
+                }
+            }
         }
 
         #[test]
@@ -981,6 +1053,7 @@ struct Visit {
     aside: Option<Aside>,
     // Logical body size and scale last given to the window manager.
     sized: Option<(Point, f64, bool, Option<[f64; 4]>)>,
+    origin: Option<[i32; 2]>,
     approval: bool,
     #[cfg(windows)]
     clipped: Option<bool>,
@@ -1089,11 +1162,14 @@ impl Visit {
         let overlay = mode == DesktopMode::Layer && self.drag.is_some();
         if overlay {
             self.sized = None;
+            self.origin = None;
         } else {
-            if mode == DesktopMode::Layer {
-                platform::set_layer_margins(win, x, y);
-            } else {
-                let _ = win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
+            if let Some([left, top]) = logic::changed_origin(&mut self.origin, [x, y]) {
+                if mode == DesktopMode::Layer {
+                    platform::set_layer_margins(win, left.into(), top.into());
+                } else {
+                    let _ = win.set_position(PhysicalPosition::new(left, top));
+                }
             }
             if resize {
                 let outer: Point = std::array::from_fn(|i| {
@@ -1235,7 +1311,18 @@ fn island_bottom(app: &AppHandle) -> f64 {
 }
 
 impl Pet {
+    #[cfg(target_os = "linux")]
+    fn sync_alt(&mut self) {
+        let visit = self.visit.as_ref();
+        if self.hovered && visit.is_some_and(|v| !v.drop.expanded()) { return; }
+        self.watching = false;
+        let waiting = visit.and_then(|v| v.aside.as_ref()).is_some_and(|a| !a.returning);
+        platform::stop_pet_alt(waiting);
+    }
+
     fn sync_focus(&mut self, win: &WebviewWindow) {
+        #[cfg(target_os = "linux")]
+        self.sync_alt();
         let open = self.visit.as_ref().is_some_and(|v| v.drop.expanded());
         if open == self.focused { return; }
         self.focused = open;
@@ -1275,6 +1362,8 @@ impl Pet {
     }
 
     fn update(&mut self, app: &AppHandle, win: &WebviewWindow, step: Step) {
+        let Some(visit) = self.visit.as_mut() else { return };
+        let step = visit.drop.resolve_throw(&visit.screens.world, step, self.reduced);
         if step == Step::Hidden || (step == Step::Home && self.reduced) {
             self.hide(app, win);
             if !self.reduced {
@@ -1282,7 +1371,6 @@ impl Pet {
             }
             return;
         }
-        let Some(visit) = self.visit.as_mut() else { return };
         if step == Step::Home {
             if self.mode == DesktopMode::Layer && visit.drag.is_some() {
                 platform::set_layer_overlay(win, false);
@@ -1412,6 +1500,7 @@ pub fn pet_toggle(app: AppHandle, reduced_motion: bool, home: Option<bool>) {
         drag: None,
         aside: None,
         sized: None,
+        origin: None,
         approval: false,
         #[cfg(windows)]
         clipped: None,
@@ -1461,6 +1550,8 @@ pub fn pet_hover(app: AppHandle, over: bool) {
     let state = app.state::<Mutex<Pet>>();
     let mut pet = state.lock().unwrap();
     pet.hovered = over && pet.visit.as_ref().is_some_and(|v| !v.drop.expanded());
+    #[cfg(target_os = "linux")]
+    if !pet.hovered { return pet.sync_alt(); }
     if pet.hovered && !pet.watching {
         pet.watching = true;
         drop(pet);
@@ -1541,6 +1632,8 @@ pub fn screens_changed(app: &AppHandle) {
     visit.drop = Drop::at(target);
     if expanded { visit.drop.set_panel(&visit.screens.world, true, true); }
     visit.place(&win, mode);
+    #[cfg(target_os = "linux")]
+    pet.sync_alt();
     pet.cancel_plan();
     pet.plan(app);
 }
@@ -1572,9 +1665,7 @@ pub fn dock_changed(app: &AppHandle) {
         let stay = visit.perched || visit.drop.expanded() || visit.routine.rest == Rest::Sleep;
         visit.perched = false;
         if stay {
-            visit.drop.stop();
-            visit.drop.pos = visit.screens.world.fit(visit.drop.pos);
-            Step::Resized
+            visit.drop.stay(&visit.screens.world)
         } else {
             visit.drop.hop_off(&visit.screens.world, reduced)
         }
@@ -1589,7 +1680,7 @@ pub fn pet_frame(app: AppHandle, reduced_motion: bool) -> Option<Frame> {
     let mut pet = state.lock().unwrap();
     pet.reduced = reduced_motion;
     if reduced_motion {
-        if let Some(visit) = pet.visit.as_mut().filter(|v| v.drop.travelling() || v.drop.gait().is_some() || v.drop.resizing()) {
+        if let Some(visit) = pet.visit.as_mut().filter(|v| v.drop.moving()) {
             let win = app.get_webview_window(LABEL)?;
             if visit.drop.pose().state == logic::State::Home {
                 pet.hide(&app, &win);
@@ -1603,7 +1694,8 @@ pub fn pet_frame(app: AppHandle, reduced_motion: bool) -> Option<Frame> {
             if visit.drop.resizing() {
                 visit.drop.set_panel(&visit.screens.world, visit.drop.expanded(), true);
             }
-            pet.update(&app, &win, Step::Rest);
+            let step = if visit.drop.moving() { Step::Moving } else { Step::Rest };
+            pet.update(&app, &win, step);
         }
     }
     pet.plan(&app);
