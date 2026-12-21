@@ -73,7 +73,7 @@ const POWER: { id: string; icon: string; label: string; sure: boolean }[] = [
   { id: "logOut", icon: ICONS.arrowUpRight, label: N_("Log out"), sure: true },
 ];
 
-export function buildControls(actions: ViewActions, statusbar = false): ToolPanel {
+export function buildControls(actions: ViewActions): ToolPanel {
   const apply = (c: Controls | null) => {
     if (c) {
       Tools.controls = c;
@@ -100,9 +100,12 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   const button = (icon: string, title: Msg, onClick: () => void, filled = false) =>
     h("button", { class: "ctl-round", title, onclick: onClick }, svg(icon, 14, filled ? {} : { stroke: 2 }));
   const powerButton = button(ICONS.power, tl("Power"), () => open("power"));
-  const tray = statusbar ? buildStatusbar(actions) : null;
+  // ── The user's own apps, then the tray icons ──
+  const apps = h("div", { class: "ctl-apps" });
+  let appsKey = "";
+  const tray = buildStatusbar(actions, apps);
   const top = h("div", { class: "ctl-top" },
-    tray?.header,
+    tray.header,
     battery, h("span", { class: "grow" }),
     button(ICONS.camera, tl("Screenshot"), () => system("screenshot")),
     button(ICONS.gear, tl("Settings"), () => system("settings"), true),
@@ -193,10 +196,6 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   const tiles = h("div", { class: "ctl-tiles" },
     network.el, wifi.el, bt.el, powerMode.el, night.el, dark.el, dnd.el, vpn.el, mic.el, awake.el);
 
-  // ── The user's own apps ──
-  const apps = h("div", { class: "ctl-apps" });
-  let appsKey = "";
-
   // ── A list, in place of the tiles ──
   const listTitle = h("span", { class: "ctl-list-title" });
   const listRows = h("div", { class: "ctl-list-rows" });
@@ -209,7 +208,7 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
     listRows,
     listFoot,
   );
-  const main = h("div", { class: "ctl-main" }, tray?.el, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles, !tray && apps);
+  const main = h("div", { class: "ctl-main" }, tray.el, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles);
   const el = h("div", { class: "tool tool-controls" }, top, main, list);
 
   function row(icon: string, label: string, sub: string, on: boolean, onClick: () => void, cls = ""): HTMLElement {
@@ -320,12 +319,12 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
       menu = null;
       armed = null;
       void Tools.refreshControls();
-      if (!tray) void Tools.refreshApps();
+      void Tools.refreshApps();
     },
     hidden() {
       visible = false;
       bluetooth.close();
-      tray?.hidden();
+      tray.hidden();
     },
     sync() {
       if (!visible) return;
@@ -333,11 +332,10 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
       el.classList.toggle("listing", menu != null);
       powerButton.classList.toggle("on", menu === "power");
       paintList(c);
-      if (tray) {
-        if (menu) tray.hidden();
-        else tray.shown();
-        tray.sync();
-      } else paintApps();
+      if (menu) tray.hidden();
+      else tray.shown();
+      tray.sync();
+      paintApps();
 
       const b = c?.battery;
       battery.style.display = b ? "" : "none";

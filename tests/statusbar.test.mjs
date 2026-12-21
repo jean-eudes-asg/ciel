@@ -72,7 +72,7 @@ test("the tray sleeps under a picker and ignores a reply after leaving the view"
   let finish;
   const read = t.mock.method(Bridge, "statusItems", async () => []);
   t.mock.method(Bridge, "bluetoothDevices", async () => null);
-  const view = openTools(t, "statusbar");
+  const view = openTools(t, "controls");
   await Promise.resolve();
   openBluetooth(view);
   await Promise.resolve();
@@ -90,12 +90,22 @@ test("the tray sleeps under a picker and ignores a reply after leaving the view"
   assert.equal(read.mock.callCount(), 2);
 });
 
+test("Controls shows the user's apps, then the tray icons, in one row", async (t) => {
+  t.mock.method(Bridge, "statusItems", async () => [{ id: "tray", name: "Tray" }]);
+  const view = openTools(t, "controls");
+  await Promise.resolve();
+  Tools.apps = [{ id: "app.desktop", name: "App" }];
+  t.after(() => { Tools.apps = []; });
+  view.sync();
+  assert.deepEqual(view.el.find(".ctl-app").map(b => b.getAttribute("title")), ["App", "Tray"]);
+});
+
 test("unchanged tray icons, empty states, date and notification count keep their nodes", async (t) => {
   let items = [];
   const read = t.mock.method(Bridge, "statusItems", async () => items);
-  const view = openTools(t, "statusbar");
+  const view = openTools(t, "controls");
   await Promise.resolve();
-  const icons = view.el.querySelector(".ctl-apps");
+  const icons = view.el.querySelector(".os-icons");
   const date = view.el.querySelector(".os-date");
   const count = view.el.querySelector(".os-bell").lastElementChild;
   const tick = async () => {
@@ -171,7 +181,7 @@ test("Bluetooth selection requests an explicit connection state", async (t) => {
 });
 
 test("a folded Bluetooth picker stops polling even when its panel stays mounted", async (t) => {
-  const view = openTools(t, "statusbar");
+  const view = openTools(t, "controls");
   const reads = t.mock.method(Bridge, "bluetoothDevices", async () => ({ powered: true, devices: [] }));
   openBluetooth(view);
   const picker = view.el.querySelector(".bt-picker");

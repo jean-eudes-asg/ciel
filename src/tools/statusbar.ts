@@ -7,22 +7,23 @@ import { ICONS } from "../views/icons";
 import type { ViewActions } from "../views/views";
 import { Tools } from "./store";
 
-export function buildStatusbar(actions: ViewActions) {
+/** `apps`: the user's own apps, which share the row with the tray icons. */
+export function buildStatusbar(actions: ViewActions, apps: HTMLElement) {
   const date = h("button", { class: "os-date", title: tl("Calendar"), onclick: () => {
     Tools.want("calendar");
     actions.setView("tools");
   } });
   const count = h("span");
   const header = h("div", { class: "os-head" },
-    h("strong", { text: tl("OS Statusbar") }), date,
+    date,
     h("button", { class: "os-bell", title: tl("Notifications"), onclick: () => actions.setView("notifications") },
       svg(ICONS.bell, 13), count));
-  const icons = h("div", { class: "ctl-apps" });
+  const icons = h("div", { class: "ctl-apps os-icons" });
   const refresh = h("button", { class: "ctl-round small", title: tl("Refresh"), onclick: () => {
     void Tools.refreshControls();
     void load();
   } }, svg(ICONS.arrowClockwise, 13, { stroke: 2 }));
-  const strip = h("div", { class: "os-strip" }, icons, refresh);
+  const strip = h("div", { class: "os-strip" }, apps, icons, refresh);
   const el = h("div", { class: "os-tray" }, strip);
   let revision = 0;
   let timer = 0;
@@ -47,7 +48,7 @@ export function buildStatusbar(actions: ViewActions) {
       el.replaceChildren(strip);
     }
     sync();
-    if (State.os !== "linux") { strip.hidden = true; return; }
+    if (State.os !== "linux") { icons.hidden = refresh.hidden = true; return; }
     if (!lastItems) icons.textContent = t("Loading…");
     const items = await Bridge.statusItems();
     if (rev !== revision) return;

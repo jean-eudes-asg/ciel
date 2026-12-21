@@ -1409,17 +1409,6 @@
    "ru": "Основной инструмент",
    "id": "Alat utama"
   },
-  "OS Statusbar": {
-   "zh-Hans": "系统状态栏",
-   "hi": "सिस्टम स्टेटस बार",
-   "es": "Barra de estado",
-   "ar": "شريط حالة النظام",
-   "fr": "Barre d’état système",
-   "bn": "সিস্টেম স্ট্যাটাস বার",
-   "pt-BR": "Barra de status",
-   "ru": "Строка состояния",
-   "id": "Bilah status OS"
-  },
   "No tray icons": {
    "zh-Hans": "暂无托盘图标",
    "hi": "ट्रे में कोई आइकन नहीं",

@@ -35,7 +35,6 @@ export const TOOL_TABS: readonly { id: ToolId; icon: string; label: Msg }[] = [
   { id: "timers", icon: ICONS.timer, label: tl("Timers") },
   { id: "clipboard", icon: ICONS.clipboard, label: tl("Clipboard") },
   { id: "shelf", icon: ICONS.shelf, label: tl("Shelf") },
-  { id: "statusbar", icon: ICONS.desktop, label: tl("OS Statusbar") },
   { id: "controls", icon: ICONS.sliders, label: tl("Controls") },
   { id: "calendar", icon: ICONS.calendar, label: tl("Calendar") },
   { id: "weather", icon: ICONS.cloudSun, label: tl("Weather") },
@@ -51,7 +50,6 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
     clipboard: buildClipboard(actions),
     shelf: buildShelf(actions),
     controls: buildControls(actions),
-    statusbar: buildControls(actions, true),
     weather: buildWeather(actions),
     calendar: buildCalendar(actions),
   };
