@@ -28,11 +28,12 @@ import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { agentsSection } from "./agents";
 import { rulesSection } from "./rules";
 import { brainSection } from "./brain";
+import { petsPage } from "./pets";
 import { colorDot } from "./colors";
 import { demoRows } from "./demo";
 import { notificationsSection } from "./notifications";
 import { updatesSection } from "./updates";
-import { renderDiff, statusDot } from "./parts";
+import { renderDiff, statusDot, toggle } from "./parts";
 import { wallpaperSections } from "./wallpaper";
 import { setClockFormat } from "../views/flipclock";
 import {
@@ -48,6 +49,7 @@ let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
 /** Ciel sees a press anywhere on screen (Windows, X11); Wayland shows it none. */
 let clicksOutside = true;
+let floatingSupported = true;
 
 const windowRoot = document.getElementById("hub")!;
 /** Where the Notch page being shown draws its sections. */
@@ -69,18 +71,6 @@ function followSound() {
 function pickColor(next: Record<string, string>) {
   settings.pillColors = next;
   void save();
-}
-
-// ── Reusable bits ─────────────────────────────────────────────────────────────
-
-function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
-  const el = h("button", { class: on ? "switch on" : "switch", "aria-pressed": on });
-  el.addEventListener("click", () => {
-    const next = !el.classList.contains("on");
-    el.classList.toggle("on", next);
-    onChange(next);
-  });
-  return el;
 }
 
 // ── Dock ──────────────────────────────────────────────────────────────────────
@@ -230,7 +220,6 @@ function toolsSection(): HTMLElement {
   ];
 
   return h("section", {},
-    row(t("Let the pet roam"), toggle(settings.petRoam, (v) => { settings.petRoam = v; void save(); })),
     h("h2", {}, h("span", { text: t("Clipboard") })), ...clipboard,
     h("h2", {}, h("span", { text: t("Music") })), ...lyrics,
     h("h2", {}, h("span", { text: t("Weather") })), ...weather,
@@ -1674,7 +1663,7 @@ function generalSection(): HTMLElement {
       h("label", { text: t("Open on hover") }),
       toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); }),
     ),
-    h("div", { class: "hint", text: t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open.") }),
+    h("div", { class: "hint", text: t("Only the notch and sky island use this setting. The island folds shortly after the pointer leaves. Click inside to keep it open.") }),
     h("div", { class: "row" },
       h("label", { text: t("Auto-close") }),
       autoClose,
@@ -2154,6 +2143,7 @@ async function main() {
     followSound();
     version = boot.version;
     clicksOutside = boot.clicksOutside;
+    floatingSupported = boot.floatingSupported;
   }
   await setLanguage(resolveLanguage(settings.language, systemLanguages()));
   applyDirection();
@@ -2244,8 +2234,12 @@ function windowSection(): HTMLElement {
   const shape = h("div", { class: "hub-segmented" });
   for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")]] as const) {
     const b = h("button", { class: (settings.islandShape ?? "notch") === value ? "on" : "", text: label });
+    b.setAttribute("aria-pressed", String(b.classList.contains("on")));
     b.addEventListener("click", () => {
-      for (const other of shape.querySelectorAll("button")) other.classList.toggle("on", other === b);
+      for (const other of shape.querySelectorAll("button")) {
+        other.classList.toggle("on", other === b);
+        other.setAttribute("aria-pressed", String(other === b));
+      }
       settings.islandShape = value;
       void save();
     });
@@ -2333,6 +2327,7 @@ async function render() {
   clear(root);
   const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
     general: () => [windowSection(), generalSection()],
+    pets: () => petsPage(() => settings, save, floatingSupported),
     screensaver: () => [screensaverSection()],
     updates: () => [
       updatesSection({

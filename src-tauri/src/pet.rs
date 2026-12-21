@@ -1190,7 +1190,7 @@ pub fn setup(app: &AppHandle) {
             None => mode = DesktopMode::Off,
         }
     }
-    let roaming = app.state::<crate::Shared>().settings.lock().unwrap().pet_roam;
+    let roaming = app.state::<crate::Shared>().settings.lock().unwrap().pet_wander;
     app.manage(Mutex::new(Pet {
         roaming, alarm: None, pending: None,
         mode, visit: None, scheduled: false, reduced: false,
@@ -1271,7 +1271,7 @@ impl Pet {
             let _ = win.hide();
         }
         let _ = win.emit_to(LABEL, "pet-frame", None::<Frame>);
-        let _ = app.emit_to(island::WINDOW_LABEL, "pet-visible", false);
+        set_detached(app, false);
     }
 
     fn update(&mut self, app: &AppHandle, win: &WebviewWindow, step: Step) {
@@ -1386,7 +1386,7 @@ pub fn pet_toggle(app: AppHandle, reduced_motion: bool, home: Option<bool>) {
     let Some(win) = app.get_webview_window(LABEL) else { return unavailable(&app) };
     pet.reduced = reduced_motion;
     pet.cancel_plan();
-    if home == Some(true) {
+    if home == Some(true) || !app.state::<crate::Shared>().settings.lock().unwrap().pet_enabled() {
         if pet.visit.is_some() { pet.update(&app, &win, Step::Home); }
         return;
     }
@@ -1421,7 +1421,15 @@ pub fn pet_toggle(app: AppHandle, reduced_motion: bool, home: Option<bool>) {
     pet.update(&app, &win, if reduced_motion { Step::Rest } else { Step::Moving });
     if !desktop::PARK { let _ = win.show(); }
     let _ = win.set_always_on_top(true);
-    let _ = app.emit_to(island::WINDOW_LABEL, "pet-visible", true);
+    set_detached(&app, true);
+}
+
+fn set_detached(app: &AppHandle, detached: bool) {
+    let shared = app.state::<crate::Shared>();
+    shared.gate.detached.store(detached, std::sync::atomic::Ordering::Relaxed);
+    let screen = shared.settings.lock().unwrap().screen.clone();
+    island::apply_geometry(app, &screen, &shared.gate);
+    let _ = app.emit_to(island::WINDOW_LABEL, "pet-visible", detached);
 }
 
 // A delayed Shell reply cannot interrupt a newer call or pickup.
@@ -1572,12 +1580,6 @@ pub fn dock_changed(app: &AppHandle) {
         }
     };
     pet.update(app, &win, step);
-}
-
-pub fn panel_open(app: &AppHandle) -> bool {
-    let state = app.state::<Mutex<Pet>>();
-    let pet = state.lock().unwrap();
-    pet.visit.as_ref().is_some_and(|v| v.drop.expanded() && !v.drop.resizing())
 }
 
 /// The page may have missed the first frame while it was loading.

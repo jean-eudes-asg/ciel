@@ -430,15 +430,19 @@ static LAYER_SURFACE: AtomicBool = AtomicBool::new(false);
 /// sits at its top: `on_change` places it again. Waits on the X server, so it
 /// costs nothing between changes. Nothing to do on Wayland's layer shell.
 pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
+    use tauri::Manager;
     use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, EventMask};
+    use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask};
     use x11rb::protocol::Event;
 
+    let x11 = sees_whole_screen();
     let watch = move || -> Result<(), Box<dyn std::error::Error>> {
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots.get(screen).ok_or("no screen")?.root;
         let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
         let watched: Vec<u32> = ["_NET_WORKAREA", "_GTK_WORKAREAS_D0"].iter().filter_map(|n| atom(n)).collect();
+        let stacking = atom("_NET_CLIENT_LIST_STACKING");
+        let mut last_top = None;
         conn.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE))?;
         conn.flush()?;
         loop {
@@ -448,6 +452,29 @@ pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
                     std::thread::sleep(std::time::Duration::from_millis(250));
                     while conn.poll_for_event()?.is_some() {}
                     on_change();
+                } else if x11 && Some(e.atom) == stacking {
+                    // Another above-window (e.g. video PiP) can overtake a dock.
+                    // Raise without activating, once per change at the top.
+                    let Some(win) = POINTER_WIN.get() else { continue };
+                    let shared = win.state::<crate::Shared>();
+                    if shared.gate.collapsed.load(Ordering::Relaxed)
+                        || shared.gate.detached.load(Ordering::Relaxed)
+                        || !shared.settings.lock().unwrap().pet_enabled() {
+                        continue;
+                    }
+                    let reply = conn.get_property(false, root, e.atom, AtomEnum::WINDOW, 0, u32::MAX)?.reply()?;
+                    let top = reply.value32().and_then(|ids| ids.last());
+                    if top == last_top { continue; }
+                    last_top = top;
+                    let Some(top) = top else { continue };
+                    let _ = win.run_on_main_thread(move || ISLAND_GTK.with(|cell| {
+                        let Some(ours) = cell.borrow().as_ref().and_then(|gw| gw.window()) else { return };
+                        let xid = unsafe { gdk_x11_window_get_xid(ours.to_glib_none().0) } as u32;
+                        if xid != top && ours.is_viewable() {
+                            ours.set_keep_above(true);
+                            ours.raise();
+                        }
+                    }));
                 }
             }
         }

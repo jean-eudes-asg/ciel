@@ -55,7 +55,6 @@ mod recap;
 mod rules;
 mod secrets;
 mod session_window;
-mod session_type;
 mod screensaver;
 mod settings;
 mod shelf;
@@ -69,6 +68,10 @@ mod shortcuts;
 mod sounds;
 mod speech;
 mod spotify;
+#[cfg(target_os = "linux")]
+mod statusbar;
+#[cfg(target_os = "linux")]
+mod bluetooth;
 mod tray;
 mod voice;
 mod wallpaper;
@@ -112,6 +115,8 @@ pub struct BootInfo {
     /// there "Close when I click outside" folds the island once the pointer
     /// has left it instead.
     clicks_outside: bool,
+    floating_supported: bool,
+    pet_visible: bool,
 }
 
 #[tauri::command]
@@ -129,6 +134,8 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
         hook_path: settings::hook_exe_path().to_string_lossy().to_string(),
         cursor_poll: platform::CURSOR_POLL,
         clicks_outside: platform::sees_clicks_outside(),
+        floating_supported: island::floating_supported(),
+        pet_visible: shared.gate.detached.load(Ordering::Relaxed),
     }
 }
 
@@ -143,7 +150,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         };
         let settings = settings::apply_changes(&current, changes).map_err(on_error)?;
         settings::save(&settings).map_err(|error| on_error(error.to_string()))?;
-        let screen_changed = current.screen != settings.screen;
+        let screen_changed = current.screen != settings.screen
+            || (current.pet_enabled() && !settings.pet_enabled());
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
@@ -164,8 +172,12 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         island::apply_geometry(&app, &settings.screen, &shared.gate);
         pet::screens_changed(&app);
     }
-    pet::roaming::settings_saved(&app, settings.pet_roam);
+    pet::roaming::settings_saved(&app, settings.pet_wander);
+    if !settings.pet_enabled() && shared.gate.detached.load(Ordering::Relaxed) {
+        pet::pet_toggle(app.clone(), true, Some(true));
+    }
     integrations::settings_saved(&app, &settings.active_integrations);
+    spotify::meter::settings(&app, &settings);
     spotify::sync(&app, &settings.active_integrations);
     ytmusic::sync(&settings.active_integrations);
     updates::sync(&app, settings.check_updates);
@@ -228,6 +240,7 @@ fn language_changed(app: &AppHandle) {
 /// Only hiding the island parks the cursor poll and the Linux pointer watch.
 #[tauri::command]
 fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool) {
+    spotify::meter::hidden(&app, collapsed);
     let pref = shared.settings.lock().unwrap().screen.clone();
     shared.gate.collapsed.store(collapsed, Ordering::Relaxed);
     island::apply_geometry(&app, &pref, &shared.gate);
@@ -251,7 +264,23 @@ fn set_panel_height(app: AppHandle, shared: State<Shared>, height: f64) {
 
 /// The front end pushes the island shape; Rust decides click-through from it.
 #[tauri::command]
-fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64, aside: Option<bool>) {
+fn set_island_rect(
+    app: AppHandle, window: tauri::WebviewWindow, shared: State<Shared>, x: f64, y: f64, width: f64, height: f64,
+    aside: Option<bool>, origin: Option<[i32; 2]>, scale: Option<f64>, standby: Option<bool>,
+) {
+    if window.label() != island::WINDOW_LABEL {
+        return;
+    }
+    if let Some(visible) = standby {
+        spotify::meter::standby(&app, visible);
+    }
+    if let Some(origin) = origin {
+        if !shared.gate.uses_strip() && !shared.gate.detached.load(Ordering::Relaxed)
+            && shared.settings.lock().unwrap().pet_enabled()
+        {
+            island::move_floating(&window, origin, scale);
+        }
+    }
     let aside_changed = shared.gate.set_rect(island::IslandRect { x, y, w: width, h: height, aside: aside.unwrap_or(false) });
     // Mutter can keep sending clicks to XWayland after just an input shape
     // change. Resizing makes it pick the surface under the pointer again.
@@ -422,6 +451,7 @@ fn quit_app(app: AppHandle) {
 /// not just the island stopping showing things.
 #[tauri::command]
 fn set_paused(app: AppHandle, shared: State<Shared>, paused: bool) {
+    spotify::meter::pause(&app, paused);
     integrations::set_paused(paused);
     // Gmail holds a connection and the Alerts pill listens: paused, they let go.
     let settings = shared.settings.lock().unwrap().clone();
@@ -846,6 +876,7 @@ pub(crate) fn open_settings(app: &AppHandle, page: &str) {
 /// What Ciel does as it goes: on Quit, and before an update's installer
 /// closes it (updates.rs).
 pub(crate) fn before_exit(app: &AppHandle) {
+    spotify::meter::reset(app);
     notes::shutdown(app);
     agent::shutdown();
     wallpaper::shutdown(app);
@@ -901,6 +932,7 @@ pub fn run() {
             preference_write: Mutex::new(()),
             gate: gate.clone(),
         })
+        .manage(Mutex::new(spotify::meter::Meter::default()))
         .manage(Pending::default())
         .manage(pipe::AgentActivity::default())
         .manage(Chat::default())
@@ -908,7 +940,12 @@ pub fn run() {
         .manage(recap::load())
         .manage(rules::load())
         // Hide from screen sharing, for the windows made after launch too.
-        .on_page_load(capture::page_load)
+        .on_page_load(|webview, payload| {
+            if webview.label() == island::WINDOW_LABEL && payload.event() == tauri::webview::PageLoadEvent::Started {
+                spotify::meter::reset(webview.app_handle());
+            }
+            capture::page_load(webview, payload);
+        })
         // What the brain draws, each page sealed off from Ciel (canvas.rs).
         .register_uri_scheme_protocol(canvas::SCHEME, |_ctx, request| canvas::protocol(&request))
         .invoke_handler(tauri::generate_handler![
@@ -936,6 +973,16 @@ pub fn run() {
             timers::focus_start,
             timers::timer_action,
             controls::controls_state,
+            #[cfg(target_os = "linux")]
+            bluetooth::bluetooth_devices,
+            #[cfg(target_os = "linux")]
+            bluetooth::bluetooth_connect,
+            #[cfg(target_os = "linux")]
+            statusbar::status_items,
+            #[cfg(target_os = "linux")]
+            statusbar::status_menu,
+            #[cfg(target_os = "linux")]
+            statusbar::status_click,
             controls::control_set,
             controls::control_choose,
             quick::system_action,
@@ -982,7 +1029,6 @@ pub fn run() {
             open_url,
             open_in_vscode,
             open_session,
-            session_type::session_type,
             open_claude_desktop,
             open_file_in_vscode,
             quit_app,
@@ -1052,6 +1098,7 @@ pub fn run() {
             sounds::reveal_sounds_folder,
             sounds::reload_sounds,
             spotify::spotify_refresh,
+            spotify::meter::music_meter_demo,
             ytmusic::ytmusic_state,
             updates::update_status,
             updates::update_check,
@@ -1149,7 +1196,11 @@ pub fn run() {
             for win in [island::window(&handle), handle.get_webview_window(pet::LABEL)].into_iter().flatten() {
                 // Where Tauri takes the drop itself (Linux), its paths are the
                 // ones ingest_file may copy (files.rs).
-                win.on_window_event(|event| {
+                let app = handle.clone();
+                win.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Destroyed = event {
+                        spotify::meter::reset(&app);
+                    }
                     if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                         files::allow_dropped(paths.iter().map(|p| p.to_string_lossy().to_string()));
                     }
@@ -1181,6 +1232,7 @@ pub fn run() {
                         let pref = shared.settings.lock().unwrap().screen.clone();
                         island::apply_geometry(&handle, &pref, &shared.gate);
                         pet::screens_changed(&handle);
+                        let _ = handle.emit_to(island::WINDOW_LABEL, "work-area-changed", ());
                     });
                 };
                 platform::watch_monitors(place.clone());
@@ -1205,6 +1257,7 @@ pub fn run() {
             discord::start(handle.clone());
             #[cfg(feature = "personal")]
             brief::start(handle.clone());
+            spotify::meter::settings(&handle, &loaded);
             spotify::sync(&handle, &loaded.active_integrations);
             ytmusic::sync(&loaded.active_integrations);
             updates::sync(&handle, loaded.check_updates);

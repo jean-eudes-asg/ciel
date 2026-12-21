@@ -481,8 +481,16 @@ test("the desktop shortcut arrives like the others, and runs from the command li
   assert.match(rust, /from_args\(&args\(&\["ciel", "--shortcut", "desktopToggle"\]\)\), Some\("desktopToggle"\)/);
 });
 
+test("the pet shortcut opens the picker when no pet is selected", () => {
+  State.settings.pet = "";
+  emit("shortcut", "petToggle");
+  assert.deepEqual(sent("open_settings_window"), [{ page: "pets" }]);
+  assert.deepEqual(sent("pet_toggle"), []);
+});
+
 test("the pet shortcut toggles its own window without taking the keyboard", () => {
   assert.equal(SHORTCUTS.find((d) => d.id === "petToggle").defaultKeys, "Ctrl+Alt+P");
+  State.settings.pet = "noir";
   emit("shortcut", "petToggle");
   emit("pet-visible", true);
   assert.equal(State.petVisible, true);
@@ -490,6 +498,8 @@ test("the pet shortcut toggles its own window without taking the keyboard", () =
   emit("pet-visible", false);
   assert.equal(State.petVisible, false);
   assert.equal(sent("pet_toggle").length, 2);
+  assert.equal(sent("pet_toggle")[1].home, true);
+  State.settings.pet = "";
   assert.deepEqual(did, []);
 });
 

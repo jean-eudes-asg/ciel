@@ -14,7 +14,7 @@ import type { Frame as PetFrame, Point } from "../pet/view";
 import type { SpotifyState } from "./spotify";
 import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
-import type { ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, TimerItem, Weather } from "./tools";
+import type { BluetoothState, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
 
 export const IS_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -69,6 +69,8 @@ export interface BootInfo {
   cursorPoll: boolean;
   /** Ciel sees a press anywhere on screen (Windows, X11), not on Wayland. */
   clicksOutside: boolean;
+  floatingSupported: boolean;
+  petVisible: boolean;
 }
 
 let preferences: PreferenceWriter<Settings> | undefined;
@@ -87,8 +89,12 @@ function preferenceWriter() {
     });
 }
 
-export function receivePreferences(snapshot: Settings): Settings {
-  return preferenceWriter().receive(snapshot);
+type FloatingPreferences = Omit<Settings, "islandShape"> & { islandShape: "floating" };
+
+export function receivePreferences(snapshot: Settings | FloatingPreferences): Settings {
+  // Older snapshots stored the first pet as a third island shape.
+  return preferenceWriter().receive(snapshot.islandShape === "floating"
+    ? { ...snapshot, islandShape: "notch", pet: "cloud" } : snapshot);
 }
 
 function prefersReducedMotion() {
@@ -108,14 +114,12 @@ export const Bridge = {
   /** Shrink the window down to the invisible wake strip (hidden) or back to full. */
   setCollapsed: (collapsed: boolean) => call<void>("set_collapsed", { collapsed }),
 
-  /**
-   * Pushes the island shape in window coordinates. Rust flips click-through from
-   * its own cursor poll, so the flag is never a frame behind a click.
-   */
   /** The window's height while the island is open: the panel's, or more for a long notifications list. */
   setPanelHeight: (height: number) => call<void>("set_panel_height", { height }),
-  setIslandRect: (x: number, y: number, width: number, height: number, aside = false) =>
-    call<void>("set_island_rect", { x, y, width, height, aside }),
+  /** Window-local hit box in CSS pixels and optional floating origin in physical desktop pixels. */
+  setIslandRect: (x: number, y: number, width: number, height: number, aside = false,
+    origin?: [number, number], scale?: number, standby?: boolean) =>
+    call<void>("set_island_rect", { x, y, width, height, aside, origin, scale, standby }),
 
   /** Give the window keyboard focus (chat field) and take it away again. */
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
@@ -123,8 +127,8 @@ export const Bridge = {
   reposition: () => call<void>("reposition"),
   fitZoom: (dpr: number) => call<boolean>("fit_zoom", { dpr }),
 
-  /** Displays the island can be pinned to: `key` is what `settings.screen` stores. */
-  listMonitors: () => call<{ key: string; label: string }[]>("list_monitors"),
+  /** The saved display key, bounds and work area. Both rectangles use physical desktop pixels. */
+  listMonitors: () => call<{ key: string; label: string; current: boolean; bounds: BootInfo["screen"]; work: BootInfo["screen"] }[]>("list_monitors"),
 
   openUrl: (url: string) => call<void>("open_url", { url }),
 
@@ -276,8 +280,6 @@ export const Bridge = {
   petHome: () => call<void>("pet_toggle", { reducedMotion: prefersReducedMotion(), home: true }),
   petActivity: (finished: boolean, waiting: string | null) => call<void>("pet_activity", { finished, waiting }),
   petFrame: () => call<PetFrame>("pet_frame", { reducedMotion: prefersReducedMotion() }),
-  sessionType: (sessionId: string, text: string) =>
-    call<"sent" | "copied" | "refused" | "failed">("session_type", { sessionId, text }),
   petHover: (over: boolean) => call<void>("pet_hover", { over }),
   petApproval: (shown: boolean) => call<void>("pet_approval", { shown }),
   petPanel: (open: boolean) => call<void>("pet_panel", { open }),
@@ -307,6 +309,7 @@ export const Bridge = {
   // ── Spotify (src-tauri/src/spotify.rs) ────────────────────────────────────
   /** Reads the player again (the card came on screen) and reports it. */
   spotifyRefresh: () => call<SpotifyState | null>("spotify_refresh"),
+  musicMeterDemo: (demo: boolean) => call<void>("music_meter_demo", { demo }),
   /** True when Spotify took it. `value`: seconds for seek, 0/1 for shuffle and repeat, 0…100 for volume. */
   spotifyControl: (action: SpotifyAction, value?: number) =>
     call<boolean>("spotify_control", { action, value: value ?? null }),
@@ -357,6 +360,11 @@ export const Bridge = {
   controlChoose: (what: string, id: string) => call<Controls>("control_choose", { what, id }),
   /** The buttons beside the controls (src-tauri/src/quick.rs): "screenshot", "lock", "powerOff"… */
   systemAction: (what: string) => call<boolean>("system_action", { what }),
+  bluetoothDevices: () => call<BluetoothState>("bluetooth_devices"),
+  bluetoothConnect: (id: string, connect: boolean) => call<boolean>("bluetooth_connect", { id, connect }),
+  statusItems: () => call<StatusItem[]>("status_items"),
+  statusMenu: (id: string, parent: number) => call<StatusEntry[]>("status_menu", { id, parent }),
+  statusClick: (id: string, action: number | null) => call<boolean>("status_click", { id, action }),
   launcherApps: () => call<LauncherApp[]>("launcher_apps"),
   launcherOpen: (id: string) => call<boolean>("launcher_open", { id }),
   // ── The dock (src-tauri/src/dock) ──

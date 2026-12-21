@@ -1,82 +1,16 @@
 {
  "_about": "Strings added for Windows and Linux, keyed by their English text, with every language but English. Written by hand, like strings.json. See src/i18n/i18n.ts.",
  "strings": {
-  "Open finished session: {name}": {
-   "zh-Hans": "打开已完成的会话：{name}",
-   "hi": "पूरा हुआ सत्र खोलें: {name}",
-   "es": "Abrir sesión finalizada: {name}",
-   "ar": "افتح الجلسة المكتملة: {name}",
-   "fr": "Ouvrir la session terminée : {name}",
-   "bn": "সম্পন্ন সেশন খুলুন: {name}",
-   "pt-BR": "Abrir sessão concluída: {name}",
-   "ru": "Открыть завершённый сеанс: {name}",
-   "id": "Buka sesi yang selesai: {name}"
-  },
-  "Foot tap": {
-   "zh-Hans": "轻跺脚",
-   "hi": "पैर थपथपाना",
-   "es": "Golpecito con el pie",
-   "ar": "نقر بالقدم",
-   "fr": "Taper du pied",
-   "bn": "পা ঠোকা",
-   "pt-BR": "Bater o pé",
-   "ru": "Притопнуть",
-   "id": "Ketuk kaki"
-  },
-  "Socks": {
-   "zh-Hans": "袜子",
-   "hi": "मोज़े",
-   "es": "Calcetines",
-   "ar": "جوارب",
-   "fr": "Chaussettes",
-   "bn": "মোজা",
-   "pt-BR": "Meias",
-   "ru": "Носки",
-   "id": "Kaus kaki"
-  },
-  "Finished pearl": {
-   "zh-Hans": "完成珍珠",
-   "hi": "पूरा होने का मोती",
-   "es": "Perla de sesión finalizada",
-   "ar": "لؤلؤة الإنجاز",
-   "fr": "Perle de fin de session",
-   "bn": "সমাপ্তির মুক্তা",
-   "pt-BR": "Pérola de conclusão",
-   "ru": "Жемчужина завершения",
-   "id": "Mutiara sesi selesai"
-  },
-  "Heavy luggage": {
-   "zh-Hans": "沉重的行李",
-   "hi": "भारी सामान",
-   "es": "Equipaje pesado",
-   "ar": "أمتعة ثقيلة",
-   "fr": "Bagages lourds",
-   "bn": "ভারী লাগেজ",
-   "pt-BR": "Bagagem pesada",
-   "ru": "Тяжёлый багаж",
-   "id": "Bagasi berat"
-  },
-  "Painted toes": {
-   "zh-Hans": "彩色脚趾",
-   "hi": "रंगी हुई पैर की उँगलियाँ",
-   "es": "Dedos pintados",
-   "ar": "أصابع قدم ملونة",
-   "fr": "Orteils colorés",
-   "bn": "রাঙানো পায়ের আঙুল",
-   "pt-BR": "Dedos pintados",
-   "ru": "Цветные пальцы ног",
-   "id": "Jari kaki berwarna"
-  },
-  "Open or close the panel": {
-   "zh-Hans": "打开或关闭面板",
-   "hi": "पैनल खोलें या बंद करें",
-   "es": "Abrir o cerrar el panel",
-   "ar": "فتح اللوحة أو إغلاقها",
-   "fr": "Ouvrir ou fermer le panneau",
-   "bn": "প্যানেল খুলুন বা বন্ধ করুন",
-   "pt-BR": "Abrir ou fechar o painel",
-   "ru": "Открыть или закрыть панель",
-   "id": "Buka atau tutup panel"
+  "Show or hide the pet": {
+   "zh-Hans": "显示或隐藏桌面宠物",
+   "hi": "पालतू साथी दिखाएं या छिपाएं",
+   "es": "Mostrar u ocultar la mascota",
+   "ar": "إظهار الحيوان الأليف أو إخفاؤه",
+   "fr": "Afficher ou masquer le compagnon",
+   "bn": "পোষা সঙ্গীকে দেখান বা লুকান",
+   "pt-BR": "Mostrar ou ocultar o mascote",
+   "ru": "Показать или скрыть питомца",
+   "id": "Tampilkan atau sembunyikan peliharaan"
   },
   "Asking": {
    "zh-Hans": "等待回复",
@@ -89,50 +23,6 @@
    "ru": "Спрашивает",
    "id": "Bertanya"
   },
-  "Seek": {
-   "zh-Hans": "跳转",
-   "hi": "आगे या पीछे जाएँ",
-   "es": "Desplazarse",
-   "ar": "تقديم أو ترجيع",
-   "fr": "Avancer ou reculer",
-   "bn": "এগিয়ে বা পিছিয়ে যান",
-   "pt-BR": "Avançar ou voltar",
-   "ru": "Перемотка",
-   "id": "Geser posisi"
-  },
-  "Pinned": {
-   "zh-Hans": "已置顶",
-   "hi": "पिन किया गया",
-   "es": "Fijado",
-   "ar": "مثبت",
-   "fr": "Épinglé",
-   "bn": "পিন করা",
-   "pt-BR": "Fixado",
-   "ru": "Закреплено",
-   "id": "Disematkan"
-  },
-  "Sent": {
-   "zh-Hans": "已发送",
-   "hi": "भेजा गया",
-   "es": "Enviado",
-   "ar": "تم الإرسال",
-   "fr": "Envoyé",
-   "bn": "পাঠানো হয়েছে",
-   "pt-BR": "Enviado",
-   "ru": "Отправлено",
-   "id": "Terkirim"
-  },
-  "Send failed": {
-   "zh-Hans": "发送失败",
-   "hi": "भेजा नहीं जा सका",
-   "es": "Error al enviar",
-   "ar": "تعذر الإرسال",
-   "fr": "Échec de l'envoi",
-   "bn": "পাঠানো যায়নি",
-   "pt-BR": "Falha ao enviar",
-   "ru": "Ошибка отправки",
-   "id": "Gagal mengirim"
-  },
   "Open in the island": {
    "zh-Hans": "在灵动岛中打开",
    "hi": "आइलैंड में खोलें",
@@ -144,16 +34,16 @@
    "ru": "Открыть в островке",
    "id": "Buka di pulau"
   },
-  "No music player is set up.": {
-   "zh-Hans": "尚未设置音乐播放器。",
-   "hi": "कोई म्यूज़िक प्लेयर सेट नहीं है।",
-   "es": "No hay reproductor configurado.",
-   "ar": "لم يتم إعداد مشغل موسيقى.",
-   "fr": "Aucun lecteur de musique configuré.",
-   "bn": "কোনো মিউজিক প্লেয়ার সেট করা নেই।",
-   "pt-BR": "Nenhum reprodutor de música configurado.",
-   "ru": "Музыкальный проигрыватель не настроен.",
-   "id": "Belum ada pemutar musik yang diatur."
+  "Open finished session: {name}": {
+   "zh-Hans": "打开已完成的会话：{name}",
+   "hi": "पूरा हुआ सत्र खोलें: {name}",
+   "es": "Abrir sesión finalizada: {name}",
+   "ar": "افتح الجلسة المكتملة: {name}",
+   "fr": "Ouvrir la session terminée : {name}",
+   "bn": "সম্পন্ন সেশন খুলুন: {name}",
+   "pt-BR": "Abrir sessão concluída: {name}",
+   "ru": "Открыть завершённый сеанс: {name}",
+   "id": "Buka sesi yang selesai: {name}"
   },
   "Turn on clipboard history in Settings.": {
    "zh-Hans": "请在设置中开启剪贴板历史记录。",
@@ -166,27 +56,511 @@
    "ru": "Включите историю буфера обмена в настройках.",
    "id": "Aktifkan riwayat papan klip di Pengaturan."
   },
-  "Copied. Paste in the terminal.": {
-   "zh-Hans": "已复制。请在终端中粘贴。",
-   "hi": "कॉपी हो गया। टर्मिनल में पेस्ट करें।",
-   "es": "Copiado. Pégalo en la terminal.",
-   "ar": "تم النسخ. الصق في الطرفية.",
-   "fr": "Copié. Collez dans le terminal.",
-   "bn": "কপি করা হয়েছে। টার্মিনালে পেস্ট করুন।",
-   "pt-BR": "Copiado. Cole no terminal.",
-   "ru": "Скопировано. Вставьте в терминал.",
-   "id": "Disalin. Tempel di terminal."
+  "Pinned": {
+   "zh-Hans": "已置顶",
+   "hi": "पिन किया गया",
+   "es": "Fijado",
+   "ar": "مثبت",
+   "fr": "Épinglé",
+   "bn": "পিন করা",
+   "pt-BR": "Fixado",
+   "ru": "Закреплено",
+   "id": "Disematkan"
   },
-  "Answer the agent first.": {
-   "zh-Hans": "请先回答智能体。",
-   "hi": "पहले एजेंट को जवाब दें।",
-   "es": "Responde primero al agente.",
-   "ar": "أجب عن طلب الوكيل أولاً.",
-   "fr": "Répondez d'abord à l'agent.",
-   "bn": "আগে এজেন্টকে উত্তর দিন।",
-   "pt-BR": "Responda ao agente primeiro.",
-   "ru": "Сначала ответьте агенту.",
-   "id": "Jawab agen terlebih dahulu."
+  "Seek": {
+   "zh-Hans": "跳转",
+   "hi": "आगे या पीछे जाएँ",
+   "es": "Desplazarse",
+   "ar": "تقديم أو ترجيع",
+   "fr": "Avancer ou reculer",
+   "bn": "এগিয়ে বা পিছিয়ে যান",
+   "pt-BR": "Avançar ou voltar",
+   "ru": "Перемотка",
+   "id": "Geser posisi"
+  },
+  "No music player is set up.": {
+   "zh-Hans": "尚未设置音乐播放器。",
+   "hi": "कोई म्यूज़िक प्लेयर सेट नहीं है।",
+   "es": "No hay reproductor configurado.",
+   "ar": "لم يتم إعداد مشغل موسيقى.",
+   "fr": "Aucun lecteur de musique configuré.",
+   "bn": "কোনো মিউজিক প্লেয়ার সেট করা নেই।",
+   "pt-BR": "Nenhum reprodutor de música configurado.",
+   "ru": "Музыкальный проигрыватель не настроен.",
+   "id": "Belum ada pemutar musik yang diatur."
+  },
+  "Opacity": {
+   "zh-Hans": "不透明度",
+   "hi": "अपारदर्शिता",
+   "es": "Opacidad",
+   "ar": "العتامة",
+   "fr": "Opacité",
+   "bn": "অস্বচ্ছতা",
+   "pt-BR": "Opacidade",
+   "ru": "Непрозрачность",
+   "id": "Opasitas"
+  },
+  "Accessory": {
+   "zh-Hans": "配饰",
+   "hi": "एक्सेसरी",
+   "es": "Accesorio",
+   "ar": "إكسسوار",
+   "fr": "Accessoire",
+   "bn": "অনুষঙ্গ",
+   "pt-BR": "Acessório",
+   "ru": "Аксессуар",
+   "id": "Aksesori"
+  },
+  "Scarf": {
+   "zh-Hans": "围巾",
+   "hi": "मफलर",
+   "es": "Bufanda",
+   "ar": "وشاح",
+   "fr": "Écharpe",
+   "bn": "মাফলার",
+   "pt-BR": "Cachecol",
+   "ru": "Шарф",
+   "id": "Syal"
+  },
+  "Hat": {
+   "zh-Hans": "帽子",
+   "hi": "टोपी",
+   "es": "Gorro",
+   "ar": "قبعة",
+   "fr": "Bonnet",
+   "bn": "টুপি",
+   "pt-BR": "Gorro",
+   "ru": "Шапка",
+   "id": "Topi"
+  },
+  "Headphones": {
+   "zh-Hans": "耳机",
+   "hi": "हेडफ़ोन",
+   "es": "Auriculares",
+   "ar": "سماعات الرأس",
+   "fr": "Casque",
+   "bn": "হেডফোন",
+   "pt-BR": "Fones de ouvido",
+   "ru": "Наушники",
+   "id": "Headphone"
+  },
+  "Personality": {
+   "zh-Hans": "性格",
+   "hi": "व्यक्तित्व",
+   "es": "Personalidad",
+   "ar": "الشخصية",
+   "fr": "Personnalité",
+   "bn": "ব্যক্তিত্ব",
+   "pt-BR": "Personalidade",
+   "ru": "Характер",
+   "id": "Kepribadian"
+  },
+  "Calm": {
+   "zh-Hans": "安静",
+   "hi": "शांत",
+   "es": "Tranquilo",
+   "ar": "هادئ",
+   "fr": "Calme",
+   "bn": "শান্ত",
+   "pt-BR": "Calmo",
+   "ru": "Спокойный",
+   "id": "Tenang"
+  },
+  "Playful": {
+   "zh-Hans": "活泼",
+   "hi": "चंचल",
+   "es": "Juguetón",
+   "ar": "مرح",
+   "fr": "Joueur",
+   "bn": "চঞ্চল",
+   "pt-BR": "Brincalhão",
+   "ru": "Игривый",
+   "id": "Ceria"
+  },
+  "Call the pet home": {
+   "zh-Hans": "召回桌面宠物",
+   "hi": "पालतू साथी को घर बुलाएं",
+   "es": "Llamar a la mascota a casa",
+   "ar": "استدعاء الحيوان الأليف إلى المنزل",
+   "fr": "Rappeler le compagnon à la maison",
+   "bn": "পোষা সঙ্গীকে বাড়ি ডাকুন",
+   "pt-BR": "Chamar o mascote de volta para casa",
+   "ru": "Позвать питомца домой",
+   "id": "Panggil peliharaan pulang"
+  },
+  "Show the pet": {
+   "zh-Hans": "显示桌面宠物",
+   "hi": "पालतू साथी दिखाएं",
+   "es": "Mostrar la mascota",
+   "ar": "إظهار الحيوان الأليف",
+   "fr": "Afficher le compagnon",
+   "bn": "পোষা সঙ্গী দেখান",
+   "pt-BR": "Mostrar o mascote",
+   "ru": "Показать питомца",
+   "id": "Tampilkan peliharaan"
+  },
+  "The pet is unavailable on this desktop.": {
+   "zh-Hans": "此桌面环境不支持桌面宠物。",
+   "hi": "इस डेस्कटॉप पर पालतू साथी उपलब्ध नहीं है।",
+   "es": "La mascota no está disponible en este escritorio.",
+   "ar": "الحيوان الأليف غير متاح على سطح المكتب هذا.",
+   "fr": "Le compagnon est indisponible sur ce bureau.",
+   "bn": "এই ডেস্কটপে পোষা সঙ্গী উপলব্ধ নেই।",
+   "pt-BR": "O mascote não está disponível nesta área de trabalho.",
+   "ru": "Питомец недоступен на этом рабочем столе.",
+   "id": "Peliharaan tidak tersedia di desktop ini."
+  },
+  "Pet of the day": {
+   "zh-Hans": "每日宠物",
+   "hi": "आज का साथी",
+   "es": "Mascota del día",
+   "ar": "رفيق اليوم",
+   "fr": "Compagnon du jour",
+   "bn": "আজকের পোষ্য",
+   "pt-BR": "Mascote do dia",
+   "ru": "Питомец дня",
+   "id": "Hewan hari ini"
+  },
+  "Markings": {
+   "zh-Hans": "花纹",
+   "hi": "निशान",
+   "es": "Marcas",
+   "ar": "نقوش",
+   "fr": "Motifs",
+   "bn": "নকশা",
+   "pt-BR": "Marcas",
+   "ru": "Отметины",
+   "id": "Corak"
+  },
+  "Freckles": {
+   "zh-Hans": "雀斑",
+   "hi": "झाइयाँ",
+   "es": "Pecas",
+   "ar": "نمش",
+   "fr": "Taches de rousseur",
+   "bn": "ছিটে দাগ",
+   "pt-BR": "Sardas",
+   "ru": "Веснушки",
+   "id": "Bintik-bintik"
+  },
+  "Stars": {
+   "zh-Hans": "星星",
+   "hi": "सितारे",
+   "es": "Estrellas",
+   "ar": "نجوم",
+   "fr": "Étoiles",
+   "bn": "তারা",
+   "pt-BR": "Estrelas",
+   "ru": "Звёзды",
+   "id": "Bintang"
+  },
+  "Pets": {
+   "zh-Hans": "宠物",
+   "hi": "पालतू साथी",
+   "es": "Mascotas",
+   "ar": "الحيوانات الأليفة",
+   "fr": "Compagnons",
+   "bn": "পোষ্য",
+   "pt-BR": "Mascotes",
+   "ru": "Питомцы",
+   "id": "Hewan peliharaan"
+  },
+  "Cloud": {
+   "zh-Hans": "云朵",
+   "hi": "बादल",
+   "es": "Nube",
+   "ar": "سحابة",
+   "fr": "Nuage",
+   "bn": "মেঘ",
+   "pt-BR": "Nuvem",
+   "ru": "Облако",
+   "id": "Awan"
+  },
+  "Choose a pet": {
+   "zh-Hans": "选择宠物",
+   "hi": "एक पालतू साथी चुनें",
+   "es": "Elige una mascota",
+   "ar": "اختر حيوانًا أليفًا",
+   "fr": "Choisir un compagnon",
+   "bn": "একটি পোষ্য বেছে নিন",
+   "pt-BR": "Escolha um mascote",
+   "ru": "Выберите питомца",
+   "id": "Pilih hewan peliharaan"
+  },
+  "Open the island on hover": {
+   "zh-Hans": "悬停时打开岛屿",
+   "hi": "माउस ले जाने पर द्वीप खोलें",
+   "es": "Abrir la isla al pasar el puntero",
+   "ar": "فتح الجزيرة عند تمرير المؤشر",
+   "fr": "Ouvrir l'île au survol",
+   "bn": "মাউস পয়েন্টার রাখলে দ্বীপ খুলুন",
+   "pt-BR": "Abrir a ilha ao passar o ponteiro",
+   "ru": "Открывать остров при наведении",
+   "id": "Buka pulau saat penunjuk diarahkan ke hewan peliharaan"
+  },
+  "Only the notch and sky island use this setting. The island folds shortly after the pointer leaves. Click inside to keep it open.": {
+   "zh-Hans": "此设置仅适用于刘海和天空岛。指针移开后，岛屿很快会收起。点击岛内即可保持展开。",
+   "hi": "यह सेटिंग सिर्फ़ नॉच और आकाश द्वीप पर लागू होती है। पॉइंटर हटने के थोड़ी देर बाद द्वीप सिमट जाता है। इसे खुला रखने के लिए अंदर क्लिक करें।",
+   "es": "Este ajuste solo se aplica al notch y a la isla del cielo. La isla se pliega poco después de retirar el puntero. Haz clic dentro para mantenerla abierta.",
+   "ar": "ينطبق هذا الإعداد على النتوء وجزيرة السماء فقط. تنطوي الجزيرة بعد مغادرة المؤشر بقليل. انقر داخلها لإبقائها مفتوحة.",
+   "fr": "Ce réglage concerne uniquement le notch et l'île du ciel. L'île se replie peu après le départ du pointeur. Cliquez à l'intérieur pour la garder ouverte.",
+   "bn": "এই সেটিং শুধু নচ ও আকাশ দ্বীপের জন্য। পয়েন্টার সরিয়ে নেওয়ার কিছুক্ষণ পর দ্বীপটি গুটিয়ে যায়। খোলা রাখতে ভেতরে ক্লিক করুন।",
+   "pt-BR": "Este ajuste se aplica apenas ao notch e à ilha do céu. A ilha se recolhe logo após a saída do ponteiro. Clique dentro dela para mantê-la aberta.",
+   "ru": "Эта настройка действует только для выреза и небесного острова. Остров сворачивается вскоре после того, как вы уберёте указатель. Нажмите внутри, чтобы оставить его открытым.",
+   "id": "Pengaturan ini hanya berlaku untuk notch dan pulau langit. Pulau akan menciut sesaat setelah penunjuk pergi. Klik di dalamnya agar tetap terbuka."
+  },
+  "Island settings": {
+   "zh-Hans": "岛屿设置",
+   "hi": "द्वीप की सेटिंग",
+   "es": "Ajustes de la isla",
+   "ar": "إعدادات الجزيرة",
+   "fr": "Réglages de l'île",
+   "bn": "দ্বীপের সেটিংস",
+   "pt-BR": "Configurações da ilha",
+   "ru": "Настройки острова",
+   "id": "Pengaturan pulau"
+  },
+  "Let your pet wander": {
+   "zh-Hans": "让宠物四处走动",
+   "hi": "अपने पालतू साथी को घूमने दें",
+   "es": "Dejar que tu mascota pasee",
+   "ar": "اسمح لحيوانك الأليف بالتجول",
+   "fr": "Laisser votre compagnon se promener",
+   "bn": "আপনার পোষ্যকে ঘুরে বেড়াতে দিন",
+   "pt-BR": "Deixar o mascote passear",
+   "ru": "Разрешить питомцу гулять",
+   "id": "Biarkan hewan peliharaan berkeliaran"
+  },
+  "Follow the mouse": {
+   "zh-Hans": "跟随鼠标指针",
+   "hi": "माउस पॉइंटर का पीछा करें",
+   "es": "Seguir el puntero del ratón",
+   "ar": "تتبّع مؤشر الفأرة",
+   "fr": "Suivre le pointeur de la souris",
+   "bn": "মাউসের পয়েন্টার অনুসরণ করুন",
+   "pt-BR": "Seguir o ponteiro do mouse",
+   "ru": "Следить за указателем мыши",
+   "id": "Ikuti penunjuk mouse"
+  },
+  "Use system audio for the equalizer": {
+   "zh-Hans": "使用系统音频驱动均衡器",
+   "hi": "इक्वलाइज़र के लिए सिस्टम ऑडियो का उपयोग करें",
+   "es": "Usar el audio del sistema para el ecualizador",
+   "ar": "استخدام صوت النظام لموازن الصوت",
+   "fr": "Utiliser le son du système pour l'égaliseur",
+   "bn": "ইকুয়ালাইজারের জন্য সিস্টেমের অডিও ব্যবহার করুন",
+   "pt-BR": "Usar o áudio do sistema para o equalizador",
+   "ru": "Использовать системный звук для эквалайзера",
+   "id": "Gunakan audio sistem untuk ekualiser"
+  },
+  "Pets are unavailable on Wayland with layer-shell.": {
+   "zh-Hans": "使用 layer-shell 的 Wayland 桌面不支持宠物。",
+   "hi": "layer-shell वाले Wayland पर पालतू साथी उपलब्ध नहीं हैं।",
+   "es": "Las mascotas no están disponibles en Wayland con layer-shell.",
+   "ar": "الحيوانات الأليفة غير متاحة على Wayland عند استخدام layer-shell.",
+   "fr": "Les compagnons ne sont pas disponibles sous Wayland avec layer-shell.",
+   "bn": "layer-shell সহ Wayland-এ পোষ্য পাওয়া যায় না।",
+   "pt-BR": "Os mascotes não estão disponíveis no Wayland com layer-shell.",
+   "ru": "Питомцы недоступны в Wayland с layer-shell.",
+   "id": "Hewan peliharaan tidak tersedia di Wayland dengan layer-shell."
+  },
+  "Drag your pet to move it. Flick it toward an edge to snap it there. Click to open the island.": {
+   "zh-Hans": "拖动宠物可移动它。朝屏幕边缘快速一甩，即可贴边。点击宠物打开岛。",
+   "hi": "अपने पालतू साथी को खींचकर ले जाएँ। किसी किनारे पर लगाने के लिए उस ओर झटका दें। द्वीप खोलने के लिए क्लिक करें।",
+   "es": "Arrastra a tu mascota para moverla. Lánzala hacia un borde para fijarla allí. Haz clic para abrir la isla.",
+   "ar": "اسحب حيوانك الأليف لتحريكه. ادفعه بسرعة نحو الحافة ليستقر هناك. انقر عليه لفتح الجزيرة.",
+   "fr": "Faites glisser votre compagnon pour le déplacer. Lancez-le vers un bord pour l'y fixer. Cliquez dessus pour ouvrir l'île.",
+   "bn": "আপনার পোষ্যকে সরাতে টানুন। কোনো প্রান্তে আটকাতে সেদিকে ঝটকা দিন। দ্বীপটি খুলতে ক্লিক করুন।",
+   "pt-BR": "Arraste o mascote para movê-lo. Lance-o em direção a uma borda para fixá-lo ali. Clique para abrir a ilha.",
+   "ru": "Перетащите питомца, чтобы переместить его. Бросьте к краю экрана, чтобы он там закрепился. Нажмите на питомца, чтобы открыть островок.",
+   "id": "Seret hewan peliharaan untuk memindahkannya. Lempar ke tepi layar agar menempel di sana. Klik untuk membuka pulau."
+  },
+  "Kitten": {
+   "zh-Hans": "小猫",
+   "hi": "बिल्ली का बच्चा",
+   "es": "Gatito",
+   "ar": "قطة صغيرة",
+   "fr": "Chaton",
+   "bn": "বিড়ালছানা",
+   "pt-BR": "Gatinho",
+   "ru": "Котёнок",
+   "id": "Anak kucing"
+  },
+  "Star": {
+   "zh-Hans": "星星",
+   "hi": "तारा",
+   "es": "Estrella",
+   "ar": "نجمة",
+   "fr": "Étoile",
+   "bn": "তারা",
+   "pt-BR": "Estrela",
+   "ru": "Звезда",
+   "id": "Bintang"
+  },
+  "Butterfly": {
+   "zh-Hans": "蝴蝶",
+   "hi": "तितली",
+   "es": "Mariposa",
+   "ar": "فراشة",
+   "fr": "Papillon",
+   "bn": "প্রজাপতি",
+   "pt-BR": "Borboleta",
+   "ru": "Бабочка",
+   "id": "Kupu-kupu"
+  },
+  "Crown": {
+   "zh-Hans": "皇冠",
+   "hi": "मुकुट",
+   "es": "Corona",
+   "ar": "تاج",
+   "fr": "Couronne",
+   "bn": "মুকুট",
+   "pt-BR": "Coroa",
+   "ru": "Корона",
+   "id": "Mahkota"
+  },
+  "Whale": {
+   "zh-Hans": "鲸鱼",
+   "hi": "व्हेल",
+   "es": "Ballena",
+   "ar": "حوت",
+   "fr": "Baleine",
+   "bn": "তিমি",
+   "pt-BR": "Baleia",
+   "ru": "Кит",
+   "id": "Paus"
+  },
+  "Mushroom": {
+   "zh-Hans": "蘑菇",
+   "hi": "मशरूम",
+   "es": "Seta",
+   "ar": "فطر",
+   "fr": "Champignon",
+   "bn": "মাশরুম",
+   "pt-BR": "Cogumelo",
+   "ru": "Гриб",
+   "id": "Jamur"
+  },
+  "Cotton": {
+   "zh-Hans": "棉花",
+   "hi": "रुई",
+   "es": "Algodón",
+   "ar": "قطن",
+   "fr": "Coton",
+   "bn": "তুলা",
+   "pt-BR": "Algodão",
+   "ru": "Хлопок",
+   "id": "Kapas"
+  },
+  "Breeze": {
+   "zh-Hans": "微风",
+   "hi": "समीर",
+   "es": "Brisa",
+   "ar": "نسيم",
+   "fr": "Brise",
+   "bn": "মৃদু হাওয়া",
+   "pt-BR": "Brisa",
+   "ru": "Бриз",
+   "id": "Sepoi"
+  },
+  "Bloom": {
+   "zh-Hans": "花朵",
+   "hi": "फूल",
+   "es": "Flor",
+   "ar": "زهرة",
+   "fr": "Fleur",
+   "bn": "ফুল",
+   "pt-BR": "Flor",
+   "ru": "Цветок",
+   "id": "Bunga"
+  },
+  "Bunny": {
+   "zh-Hans": "小兔",
+   "hi": "खरगोश",
+   "es": "Conejito",
+   "ar": "أرنب",
+   "fr": "Lapin",
+   "bn": "খরগোশ",
+   "pt-BR": "Coelho",
+   "ru": "Зайчик",
+   "id": "Kelinci"
+  },
+  "Bear": {
+   "zh-Hans": "小熊",
+   "hi": "भालू",
+   "es": "Osito",
+   "ar": "دب",
+   "fr": "Ourson",
+   "bn": "ভালুক",
+   "pt-BR": "Ursinho",
+   "ru": "Мишка",
+   "id": "Beruang"
+  },
+  "Heart": {
+   "zh-Hans": "爱心",
+   "hi": "दिल",
+   "es": "Corazón",
+   "ar": "قلب",
+   "fr": "Cœur",
+   "bn": "হৃদয়",
+   "pt-BR": "Coração",
+   "ru": "Сердце",
+   "id": "Hati"
+  },
+  "Cloud shape": {
+   "zh-Hans": "云朵形状",
+   "hi": "बादल का आकार",
+   "es": "Forma de la nube",
+   "ar": "شكل السحابة",
+   "fr": "Forme du nuage",
+   "bn": "মেঘের আকৃতি",
+   "pt-BR": "Formato da nuvem",
+   "ru": "Форма облака",
+   "id": "Bentuk awan"
+  },
+  "Cloud color": {
+   "zh-Hans": "云朵颜色",
+   "hi": "बादल का रंग",
+   "es": "Color de la nube",
+   "ar": "لون السحابة",
+   "fr": "Couleur du nuage",
+   "bn": "মেঘের রং",
+   "pt-BR": "Cor da nuvem",
+   "ru": "Цвет облака",
+   "id": "Warna awan"
+  },
+  "Cloud opacity": {
+   "zh-Hans": "云朵不透明度",
+   "hi": "बादल की अपारदर्शिता",
+   "es": "Opacidad de la nube",
+   "ar": "عتامة السحابة",
+   "fr": "Opacité du nuage",
+   "bn": "মেঘের অস্বচ্ছতা",
+   "pt-BR": "Opacidade da nuvem",
+   "ru": "Непрозрачность облака",
+   "id": "Opasitas awan"
+  },
+  "Puffy": {
+   "zh-Hans": "蓬松",
+   "hi": "फूला हुआ",
+   "es": "Esponjosa",
+   "ar": "منفوشة",
+   "fr": "Duveteux",
+   "bn": "ফোলা",
+   "pt-BR": "Fofa",
+   "ru": "Пышное",
+   "id": "Mengembang"
+  },
+  "Oval": {
+   "zh-Hans": "椭圆",
+   "hi": "अंडाकार",
+   "es": "Ovalada",
+   "ar": "بيضاوية",
+   "fr": "Ovale",
+   "bn": "ডিম্বাকৃতি",
+   "pt-BR": "Oval",
+   "ru": "Овальное",
+   "id": "Oval"
   },
   " · until {date}": {
    "zh-Hans": " · 截至 {date}",
@@ -419,17 +793,6 @@
    "ru": "Некорректный ответ API: {error}",
    "id": "Respons API tidak valid: {error}"
   },
-  "Birth": {
-   "zh-Hans": "诞生",
-   "hi": "जन्म",
-   "es": "Nacimiento",
-   "ar": "ولادة",
-   "fr": "Naissance",
-   "bn": "জন্ম",
-   "pt-BR": "Nascimento",
-   "ru": "Рождение",
-   "id": "Lahir"
-  },
   "Can't read {path}: {error}": {
    "zh-Hans": "无法读取 {path}：{error}",
    "hi": "{path} पढ़ा नहीं जा सकता: {error}",
@@ -484,17 +847,6 @@
    "pt-BR": "Não é possível ler {path}: {error}",
    "ru": "Не удаётся прочитать {path}: {error}",
    "id": "Tidak dapat membaca {path}: {error}"
-  },
-  "Carry": {
-   "zh-Hans": "提起",
-   "hi": "उठाकर ले जाएँ",
-   "es": "Llevar",
-   "ar": "حمل",
-   "fr": "Porter",
-   "bn": "তুলে নিন",
-   "pt-BR": "Carregar",
-   "ru": "Перенести",
-   "id": "Angkat"
   },
   "Chat providers": {
    "zh-Hans": "聊天服务商",
@@ -584,17 +936,6 @@
    "ru": "Использование тарифа Claude",
    "id": "Pemakaian paket Claude"
   },
-  "Climb up": {
-   "zh-Hans": "爬上",
-   "hi": "ऊपर चढ़ें",
-   "es": "Subir",
-   "ar": "تسلّق",
-   "fr": "Grimper",
-   "bn": "বেয়ে উঠুন",
-   "pt-BR": "Subir",
-   "ru": "Забраться наверх",
-   "id": "Naik"
-  },
   "Close the island": {
    "zh-Hans": "关闭岛",
    "hi": "आइलैंड बंद करें",
@@ -649,17 +990,6 @@
    "pt-BR": "O Codex só executa hooks novos depois que você confia neles: abra o Codex e revise-os uma vez com /hooks.",
    "ru": "Codex запускает новые хуки только после того, как вы им доверитесь: откройте Codex и один раз проверьте их через /hooks.",
    "id": "Codex hanya menjalankan hooks baru setelah Anda memercayainya: buka Codex dan tinjau sekali dengan /hooks."
-  },
-  "Come here": {
-   "zh-Hans": "过来",
-   "hi": "यहाँ आओ",
-   "es": "Ven aquí",
-   "ar": "تعال هنا",
-   "fr": "Viens ici",
-   "bn": "এখানে এসো",
-   "pt-BR": "Venha aqui",
-   "ru": "Иди сюда",
-   "id": "Kemarilah"
   },
   "Connect {name} in Settings → Local models first.": {
    "zh-Hans": "请先在“设置 → 本地模型”中连接 {name}。",
@@ -958,17 +1288,6 @@
    "ru": "Ошибка",
    "id": "Galat"
   },
-  "Excuse me (Alt down)": {
-   "zh-Hans": "借过（按下 Alt）",
-   "hi": "ज़रा हटें (Alt दबाएँ)",
-   "es": "Con permiso (pulsar Alt)",
-   "ar": "بعد إذنك (اضغط Alt)",
-   "fr": "Pardon (appuyer sur Alt)",
-   "bn": "একটু সরুন (Alt চাপুন)",
-   "pt-BR": "Com licença (pressionar Alt)",
-   "ru": "Подвинься (нажать Alt)",
-   "id": "Permisi (tekan Alt)"
-  },
   "File": {
    "zh-Hans": "文件",
    "hi": "फ़ाइल",
@@ -979,17 +1298,6 @@
    "pt-BR": "Arquivo",
    "ru": "Файл",
    "id": "File"
-  },
-  "Flick": {
-   "zh-Hans": "轻弹",
-   "hi": "झटका दें",
-   "es": "Impulsar",
-   "ar": "نقر سريع",
-   "fr": "Donner une pichenette",
-   "bn": "টোকা দিন",
-   "pt-BR": "Dar um peteleco",
-   "ru": "Щёлкнуть",
-   "id": "Sentil"
   },
   "Folders can't be dropped yet.": {
    "zh-Hans": "暂时还不能拖放文件夹。",
@@ -1023,17 +1331,6 @@
    "pt-BR": "De qualquer lugar",
    "ru": "Отовсюду",
    "id": "Dari mana saja"
-  },
-  "Go home": {
-   "zh-Hans": "回家",
-   "hi": "घर जाएँ",
-   "es": "Volver a casa",
-   "ar": "العودة إلى المنزل",
-   "fr": "Rentrer",
-   "bn": "ঘরে ফিরুন",
-   "pt-BR": "Voltar para casa",
-   "ru": "Домой",
-   "id": "Pulang"
   },
   "Go to pill 1 to 9": {
    "zh-Hans": "前往第 1 至 9 个标签",
@@ -1089,17 +1386,6 @@
    "pt-BR": "Segure Ctrl, Alt ou a tecla Windows junto.",
    "ru": "Удерживайте вместе с ней Ctrl, Alt или клавишу Windows.",
    "id": "Tahan Ctrl, Alt, atau tombol Windows bersamaan."
-  },
-  "Hop down": {
-   "zh-Hans": "跳下",
-   "hi": "नीचे कूदें",
-   "es": "Saltar hacia abajo",
-   "ar": "القفز لأسفل",
-   "fr": "Sauter en bas",
-   "bn": "লাফিয়ে নামুন",
-   "pt-BR": "Pular para baixo",
-   "ru": "Спрыгнуть",
-   "id": "Lompat turun"
   },
   "Images": {
    "zh-Hans": "图片",
@@ -1376,6 +1662,94 @@
    "ru": "Основной инструмент",
    "id": "Alat utama"
   },
+  "OS Statusbar": {
+   "zh-Hans": "系统状态栏",
+   "hi": "सिस्टम स्टेटस बार",
+   "es": "Barra de estado",
+   "ar": "شريط حالة النظام",
+   "fr": "Barre d’état système",
+   "bn": "সিস্টেম স্ট্যাটাস বার",
+   "pt-BR": "Barra de status",
+   "ru": "Строка состояния",
+   "id": "Bilah status OS"
+  },
+  "No tray icons": {
+   "zh-Hans": "暂无托盘图标",
+   "hi": "ट्रे में कोई आइकन नहीं",
+   "es": "Sin iconos en la bandeja",
+   "ar": "لا توجد رموز في علبة النظام",
+   "fr": "Aucune icône système",
+   "bn": "ট্রেতে কোনো আইকন নেই",
+   "pt-BR": "Sem ícones na bandeja",
+   "ru": "Нет значков в трее",
+   "id": "Tidak ada ikon baki"
+  },
+  "Bluetooth devices": {
+   "zh-Hans": "蓝牙设备",
+   "hi": "ब्लूटूथ डिवाइस",
+   "es": "Dispositivos Bluetooth",
+   "ar": "أجهزة البلوتوث",
+   "fr": "Appareils Bluetooth",
+   "bn": "ব্লুটুথ ডিভাইস",
+   "pt-BR": "Dispositivos Bluetooth",
+   "ru": "Устройства Bluetooth",
+   "id": "Perangkat Bluetooth"
+  },
+  "Bluetooth settings": {
+   "zh-Hans": "蓝牙设置",
+   "hi": "ब्लूटूथ सेटिंग",
+   "es": "Ajustes de Bluetooth",
+   "ar": "إعدادات البلوتوث",
+   "fr": "Réglages Bluetooth",
+   "bn": "ব্লুটুথ সেটিংস",
+   "pt-BR": "Configurações de Bluetooth",
+   "ru": "Настройки Bluetooth",
+   "id": "Pengaturan Bluetooth"
+  },
+  "Turn on": {
+   "zh-Hans": "开启",
+   "hi": "चालू करें",
+   "es": "Activar",
+   "ar": "تشغيل",
+   "fr": "Activer",
+   "bn": "চালু করুন",
+   "pt-BR": "Ativar",
+   "ru": "Включить",
+   "id": "Aktifkan"
+  },
+  "No paired devices": {
+   "zh-Hans": "没有已配对的设备",
+   "hi": "कोई डिवाइस पेयर नहीं है",
+   "es": "No hay dispositivos vinculados",
+   "ar": "لا توجد أجهزة مقترنة",
+   "fr": "Aucun appareil associé",
+   "bn": "কোনও ডিভাইস পেয়ার করা নেই",
+   "pt-BR": "Nenhum dispositivo pareado",
+   "ru": "Нет сопряжённых устройств",
+   "id": "Tidak ada perangkat tersanding"
+  },
+  "Bluetooth is off": {
+   "zh-Hans": "蓝牙已关闭",
+   "hi": "ब्लूटूथ बंद है",
+   "es": "Bluetooth desactivado",
+   "ar": "البلوتوث متوقف",
+   "fr": "Bluetooth désactivé",
+   "bn": "ব্লুটুথ বন্ধ আছে",
+   "pt-BR": "Bluetooth desativado",
+   "ru": "Bluetooth выключен",
+   "id": "Bluetooth nonaktif"
+  },
+  "Disconnecting…": {
+   "zh-Hans": "正在断开连接…",
+   "hi": "डिस्कनेक्ट हो रहा है…",
+   "es": "Desconectando…",
+   "ar": "جارٍ قطع الاتصال…",
+   "fr": "Déconnexion…",
+   "bn": "সংযোগ বিচ্ছিন্ন হচ্ছে…",
+   "pt-BR": "Desconectando…",
+   "ru": "Отключение…",
+   "id": "Memutus koneksi…"
+  },
   "Meeting": {
    "zh-Hans": "会议",
    "hi": "मीटिंग",
@@ -1431,39 +1805,6 @@
    "ru": "Ошибка сети: {error}",
    "id": "Galat jaringan: {error}"
   },
-  "Paddle": {
-   "zh-Hans": "划水",
-   "hi": "तैरें",
-   "es": "Nadar",
-   "ar": "تجديف",
-   "fr": "Nager",
-   "bn": "সাঁতার কাটুন",
-   "pt-BR": "Nadar",
-   "ru": "Поплыть",
-   "id": "Berenang"
-  },
-  "Return (Alt up)": {
-   "zh-Hans": "返回（松开 Alt）",
-   "hi": "वापस आएँ (Alt छोड़ें)",
-   "es": "Volver (soltar Alt)",
-   "ar": "العودة (اترك Alt)",
-   "fr": "Revenir (relâcher Alt)",
-   "bn": "ফিরে আসুন (Alt ছাড়ুন)",
-   "pt-BR": "Voltar (soltar Alt)",
-   "ru": "Вернуться (отпустить Alt)",
-   "id": "Kembali (lepas Alt)"
-  },
-  "Sit on dock": {
-   "zh-Hans": "坐在程序坞上",
-   "hi": "डॉक पर बैठें",
-   "es": "Sentarse en el dock",
-   "ar": "الجلوس على شريط التطبيقات",
-   "fr": "S'asseoir sur le dock",
-   "bn": "ডকে বসুন",
-   "pt-BR": "Sentar no dock",
-   "ru": "Сесть на док",
-   "id": "Duduk di dok"
-  },
   "That picture isn't a PNG image.": {
    "zh-Hans": "这张图片不是 PNG 图像。",
    "hi": "यह चित्र PNG छवि नहीं है।",
@@ -1518,28 +1859,6 @@
    "pt-BR": "O Ciel não conseguiu salvar a imagem: {error}",
    "ru": "Ciel не смог сохранить картинку: {error}",
    "id": "Ciel tidak bisa menyimpan gambar: {error}"
-  },
-  "Throw": {
-   "zh-Hans": "抛出",
-   "hi": "फेंकें",
-   "es": "Lanzar",
-   "ar": "رمي",
-   "fr": "Lancer",
-   "bn": "ছুড়ে দিন",
-   "pt-BR": "Arremessar",
-   "ru": "Бросить",
-   "id": "Lempar"
-  },
-  "Turn corner": {
-   "zh-Hans": "转过拐角",
-   "hi": "कोना मुड़ें",
-   "es": "Doblar la esquina",
-   "ar": "الالتفاف حول الزاوية",
-   "fr": "Tourner au coin",
-   "bn": "মোড় ঘুরুন",
-   "pt-BR": "Virar a esquina",
-   "ru": "Повернуть за угол",
-   "id": "Belok di sudut"
   },
   "Unknown theme: {theme}": {
    "zh-Hans": "未知主题：{theme}",
@@ -1881,17 +2200,6 @@
    "pt-BR": "O cérebro do Ciel",
    "ru": "Мозг Ciel",
    "id": "Otak Ciel"
-  },
-  "Walk": {
-   "zh-Hans": "行走",
-   "hi": "चलें",
-   "es": "Caminar",
-   "ar": "مشي",
-   "fr": "Marcher",
-   "bn": "হাঁটুন",
-   "pt-BR": "Andar",
-   "ru": "Пройтись",
-   "id": "Berjalan"
   },
   "Who thinks for « OK Ciel », the dictation clean-up and the call summaries. The chat keeps its own choice, above the chat box.": {
    "zh-Hans": "为「OK Ciel」、听写整理和通话摘要思考的是谁。聊天在聊天框上方保留它自己的选择。",
@@ -2999,61 +3307,6 @@
    "pt-BR": "Compartilhe sua semana",
    "ru": "Поделитесь своей неделей",
    "id": "Bagikan minggu Anda"
-  },
-  "Show the pet": {
-   "zh-Hans": "显示桌面宠物",
-   "hi": "पालतू साथी दिखाएं",
-   "es": "Mostrar la mascota",
-   "ar": "إظهار الحيوان الأليف",
-   "fr": "Afficher le compagnon",
-   "bn": "পোষা সঙ্গী দেখান",
-   "pt-BR": "Mostrar o mascote",
-   "ru": "Показать питомца",
-   "id": "Tampilkan peliharaan"
-  },
-  "Call the pet home": {
-   "zh-Hans": "召回桌面宠物",
-   "hi": "पालतू साथी को घर बुलाएं",
-   "es": "Llamar a la mascota a casa",
-   "ar": "استدعاء الحيوان الأليف إلى المنزل",
-   "fr": "Rappeler le compagnon à la maison",
-   "bn": "পোষা সঙ্গীকে বাড়ি ডাকুন",
-   "pt-BR": "Chamar o mascote de volta para casa",
-   "ru": "Позвать питомца домой",
-   "id": "Panggil peliharaan pulang"
-  },
-  "Let the pet roam": {
-   "zh-Hans": "允许桌面宠物自由走动",
-   "hi": "पालतू साथी को घूमने दें",
-   "es": "Dejar que la mascota pasee",
-   "ar": "السماح للحيوان الأليف بالتجول",
-   "fr": "Laisser le compagnon se promener",
-   "bn": "পোষা সঙ্গীকে ঘুরে বেড়াতে দিন",
-   "pt-BR": "Deixar o mascote passear",
-   "ru": "Разрешить питомцу гулять",
-   "id": "Biarkan peliharaan berkeliaran"
-  },
-  "Show or hide the pet": {
-   "zh-Hans": "显示或隐藏桌面宠物",
-   "hi": "पालतू साथी दिखाएं या छिपाएं",
-   "es": "Mostrar u ocultar la mascota",
-   "ar": "إظهار الحيوان الأليف أو إخفاؤه",
-   "fr": "Afficher ou masquer le compagnon",
-   "bn": "পোষা সঙ্গীকে দেখান বা লুকান",
-   "pt-BR": "Mostrar ou ocultar o mascote",
-   "ru": "Показать или скрыть питомца",
-   "id": "Tampilkan atau sembunyikan peliharaan"
-  },
-  "The pet is unavailable on this desktop.": {
-   "zh-Hans": "此桌面环境不支持桌面宠物。",
-   "hi": "इस डेस्कटॉप पर पालतू साथी उपलब्ध नहीं है।",
-   "es": "La mascota no está disponible en este escritorio.",
-   "ar": "الحيوان الأليف غير متاح على سطح المكتب هذا.",
-   "fr": "Le compagnon est indisponible sur ce bureau.",
-   "bn": "এই ডেস্কটপে পোষা সঙ্গী উপলব্ধ নেই।",
-   "pt-BR": "O mascote não está disponível nesta área de trabalho.",
-   "ru": "Питомец недоступен на этом рабочем столе.",
-   "id": "Peliharaan tidak tersedia di desktop ini."
   },
   "Show Codex plan in the notch": {
    "zh-Hans": "在刘海中显示 Codex 套餐",

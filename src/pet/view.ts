@@ -3,7 +3,9 @@ import { DEFAULT_WALLPAPER, type WallpaperPrefs } from "../sky/prefs";
 import { sceneSpec } from "../sky/scenes";
 import { PAINT_MS, Personality } from "./personality";
 import type { PetSnapshot } from "./snapshot";
-import { draw } from "./draw";
+import { dailySwitch } from "../core/pet-options";
+import { Companion } from "./draw";
+import type { Settings } from "../core/state";
 import { BALANCE_MS, Motion, type Frame } from "./motion";
 import "./pet.css";
 
@@ -17,6 +19,13 @@ export class PetView {
   private canvas = document.createElement("canvas");
   readonly content = document.createElement("section");
   private motion = new Motion();
+  private companion = new Companion();
+  private daily = dailySwitch(() => this.wake());
+  configure(settings: Settings) {
+    this.daily(settings.pet === "daily");
+    this.companion.configure(settings);
+    this.wake();
+  }
   mood = new Personality();
   private tapTimer = 0;
   private paintLife?: Animation;
@@ -44,9 +53,6 @@ export class PetView {
   }
 
   constructor() {
-    const title = document.createElement("h1");
-    title.textContent = "Ciel";
-    this.content.append(title);
     this.root.append(this.canvas, this.content);
     this.root.addEventListener("pointerenter", (event) => {
       if (this.reduced.matches) return;
@@ -237,7 +243,7 @@ export class PetView {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, canvas.width / 2, canvas.height / 2);
     ctx.save();
-    draw(ctx, frame, this.motion, this.light, time, reduced, this.mood);
+    this.companion.draw(ctx, frame, this.motion, this.light.dark > .38, time, reduced, this.mood);
     ctx.restore();
     this.last = active ? time : 0;
     if (active) this.wake();

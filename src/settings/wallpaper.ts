@@ -4,6 +4,7 @@
 // with their credits listed under their theme.
 
 import { Bridge, emitToWindow, onEvent, type WallpaperPhoto, type WallpaperStatus } from "../core/bridge";
+import { moodName } from "../core/mood";
 import type { BotStateName } from "../core/layout";
 import { h, clear } from "../views/dom";
 import { t, tn } from "../i18n/i18n";
@@ -30,22 +31,6 @@ export function themeName(theme: Theme): string {
     case "night": return t("Night");
     case "space": return t("Space");
     case "storm": return t("Storm");
-  }
-}
-
-export function moodName(mood: BotStateName): string {
-  switch (mood) {
-    case "idle": return t("Idle");
-    case "working": return t("Working");
-    case "thinking": return t("Thinking");
-    case "searching": return t("Searching");
-    case "approval": return t("Waiting for approval");
-    case "question": return t("Asking a question");
-    case "error": return t("Error");
-    case "finished": return t("Finished");
-    case "ratelimit": return t("Rate limited");
-    case "sleeping": return t("Sleeping");
-    case "dizzy": return t("Dizzy");
   }
 }
 

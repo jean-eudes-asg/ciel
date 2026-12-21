@@ -23,7 +23,7 @@
 // ciel-hook's job, so the wire format Claude Code expects lives in exactly
 // one place.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -91,69 +91,9 @@ pub enum Reply {
     Decline,
 }
 
-struct Request {
-    session: String,
-    sender: Option<mpsc::Sender<Reply>>,
-}
-
+/// Permission requests the island has been told about.
 #[derive(Default)]
-struct Requests {
-    open: HashMap<String, Request>,
-    terminal: HashSet<String>,
-}
-
-/// Handing a question to the terminal must never briefly enable a paste.
-#[derive(Default)]
-pub struct Pending(Mutex<Requests>);
-
-impl Pending {
-    pub fn register(&self, id: &str, session: &str) -> mpsc::Receiver<Reply> {
-        let (tx, rx) = mpsc::channel(4);
-        self.0.lock().unwrap().open.insert(id.to_owned(), Request {
-            session: session.to_owned(), sender: Some(tx),
-        });
-        rx
-    }
-
-    pub fn asking(&self, session: &str) -> bool {
-        let requests = self.0.lock().unwrap();
-        requests.terminal.contains(session) || requests.open.values().any(|r| r.session == session)
-    }
-
-    pub fn waiting(&self, id: &str) -> bool {
-        self.0.lock().unwrap().open.get(id).is_some_and(|r| r.sender.is_some())
-    }
-
-    fn reply(&self, id: &str, reply: Reply) {
-        // Only the first final reply wins. The relay still owns the session
-        // guard until it knows whether a decision reached the hook.
-        let sender = self.0.lock().unwrap().open.get_mut(id).and_then(|r| {
-            if matches!(reply, Reply::Ack) { r.sender.clone() } else { r.sender.take() }
-        });
-        if let Some(tx) = sender {
-            // A hook can arrive before the receiver wakes up. Record the
-            // handoff now so its eventual cleanup cannot restore a stale guard.
-            if matches!(reply, Reply::Decline) { self.finish(id, false); }
-            let _ = tx.try_send(reply);
-        } else {
-            log::line(format!("reply for id={id} - no pending request"));
-        }
-    }
-
-    fn finish(&self, id: &str, answered: bool) {
-        let mut requests = self.0.lock().unwrap();
-        if let Some(request) = requests.open.remove(id) {
-            if !answered { requests.terminal.insert(request.session); }
-        }
-    }
-
-    fn observe(&self, session: &str, event: &str) {
-        // The status line reports account usage even while a prompt is up.
-        if !matches!(event, "" | "PermissionRequest" | "StatusLine") {
-            self.0.lock().unwrap().terminal.remove(session);
-        }
-    }
-}
+pub struct Pending(pub Mutex<HashMap<String, mpsc::Sender<Reply>>>);
 
 static COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -352,20 +292,12 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         .unwrap_or_default()
         .to_string();
 
-    let pending = app.state::<Pending>();
-    let session = payload["session_id"].as_str().unwrap_or_default();
-    let request = (event == "PermissionRequest").then(|| {
-        let id = format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
-        let rx = pending.register(&id, session);
-        (id, rx)
-    });
-    pending.observe(session, &event);
     note_agent(&app, &payload, &event);
     note_session_window(&pipe, &payload, &event);
     // Counts for the weekly recap — never the command, path or prompt itself.
     crate::recap::observe(&app, &payload);
 
-    let Some((id, mut rx)) = request else {
+    if event != "PermissionRequest" {
         // The status line relay calls in with every Claude Code update: not log-worthy.
         if event != "StatusLine" {
             log::line(format!("hook {event}"));
@@ -375,7 +307,14 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
         pipe.finish();
         return;
-    };
+    }
+
+    let id = format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
+    let (tx, mut rx) = mpsc::channel::<Reply>(4);
+    {
+        let pending = app.state::<Pending>();
+        pending.0.lock().unwrap().insert(id.clone(), tx);
+    }
     crate::recap::note_request(&app, &id, &payload);
     if payload.get("ciel_agent").and_then(Value::as_str) == Some("ciel") {
         crate::voice::waiting_for_ok(&app);
@@ -395,17 +334,18 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
     log::line(format!("hook PermissionRequest id={id}"));
     let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
 
-    let decision = wait_for_decision(&id, &mut rx, ACK_TIMEOUT, DECISION_TIMEOUT).await;
+    let decision = wait_for_decision(&id, &mut rx).await;
+    app.state::<Pending>().0.lock().unwrap().remove(&id);
     crate::rules::forget(&app, &id);
     crate::asked::closed(&id, decision.is_some());
     crate::learn::forget(&id);
 
     // No decision: say nothing at all. ciel-hook then writes nothing to stdout
     // and Claude Code asks in the terminal, exactly as if Ciel were closed.
-    let answered = if let Some(d) = decision {
-        pipe.write_all(format!("{d}\n").as_bytes()).await.is_ok() && pipe.flush().await.is_ok()
-    } else { false };
-    pending.finish(&id, answered);
+    if let Some(d) = decision {
+        let _ = pipe.write_all(format!("{d}\n").as_bytes()).await;
+        let _ = pipe.flush().await;
+    }
     pipe.finish();
 }
 
@@ -447,7 +387,7 @@ fn note_session_window(pipe: &impl Relay, payload: &Value, event: &str) {
         session_window::forget(session);
         return;
     }
-    if event != "SessionStart" && session_window::known(session) {
+    if session_window::known(session) {
         return;
     }
     let Some(relay) = pipe.client_pid() else { return };
@@ -455,16 +395,13 @@ fn note_session_window(pipe: &impl Relay, payload: &Value, event: &str) {
     // No ancestors: the relay was already gone, so try again next time. Some,
     // but none with a window (a classic console): settled, VS Code it is.
     if !ancestors.is_empty() {
-        session_window::remember(session, crate::platform::window_owners(&ancestors),
-            payload["cwd"].as_str(), crate::session_type::find_pane(&ancestors));
+        session_window::remember(session, crate::platform::window_owners(&ancestors));
     }
 }
 
 /// Two waits: a short one for "the card is up", then the long one for a human.
-async fn wait_for_decision(
-    id: &str, rx: &mut mpsc::Receiver<Reply>, ack_timeout: Duration, decision_timeout: Duration,
-) -> Option<String> {
-    match tokio::time::timeout(ack_timeout, rx.recv()).await {
+async fn wait_for_decision(id: &str, rx: &mut mpsc::Receiver<Reply>) -> Option<String> {
+    match tokio::time::timeout(ACK_TIMEOUT, rx.recv()).await {
         Ok(Some(Reply::Ack)) => {}
         // A click that beats the ack is still a click.
         Ok(Some(Reply::Decision(d))) => {
@@ -482,7 +419,7 @@ async fn wait_for_decision(
         }
     }
 
-    match tokio::time::timeout(decision_timeout, rx.recv()).await {
+    match tokio::time::timeout(DECISION_TIMEOUT, rx.recv()).await {
         Ok(Some(Reply::Decision(d))) => {
             log::line(format!("hook id={id} answered {}", loggable(&d)));
             Some(d)
@@ -503,15 +440,29 @@ fn loggable(decision: &str) -> &str {
     if decision.starts_with('{') { "a question" } else { decision }
 }
 
+fn send(app: &AppHandle, request_id: &str, reply: Reply, keep: bool) {
+    let sender = {
+        let pending = app.state::<Pending>();
+        let mut map = pending.0.lock().unwrap();
+        if keep { map.get(request_id).cloned() } else { map.remove(request_id) }
+    };
+    match sender {
+        Some(tx) => {
+            let _ = tx.try_send(reply);
+        }
+        None => log::line(format!("reply for id={request_id} — no pending request")),
+    }
+}
+
 /// The island has the card on screen; the long wait may begin.
 pub fn acknowledge(app: &AppHandle, request_id: &str) {
-    app.state::<Pending>().reply(request_id, Reply::Ack);
+    send(app, request_id, Reply::Ack, true);
 }
 
 /// Nobody can act on this one — paused, or another card already holds the view.
 pub fn decline(app: &AppHandle, request_id: &str) {
     log::line(format!("decline id={request_id}"));
-    app.state::<Pending>().reply(request_id, Reply::Decline);
+    send(app, request_id, Reply::Decline, false);
 }
 
 /// Called by the island's Allow / Deny buttons. Only ever a bare word: turning
@@ -522,7 +473,7 @@ pub fn answer(app: &AppHandle, request_id: &str, decision: &str) {
         _ => "deny",
     };
     log::line(format!("decision id={request_id} {word}"));
-    app.state::<Pending>().reply(request_id, Reply::Decision(word.to_string()));
+    send(app, request_id, Reply::Decision(word.to_string()), false);
 }
 
 /// Called when an option is picked for a question Claude Code asked. `answers`
@@ -532,64 +483,12 @@ pub fn answer_question(app: &AppHandle, request_id: &str, answers: &HashMap<Stri
     log::line(format!("decision id={request_id} answered a question"));
     // One line: the relay reads up to the first newline.
     let line = json!({ "answers": answers }).to_string();
-    app.state::<Pending>().reply(request_id, Reply::Decision(line));
+    send(app, request_id, Reply::Decision(line), false);
 }
 
 #[cfg(test)]
 mod activity_tests {
     use super::*;
-
-    #[tokio::test]
-    async fn decline_and_both_timeouts_leave_the_terminal_guarded_until_its_next_hook() {
-        for (ack, decline) in [(true, true), (false, true), (false, false), (true, false)] {
-            let pending = Pending::default();
-            let mut rx = pending.register("r", "one");
-            if ack { pending.reply("r", Reply::Ack); }
-            if decline { pending.reply("r", Reply::Decline); }
-            assert!(pending.asking("one"));
-            let decision = wait_for_decision("r", &mut rx, Duration::ZERO, Duration::ZERO).await;
-            assert!(decision.is_none());
-            pending.finish("r", decision.is_some());
-            assert!(!pending.waiting("r"));
-            assert!(pending.asking("one"));
-            assert!(!pending.asking("two"));
-            pending.observe("two", "Stop");
-            pending.observe("one", "StatusLine");
-            pending.observe("one", "PermissionRequest");
-            assert!(pending.asking("one"));
-            pending.observe("one", if decline { "Notification" } else { "PostToolUse" });
-            assert!(!pending.asking("one"));
-        }
-    }
-
-    #[test]
-    fn a_hook_after_decline_can_beat_the_relay_cleanup() {
-        let pending = Pending::default();
-        let _rx = pending.register("r", "one");
-        pending.reply("r", Reply::Decline);
-        assert!(pending.asking("one"));
-        pending.observe("one", "Stop");
-        pending.finish("r", false);
-        assert!(!pending.asking("one"));
-    }
-
-    #[test]
-    fn a_session_hook_clears_only_the_terminal_guard_and_a_decision_does_not_create_one() {
-        let pending = Pending::default();
-        let _first = pending.register("first", "one");
-        let mut second = pending.register("second", "one");
-        pending.finish("first", false);
-        pending.observe("one", "UserPromptSubmit");
-        assert!(pending.asking("one"));
-        assert!(pending.waiting("second"));
-        pending.reply("second", Reply::Decision("deny".into()));
-        pending.reply("second", Reply::Decline);
-        assert!(matches!(second.try_recv(), Ok(Reply::Decision(d)) if d == "deny"));
-        assert!(!pending.waiting("second"));
-        assert!(pending.asking("one"));
-        pending.finish("second", true);
-        assert!(!pending.asking("one"));
-    }
 
     #[test]
     fn connection_proof_identifies_the_main_tool_and_project_from_a_relay_event() {

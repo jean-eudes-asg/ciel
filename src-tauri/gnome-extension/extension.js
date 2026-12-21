@@ -147,7 +147,7 @@ class PanelHider {
         const box = layout.panelBox;
         // As layout.js adds it, but without the room kept for it when hidden.
         layout.removeChrome(box);
-        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: true});
+        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: !hidden});
         if (hidden) {
             this._overview = [
                 Main.overview.connect('showing', () => box.show()),
@@ -929,7 +929,7 @@ export default class CielExtension extends Extension {
                 this._pointer.watch(on, invocation.get_sender());
                 invocation.return_value(new GLib.Variant('(b)', [true]));
             },
-            Version: 9,
+            Version: 10,
         });
         this._pointer = new Pointer(
             (x, y) => this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])),

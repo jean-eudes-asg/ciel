@@ -163,7 +163,7 @@ export interface Settings {
   soundEnabled: boolean;
   soundVolume: number;
   autoCloseInterval: number;
-  /** Hovering the island opens it all the way (off: hovering only peeks). */
+  /** Hovering the notch or sky island opens it all the way. */
   openOnHover: boolean;
   /** A press outside the open island folds it (on Wayland: the pointer leaving). */
   closeOnClickOutside: boolean;
@@ -245,7 +245,6 @@ export interface Settings {
     onDesktop: boolean;
     spot: { x: number; y: number; space: string } | null;
   };
-  petRoam: boolean;
   petSpot?: { x: number; y: number; space: string; display: string } | null;
   /**
    * The Finance pill's folder (expenses.csv + settings.json): a full path, or
@@ -291,8 +290,16 @@ export interface Settings {
   windowTheme: "black" | "white" | "system";
   /** The island's colours (core/theme.ts), on their own: a white window may keep a black island. */
   islandTheme: "black" | "white" | "system";
-  /** The island hung from the screen's edge (a notch), or floating under it (the sky island). */
+  /** The island to return to when no pet is active. */
   islandShape: "notch" | "sky";
+  pet: string;
+  petOptions: Record<string, import("../pets/types").PetOptions>;
+  cloudShape: import("../cloud/render-cloud").CloudShape;
+  cloudOpacity: number;
+  petOpenOnHover: boolean;
+  petWander: boolean;
+  petFollowsPointer: boolean;
+  petMusicMeter: boolean;
   /** In the sky island, an agent's reply comes in a bubble under it, or opens it as the notch does. */
   replyStyle: "bubble" | "open";
   /** The steps of the window's setup gone through (settings/setup.ts), "later" once put off. */
@@ -306,7 +313,6 @@ export const DEFAULT_SETTINGS: Settings = {
   openOnHover: false,
   closeOnClickOutside: true,
   stepAside: true,
-  petRoam: true,
   checkUpdates: false,
   absenceInterval: 180,
   activeIntegrations: [
@@ -360,6 +366,14 @@ export const DEFAULT_SETTINGS: Settings = {
   windowTheme: "black",
   islandTheme: "black",
   islandShape: "notch",
+  pet: "",
+  petOptions: {},
+  cloudShape: "classic",
+  cloudOpacity: 88,
+  petOpenOnHover: false,
+  petWander: true,
+  petFollowsPointer: true,
+  petMusicMeter: true,
   replyStyle: "bubble",
   setupSteps: [],
 };

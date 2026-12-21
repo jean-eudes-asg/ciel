@@ -1,5 +1,5 @@
 import { CLICK_GUARD_MS } from "../core/approval";
-import { Bridge, emitToWindow } from "../core/bridge";
+import { emitToWindow } from "../core/bridge";
 import { t, tl } from "../i18n/i18n";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -122,13 +122,10 @@ export function pearl(row: PetSession, open: () => void) {
   return button;
 }
 
-function session(row: PetSession, bubble: (text: string) => void, visit: () => void) {
-  const input = h("textarea", { rows: 1, placeholder: tl("Message"), "aria-label": tl("Message"), maxlength: 16000 });
-  const send = h("button", { class: "round primary", title: tl("Send"), "aria-label": tl("Send") }, svg(ICONS.arrowUp, 18));
-  const status = h("div", { class: "result", role: "status" });
+function session(row: PetSession, visit: () => void) {
   const summary = h("div", { class: "summary truncate" });
   const header = heading(row);
-  const el = h("article", { class: "session", tabindex: -1 }, header, summary, h("div", { class: "compose" }, input, send), status);
+  const el = h("article", { class: "session", tabindex: -1 }, header, summary);
   const mark = pearl(row, () => open());
   header.append(mark);
   function open() {
@@ -142,39 +139,6 @@ function session(row: PetSession, bubble: (text: string) => void, visit: () => v
     else open();
   };
   summary.onclick = open;
-  input.onpointerdown = visit;
-  let busy = false;
-  let typed = "";
-  const refresh = () => {
-    send.disabled = busy || !typed.trim() || input.disabled;
-  };
-  input.oninput = (e) => {
-    if (e.isTrusted) visit();
-    typed = e.isTrusted ? input.value : "";
-    status.textContent = "";
-    refresh();
-  };
-  async function submit() {
-    if (send.disabled || busy || !el.isConnected || !el.getClientRects().length || typed !== input.value || !typed.trim()) return;
-    busy = true;
-    refresh();
-    const text = typed;
-    const result = await Bridge.sessionType(row.sessionId, text);
-    busy = false;
-    if (result === "sent" || result === "copied") {
-      if (text === input.value) typed = input.value = "";
-      if (result === "sent" && el.getClientRects().length) bubble(text);
-    }
-    status.textContent = result === "sent" ? t("Sent") : result === "copied" ? t("Copied. Paste in the terminal.") :
-      result === "refused" ? t("Answer the agent first.") : t("Send failed");
-    refresh();
-  }
-  send.onclick = (e) => { if (e.isTrusted && e.detail > 0) void submit(); };
-  input.onkeydown = (e) => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || !e.isTrusted) return;
-    e.preventDefault();
-    if (!e.repeat) void submit();
-  };
   function update(next: PetSession, pending: boolean, finished: boolean) {
     mark.hidden = !finished;
     const info = [next.title, next.subtitle || next.lastStep].filter(Boolean);
@@ -185,11 +149,7 @@ function session(row: PetSession, bubble: (text: string) => void, visit: () => v
     header.querySelector("b")!.textContent = next.agent;
     const folder = header.querySelector("span")!;
     folder.textContent = folder.title = next.project;
-    // The pinned card is this session's row until the request closes.
-    // Keep its draft here so a new request cannot erase unsent text.
     el.hidden = pending;
-    input.disabled = pending || next.terminalRequest;
-    refresh();
   }
   return { el, update, open, mark };
 }
@@ -205,10 +165,8 @@ export class Agents {
   private active = false;
   private reveal = false;
 
-  private bubble: (text: string) => void;
   private visit: (key: string) => void;
-  constructor(bubble: (text: string) => void, visit: (key: string) => void) {
-    this.bubble = bubble;
+  constructor(visit: (key: string) => void) {
     this.visit = visit;
   }
 
@@ -217,7 +175,7 @@ export class Agents {
   }
 
   focusInput() {
-    const field = this.current ? this.current.el.querySelector("input") : this.list.querySelector<HTMLTextAreaElement>("textarea:enabled");
+    const field = this.current?.el.querySelector("input");
     field?.focus();
   }
 
@@ -267,11 +225,10 @@ export class Agents {
         this.rows.delete(id);
       }
     }
-    // Keep a draft and its selection even when sibling sessions change.
     for (const data of sessions) {
       let row = this.rows.get(data.key);
       if (!row) {
-        row = session(data, this.bubble, () => this.visit(data.key));
+        row = session(data, () => this.visit(data.key));
         this.rows.set(data.key, row);
         this.list.append(row.el);
       }

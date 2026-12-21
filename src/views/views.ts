@@ -9,6 +9,7 @@ import { Ticker } from "./ticker";
 import { State, type AgentTask } from "../core/state";
 import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../cloud/minibots";
+import { OUTLINE, OUTLINE_STEPS } from "../cloud/shape";
 import { buildPrompt } from "./chat";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { renderIntegrationCard, type IntegrationCardHooks } from "./integrations";
@@ -119,7 +120,17 @@ function stack(padLeft: number, padRight: number, ...children: Node[]): HTMLElem
 // ── Header ────────────────────────────────────────────────────────────────────
 
 /** The header's icons after home, the most important first. */
-const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "controls"];
+const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "statusbar", "controls"];
+
+function cielFace() {
+  // Fit Ciel and the round ends of the stroke inside the icons' 24-unit box.
+  const outline = OUTLINE.map((radius, i) => {
+    const angle = i * 2 * Math.PI / OUTLINE_STEPS;
+    const r = radius * 9.8;
+    return `${(12 + r * Math.cos(angle)).toFixed(2)},${(12 + r * Math.sin(angle)).toFixed(2)}`;
+  });
+  return svg(`M${outline.join(" ")}Z M8.5 11v2.5 M15.5 11v2.5`, 16, { stroke: 2.2 });
+}
 
 export function buildHeader(actions: ViewActions): ViewHost {
   // One row of icons, each a move from any other, by importance (TAB_ORDER).
@@ -138,6 +149,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
       {
         class: "tab",
         title: tab.label,
+        "aria-label": tab.label,
         onclick: () => {
           // Straight to that tool: the island takes its height in the same move.
           Tools.wanted = null;
@@ -162,9 +174,11 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const petBtn = h("button", {
     onclick: () => void (State.petVisible ? Bridge.petHome() : Bridge.petToggle()),
   }, svg(ICONS.pet, 15, { evenOdd: true }));
-  const gearBtn = h("button", { title: tl("Settings"), onclick: () => go("settings") }, svg(ICONS.gear, 14));
-  const soundBtn = h("button", { title: tl("Mute"), onclick: () => actions.toggleSound() }, svg(ICONS.speakerOn, 14));
-  // Plan usage pills (off by default): before the gear, Claude first, as on the Mac.
+  const openCiel = tl("Open Ciel");
+  const cielBtn = h("button", {
+    title: openCiel, "aria-label": openCiel, onclick: () => void Bridge.openSettingsWindow("home"),
+  }, cielFace());
+  // Plan usage pills (off by default), Claude first.
   const claudePill = buildPlanPill(false);
   const codexPill = buildPlanPill(true);
   const planPills = h("div", { class: "plan-pills" }, claudePill.el, codexPill.el);
@@ -201,7 +215,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
     { id: "header" },
     tabsRow,
     clockSlot,
-    h("div", { class: "header-actions" }, planPills, petBtn, gearBtn, soundBtn),
+    h("div", { class: "header-actions" }, planPills, petBtn, cielBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
 
@@ -239,14 +253,10 @@ export function buildHeader(actions: ViewActions): ViewHost {
         tabsRow.dataset.order = key;
         tabsRow.replaceChildren(...order.map((id) => tabEls[id]));
       }
+      petBtn.hidden = !State.settings.pet && !State.petVisible;
       petBtn.title = State.petVisible ? t("Call the pet home") : t("Show the pet");
       petBtn.setAttribute("aria-label", petBtn.title);
       petBtn.classList.toggle("on", State.petVisible);
-      gearBtn.classList.toggle("on", v === "settings");
-      clear(gearBtn);
-      gearBtn.append(svg(v === "settings" ? ICONS.gearFill : ICONS.gear, 14));
-      clear(soundBtn);
-      soundBtn.append(svg(State.settings.soundEnabled ? ICONS.speakerOn : ICONS.speakerOff, 14));
       syncPlanPills();
       el.style.opacity = v === "confused" ? "0" : "1";
 

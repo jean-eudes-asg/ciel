@@ -204,6 +204,7 @@ function fit() {
 }
 
 function show(kind: string) {
+  current?.hidden?.();
   current = panels[kind] ?? null;
   if (!current) return;
   root.dataset.kind = kind;
@@ -243,7 +244,11 @@ window.addEventListener("contextmenu", (e) => e.preventDefault());
 Tools.start();
 // This window's own: listen() alone also hears what is sent to the other one.
 void getCurrentWebview().listen<string>(PANEL_EVENT, (e) => show(e.payload));
-void getCurrentWebview().listen<null>(PANEL_OUT, () => root.classList.add("leave"));
+void getCurrentWebview().listen<null>(PANEL_OUT, () => {
+  current?.hidden?.();
+  current = null;
+  root.classList.add("leave");
+});
 void onEvent<Settings>("settings-changed", apply);
 void onEvent<DockSnapshot>(DOCK_EVENTS.island, (s) => {
   island = s;

@@ -1,0 +1,76 @@
+[data-pet="friends"] {
+  position: relative;
+  width: 176px;
+  height: 194px;
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+}
+[data-pet="friends"] canvas {
+  position: absolute;
+  filter: drop-shadow(0 2px 3px #192f622d);
+  opacity: var(--pet-opacity);
+}
+[data-pet="friends"] .friend-body { left: -16px; top: 6px; width: 208px; height: 168px; }
+[data-pet="friends"] .friend-drop {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-weight: 850;
+}
+[data-pet="friends"] .friend-thought { width: 78px; height: 60px; left: 24px; top: -11px; }
+[data-pet="friends"] .friend-time { width: 146px; height: 60px; left: 15px; bottom: -9px; }
+[data-pet="friends"] .friend-drop canvas { width: 100%; height: 100%; inset: 0; }
+[data-pet="friends"] .friend-badge { position: relative; font-size: 15px; line-height: 1; }
+[data-pet="friends"] .friend-clock.flip-clock {
+  position: relative;
+  top: var(--digits-y);
+  --flip-size: 17px;
+  --flip-ink: currentColor;
+  --flip-card: transparent;
+  --flip-gap: 6px;
+  --flip-hinge: #1c36552a;
+}
+[data-pet="friends"] .flip-card + .flip-card::before {
+  content: ":";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-56%);
+  font-size: 16px;
+}
+[data-pet="friends"] .flipping .flip-half.flip-top { animation: friends-reveal .32s step-end both; }
+[data-pet="friends"] .flipping .flip-half.flip-bottom { animation: friends-hide .32s step-end forwards; }
+@keyframes friends-hide { to { opacity: 0; } }
+@keyframes friends-reveal { from { opacity: 0; } to { opacity: 1; } }
+[data-pet="friends"] .friend-sky {
+  position: absolute;
+  left: 108px;
+  top: -9px;
+  scale: .8;
+  filter: drop-shadow(0 1px 3px #20356344);
+}
+[data-pet="friends"] .friend-status {
+  position: absolute;
+  top: 121px;
+  left: 50%;
+  translate: -50% 0;
+  max-width: 144px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 20px;
+  font-weight: 750;
+  color: #142653;
+  background: #f3f9fff2;
+  padding: 0 9px;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #162c5233;
+}
+[data-pet="friends"] .friend-status:empty { display: none; }
+[data-pet="friends"] .friend-clock .flip-period {
+  font-size: 6px;
+  left: -8px;
+  top: 5px;
+  opacity: 1;
+}

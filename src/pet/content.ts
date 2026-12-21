@@ -23,7 +23,7 @@ const tabs = [
 type Tab = typeof tabs[number][0];
 
 export class Content {
-  private agents = new Agents((text) => this.bubble(text), (key) => this.visit(key));
+  private agents = new Agents((key) => this.visit(key));
   private pearls = h("div", { class: "pearls" });
   private opening?: string;
   private drip?: HTMLElement;
@@ -141,7 +141,7 @@ export class Content {
       if (!visible) {
         this.release();
         this.view.root.classList.remove("receiving");
-        this.view.root.querySelectorAll(".pet-bubble, .ripple").forEach((el) => el.remove());
+        this.view.root.querySelectorAll(".ripple").forEach((el) => el.remove());
       }
       this.read();
     }
@@ -309,12 +309,5 @@ export class Content {
     if (!results.some((r) => r.status === "fulfilled")) return;
     void emitToWindow("island", "pet-cue", "gulp");
     this.view.swallow(results.filter((r) => r.status === "fulfilled").length);
-  }
-
-  private bubble(text: string) {
-    if (this.view.reduced.matches || !this.showing("agents")) return;
-    const bubble = h("div", { class: "pet-bubble", text });
-    bubble.onanimationend = () => bubble.remove();
-    this.view.root.append(bubble);
   }
 }

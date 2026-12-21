@@ -49,6 +49,8 @@ async function main() {
 
   const boot = await Bridge.boot();
   if (boot) {
+    island.floatingSupported = boot.floatingSupported;
+    State.petVisible = boot.petVisible;
     State.settings = receivePreferences({ ...State.settings, ...boot.settings });
   }
   // A language change redraws the island in place: the texts given as tl(…)
@@ -105,7 +107,9 @@ async function main() {
     await Bridge.fitZoom(dpr);
   };
 
+  await onEvent<null>("work-area-changed", () => island.refreshScreens());
   await onEvent<null>("screen-changed", async () => {
+    island.refreshScreens();
     await checkZoom();
     void Bridge.reposition();
   });

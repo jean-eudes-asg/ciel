@@ -67,6 +67,7 @@ function present(frame: Frame | null) {
 }
 
 function configure(settings: Settings) {
+  view.configure(settings);
   view.wallpaper(wallpaperPrefs(settings.wallpaper));
   content.configure(settings);
 }

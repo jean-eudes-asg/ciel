@@ -18,6 +18,8 @@ export interface PetSummary {
   music: { playing: boolean; trackId: string | null; accent: string | null };
   dictating: boolean;
   recording: boolean;
+  growth?: number;
+  error?: boolean;
 }
 
 export const quiet: PetSummary = {

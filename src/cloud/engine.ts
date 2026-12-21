@@ -119,11 +119,7 @@ const EMOTE_EYE: Record<BotEmoteName, EyeShape> = {
 
 const now = () => performance.now() / 1000;
 
-export function hexToRGB(hex: string): RGB {
-  const h = hex.replace("#", "");
-  const v = parseInt(h, 16);
-  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
-}
+export { hexToRGB } from "../core/pill-colors";
 
 const rgba = (c: RGB, a = 1) =>
   `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${a})`;

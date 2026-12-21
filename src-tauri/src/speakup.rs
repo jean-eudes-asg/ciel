@@ -537,7 +537,7 @@ pub fn next(app: &AppHandle) -> Option<Say> {
             if queue.is_empty() {
                 return None;
             }
-            let waits = |id: &str| app.state::<crate::pipe::Pending>().waiting(id);
+            let waits = |id: &str| app.state::<crate::pipe::Pending>().0.lock().unwrap().contains_key(id);
             match take(&mut queue, Instant::now(), waits)? {
                 // Answered in the island, or gone back to the terminal, meanwhile.
                 Say::Ask { id, .. } if !crate::asked::waits(&id) => continue,

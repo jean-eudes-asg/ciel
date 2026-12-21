@@ -12,6 +12,7 @@ export interface FlipClock {
   el: HTMLElement;
   /** Shows `now`; a card that changes flips. */
   set(now: Date): void;
+  dispose(): void;
 }
 
 const FLIP_MS = 640;
@@ -101,7 +102,12 @@ export function buildFlipClock(className = ""): FlipClock {
 
   const clock: FlipClock = {
     el,
+    dispose() {
+      clocks.delete(clock);
+      for (const part of [hours, minutes]) if (part.timer !== null) window.clearTimeout(part.timer);
+    },
     set(now) {
+      clocks.add(clock);
       const lang = document.documentElement.lang || undefined;
       const face = clockFace(now, twelveHours(format, lang), lang);
       show(hours, face.hours);

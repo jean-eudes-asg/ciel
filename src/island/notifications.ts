@@ -31,6 +31,7 @@ export interface NotificationCard {
   pop: HTMLElement;
   /** A notification is showing. */
   readonly active: boolean;
+  readonly hovered: boolean;
   /** The card's clickable part, in island pixels; null when nothing shows. */
   hitBox(): { w: number; h: number } | null;
   /**
@@ -201,12 +202,15 @@ export function buildNotificationCard(
   return {
     el: strip,
     pop,
+    get hovered() { return free && showing != null && hovered; },
     get active() {
       return free && showing != null;
     },
     hitBox() {
       if (!(free && showing)) return null;
-      return { w: pop.offsetWidth, h: pop.offsetTop + pop.offsetHeight };
+      const top = pop.offsetTop;
+      const h = top < 0 ? (pop.parentElement?.offsetHeight ?? 0) - top : top + pop.offsetHeight;
+      return { w: pop.offsetWidth, h };
     },
     sync(isFree: boolean, call = false) {
       if (free === isFree && inCall === call) return;

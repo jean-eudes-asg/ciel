@@ -1,9 +1,12 @@
+import { focusGrowth } from "../core/pet-focus";
+import { Tools } from "../tools/store";
 import { Bridge, emitToWindow, onEvent } from "../core/bridge";
 import { SPOTIFY_PLAYER, YTMUSIC_PLAYER } from "../core/player";
 import { Sessions } from "../core/sessions";
 import { Spotify } from "../core/spotify";
 import { State } from "../core/state";
 import { YtMusic } from "../core/ytmusic";
+import { selectedPet } from "../pets/index";
 import { quiet, snapshot, type PetAction, type PetMusic } from "../pet/snapshot";
 import type { Island } from "./island";
 
@@ -106,7 +109,12 @@ export async function registerPet(host: Host) {
       return;
     }
     const pending = State.pendingApproval;
-    const data = snapshot(Sessions.rows(pending, Date.now()), pending, track(), host.petAudio);
+    const now = Date.now();
+    const data = snapshot(Sessions.rows(pending, now), pending, track(), host.petAudio);
+    data.summary.error = State.effectiveState === "error";
+    if (selectedPet(State.settings.pet)?.id === "mochi") {
+      data.summary.growth = Math.round(focusGrowth(Tools.timers, now) * 100) / 100;
+    }
     // Repeated hooks still count as activity. Track refreshes and cover
     // colour changes should never keep a quiet pet awake.
     const request = pending && !pending.questions ? pending.requestId :

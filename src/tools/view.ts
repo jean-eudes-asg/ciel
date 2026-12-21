@@ -23,6 +23,8 @@ export interface ToolPanel {
   sync(): void;
   /** Came on screen: refresh what it shows. */
   shown?(): void;
+  /** Folded, or replaced by another view or panel. */
+  hidden?(): void;
   /** Every frame while on screen; true while it animates. */
   tick?(nowMs: number): boolean;
   /** Ctrl+F / typing goes to its search field, if it has one. */
@@ -33,6 +35,7 @@ export const TOOL_TABS: readonly { id: ToolId; icon: string; label: Msg }[] = [
   { id: "timers", icon: ICONS.timer, label: tl("Timers") },
   { id: "clipboard", icon: ICONS.clipboard, label: tl("Clipboard") },
   { id: "shelf", icon: ICONS.shelf, label: tl("Shelf") },
+  { id: "statusbar", icon: ICONS.desktop, label: tl("OS Statusbar") },
   { id: "controls", icon: ICONS.sliders, label: tl("Controls") },
   { id: "calendar", icon: ICONS.calendar, label: tl("Calendar") },
   { id: "weather", icon: ICONS.cloudSun, label: tl("Weather") },
@@ -48,6 +51,7 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
     clipboard: buildClipboard(actions),
     shelf: buildShelf(actions),
     controls: buildControls(actions),
+    statusbar: buildControls(actions, true),
     weather: buildWeather(actions),
     calendar: buildCalendar(actions),
   };
@@ -67,6 +71,7 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
       }
       const id = Tools.tab;
       const panel = panels[id];
+      if (wasOn && current && (!on || current !== id)) panels[current].hidden?.();
       if (current !== id) {
         current = id;
         holder.replaceChildren(panel.el);
@@ -79,6 +84,10 @@ export function buildTools(actions: ViewActions, resize: () => void = () => {}):
       }
       wasOn = on;
       panel.sync();
+    },
+    idle() {
+      if (wasOn && current) panels[current].hidden?.();
+      wasOn = false;
     },
     tick(nowMs: number) {
       return current ? panels[current].tick?.(nowMs) === true : false;

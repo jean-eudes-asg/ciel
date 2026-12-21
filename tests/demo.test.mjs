@@ -443,6 +443,22 @@ test("query parameters: a known scene, loop=0, the language, a transparent page"
 
 // ── On the real hooks pipeline and State ──────────────────────────────────────
 
+test("demo stops native music capture before blocking the island's requests", async () => {
+  const bands = mock.fn();
+  await onEvent("music-bands", bands);
+  const session = startDemo(island, { app: true, loop: true });
+  emit("music-bands", [1, 0, 1]);
+  assert.equal(bands.mock.callCount(), 0);
+  await Bridge.musicMeterDemo(false);
+  assert.deepEqual(sent("music_meter_demo"), [{ demo: true }]);
+  await Bridge.listMonitors();
+  await Bridge.setPanelHeight(400);
+  assert.equal(sent("list_monitors").length, 1);
+  assert.deepEqual(sent("set_panel_height"), [{ height: 400 }]);
+  await stop(session);
+  assert.deepEqual(sent("music_meter_demo").at(-1), { demo: false });
+});
+
 test("a full loop on the island: session, card, question, Codex, finish, pills, chat, sleep", async () => {
   const session = startDemo(island, { app: true, loop: true });
   assert.equal(State.mode, "compact");
