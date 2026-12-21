@@ -22,9 +22,10 @@ export function cloudShapes(settings: () => Settings, save: () => void) {
   function repaint() {
     const color = normalizeHex(settings().pillColors?.floating_cloud) ?? "#F5F6F8";
     for (const [shape, button] of buttons) {
-      const canvas = renderCloud(0, shape, color, 1);
+      const canvas = renderCloud(0, shape, color, .5);
       canvas.setAttribute("aria-hidden", "true");
       const ctx = canvas.getContext("2d")!;
+      ctx.scale(.5, .5);
       ctx.fillStyle = ctx.strokeStyle = "#162f58";
       for (const x of [80, 144]) {
         ctx.beginPath();

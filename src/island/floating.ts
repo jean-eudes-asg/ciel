@@ -1,5 +1,5 @@
 import { clamp, Ease, lerp } from "../core/anim";
-import { PANEL_W } from "../core/layout";
+import { PANEL_H, PANEL_W } from "../core/layout";
 import { DRAG_THRESHOLD } from "../cloud/desktop-logic";
 
 export type Point = { x: number; y: number };
@@ -159,25 +159,57 @@ export class FloatingIsland {
   private flight: { from: Point; to: Point; at: number; duration: number; rebound: number; lift: number; hit: boolean } | null = null;
   private drift: { path: Point[]; from: Point; elapsed: number; last: number; phase: number; first: boolean } | null = null;
   dragging = false;
+  pinned = false;
   velocity: Point = { x: 0, y: 0 };
 
   get flying() { return !!this.flight && !this.flight.hit; }
 
   get active() { return !!this.press || !!this.flight; }
 
-  screens(areas: Area[], home: Area, reset: boolean) {
+  stopMotion() {
     this.stopDrift();
     this.flight = null;
     this.velocity = { x: 0, y: 0 };
+  }
+
+  private save({ x, y }: Point) {
+    try { localStorage.setItem(STORAGE, JSON.stringify({ x, y, pinned: this.pinned })); } catch { /* Keep the in-memory spot. */ }
+  }
+
+  togglePin() {
+    this.stopMotion();
+    this.pinned = !this.pinned;
+    if (this.pinned) this.keepVisible();
+    this.save(this.spot);
+  }
+
+  private keepVisible() {
+    // Keep pins on shared edges, but bring them back if a monitor disappears.
+    const pos = placement(this.spot, this.areas, CLOUD_W, CLOUD_H, PANEL_H, this.pinned);
+    this.spot = { x: pos.left + pos.x, y: pos.top + pos.y + CLOUD_H / 2 };
+  }
+
+  cardBelow(extra: number) {
+    const a = nearest(this.spot, this.areas);
+    const area = a.work ?? a;
+    return this.spot.y - CLOUD_H / 2 - extra < area.y + PAD;
+  }
+
+  screens(areas: Area[], home: Area, reset: boolean) {
+    this.stopMotion();
     this.areas = areas;
     if (reset) {
+      this.pinned = false;
       this.spot = { x: home.x + home.width / 2, y: home.y + CLOUD_H / 2 + PAD };
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
-        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) this.spot = saved;
+        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+          this.spot = { x: saved.x, y: saved.y };
+          this.pinned = saved.pinned === true;
+        }
       } catch { /* Storage may be unavailable. */ }
     }
-    this.spot = fit(this.spot, nearest(this.spot, areas), CLOUD_W, CLOUD_H);
+    this.keepVisible();
   }
 
   private stopDrift() {
@@ -218,9 +250,7 @@ export class FloatingIsland {
   }
 
   start(e: PointerEvent, expanded = false) {
-    this.stopDrift();
-    this.flight = null;
-    this.velocity = { x: 0, y: 0 };
+    this.stopMotion();
     const start = { x: e.screenX, y: e.screenY };
     this.press = { id: e.pointerId, start, last: start, spot: expanded ? start : this.spot, at: e.timeStamp, v: { x: 0, y: 0 } };
   }
@@ -230,6 +260,10 @@ export class FloatingIsland {
     if (!p || e.pointerId !== p.id) return;
     const dx = e.screenX - p.start.x, dy = e.screenY - p.start.y;
     if (!this.dragging && Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+    if (this.pinned) {
+      this.press = null;
+      return;
+    }
     this.dragging = true;
     this.spot = { x: p.spot.x + dx, y: p.spot.y + dy };
     const dt = Math.max(8, e.timeStamp - p.at);
@@ -262,12 +296,12 @@ export class FloatingIsland {
       const lift = Math.min(62, Math.abs(to.x - this.spot.x) * 0.12);
       this.flight = { from: this.spot, to, at: performance.now(), duration, rebound, lift, hit: false };
     }
-    try { localStorage.setItem(STORAGE, JSON.stringify(to)); } catch { /* Keep the in-memory spot. */ }
+    this.save(to);
     return false;
   }
 
   step(now: number, standby = false) {
-    if (!standby || this.active || !this.areas.length) this.stopDrift();
+    if (!standby || this.pinned || this.active || !this.areas.length) this.stopDrift();
     else this.breeze(now);
     const f = this.flight;
     if (!f) {

@@ -214,3 +214,72 @@ test("a notification travels with the cloud across the seam", () => {
     assert.equal(pos.top + pos.y + 167, 1500);
   }
 });
+
+test("pin stops drift, ignores drags, preserves clicks and survives a restart", (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  let saved = JSON.stringify({ x: 500, y: 440 });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem() { return saved; },
+    setItem(_, value) { saved = value; },
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const f = new FloatingIsland();
+  f.screens(areas, areas[0], true);
+  assert.equal(f.pinned, false);
+  assert.deepEqual(f.spot, { x: 500, y: 440 });
+  f.step(0, true);
+  f.step(90, true);
+  assert.ok(f.drifting);
+  const here = { ...f.spot };
+  f.togglePin();
+  assert.ok(!f.drifting && f.pinned);
+  assert.deepEqual(f.velocity, { x: 0, y: 0 });
+  const p = { pointerId: 1, screenX: 500, screenY: 440, timeStamp: 100 };
+  f.start(p);
+  f.move({ ...p, screenX: 800, timeStamp: 160 });
+  assert.equal(f.release(p, false), false);
+  assert.equal(f.dragging, false);
+  f.start(p);
+  assert.equal(f.release(p, false), true);
+  f.step(3000, true);
+  assert.deepEqual(f.spot, here);
+  const next = new FloatingIsland();
+  next.screens(areas, areas[0], true);
+  assert.ok(next.pinned);
+  assert.deepEqual(next.spot, here);
+  next.togglePin();
+  next.step(3100, true);
+  next.step(3200, true);
+  assert.ok(next.drifting);
+  assert.notDeepEqual(next.spot, here);
+  f.screens(areas, areas[0], true);
+  assert.equal(f.pinned, false);
+});
+
+test("pin catches a flick, stays on a seam and moves to safety if the monitor disappears", () => {
+  const f = new FloatingIsland();
+  f.screens(areas, areas[0], true);
+  const p = { pointerId: 1, screenX: 960, screenY: padY, timeStamp: 0 };
+  f.start(p);
+  f.move({ ...p, screenX: 1300, screenY: 310, timeStamp: 90 });
+  f.release({ ...p, timeStamp: 100 }, false);
+  f.step(performance.now() + 50);
+  assert.ok(f.flying);
+  const caught = { ...f.spot };
+  f.togglePin();
+  f.step(performance.now() + 3000, true);
+  assert.ok(!f.active && !f.drifting);
+  assert.deepEqual(f.spot, caught);
+  f.spot = { x: -4, y: 500 };
+  f.screens(areas, areas[0], false);
+  assert.equal(f.spot.x, -4);
+  assert.equal(f.cardBelow(120), false);
+  f.screens([areas[0]], areas[0], false);
+  assert.equal(f.spot.x, padX);
+  f.spot.y = padY;
+  assert.equal(f.cardBelow(120), true);
+  assert.ok(f.pinned);
+});

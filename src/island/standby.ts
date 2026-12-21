@@ -7,8 +7,9 @@ import { Bridge, onEvent } from "../core/bridge";
 import { buildFlipClock } from "../views/flipclock";
 import { normalizeHex } from "../core/pill-colors";
 import type { Settings } from "../core/state";
-import { tl } from "../i18n/i18n";
-import { h } from "../views/dom";
+import { t, tl } from "../i18n/i18n";
+import { h, svg } from "../views/dom";
+import { ICONS } from "../views/icons";
 import { Wind } from "./wind";
 import { CLOUD_W, CLOUD_H, type FloatingIsland } from "./floating";
 
@@ -19,6 +20,7 @@ export class StandbyCloud {
   private lift = new Spring(0, 0.35, 0.65);
   readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   private wind = new Wind();
+  private shadow = h("canvas", { class: "cloud-shadow", width: 248, height: 160, "aria-hidden": "true" });
   private body = h("div", { class: "cloud-body" });
   private sky = h("div", { class: "cloud-sky" });
   private face = h("div", { class: "cloud-face" }, h("i"), h("b"), h("i"));
@@ -29,7 +31,9 @@ export class StandbyCloud {
   private bars = Array.from({ length: 9 }, () => h("i"));
   private headphones = h("div", { class: "cloud-headphones" }, h("i"), h("i"));
   private equalizer = h("div", { class: "cloud-eq" }, ...this.bars);
-  private pet = h("div", { class: "cloud-pet" }, this.body, this.sky, this.headphones, this.face, this.equalizer);
+  readonly pin = h("button", { class: "cloud-pin", type: "button", "aria-label": tl("Pin") },
+    svg(ICONS.pin, 34, { stroke: 1.8 }));
+  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer, this.pin);
   private shape: Settings["cloudShape"] = "classic";
   private color = "";
   private clock = buildFlipClock("cloud-clock");
@@ -43,6 +47,11 @@ export class StandbyCloud {
   constructor() {
     void onEvent<number[]>("music-bands", levels => this.bands(levels));
     this.reduced.addEventListener("change", () => this.music(this.playing));
+  }
+
+  showPin(pinned: boolean) {
+    this.pin.setAttribute("aria-pressed", String(pinned));
+    this.pin.title = pinned ? t("Unpin") : t("Pin");
   }
 
   music(playing: boolean) {
@@ -77,10 +86,20 @@ export class StandbyCloud {
       this.poses.clear();
 
       this.el.style.setProperty("--cloud-tint", color);
-      for (const drop of [this.thought, this.time]) {
-        drop.querySelector("canvas")?.remove();
-        drop.prepend(renderCloud(0, shape, color, 1));
-      }
+      const small = renderCloud(0, shape, color, 1);
+      this.thought.replaceChildren(small, this.count);
+      const clockBody = h("canvas", { width: small.width, height: small.height });
+      clockBody.getContext("2d")!.drawImage(small, 0, 0);
+      this.time.replaceChildren(clockBody, this.clock.el);
+
+      // Blur the silhouette once. The wind, eyes and clock need no per-frame blur.
+      const ctx = this.shadow.getContext("2d")!;
+      ctx.clearRect(0, 0, this.shadow.width, this.shadow.height);
+      ctx.shadowColor = "#12295142";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetX = this.shadow.width;
+      ctx.shadowOffsetY = 5;
+      ctx.drawImage(small, 12 - this.shadow.width, 12);
     }
     this.el.style.setProperty("--cloud-opacity", String(clamp(settings.cloudOpacity ?? 88, 0, 100) / 100));
     this.syncSky(weather && !stale(weather, now.getTime()) ? weather.now : null);
@@ -146,16 +165,19 @@ export class StandbyCloud {
     // Cache the small set of yaw angles. Idle breathing never reruns the shader.
     const angle = clamp(Math.round(this.turn.value), -12, 12);
     let pose = this.poses.get(angle);
-    if (!pose) this.poses.set(angle, pose = renderCloud(angle * Math.PI / 180, this.shape, this.color));
+    if (!pose) {
+      const scale = window.devicePixelRatio > 1 ? 2 : 1.5;
+      this.poses.set(angle, pose = renderCloud(angle * Math.PI / 180, this.shape, this.color, scale));
+    }
     if (this.body.firstChild !== pose) this.body.replaceChildren(pose);
     this.face.style.transform = `translate(${this.turn.value * 0.93}px,${-this.nod.value}px)`;
-    const lift = this.lift.value;
+    const lift = this.lift.settled ? this.lift.target : this.lift.value;
     const roll = this.turn.value * lift;
     const pitch = this.nod.value * lift;
     this.thought.style.transform = `translate(${-roll * .9}px,${pitch}px)`;
     this.time.style.transform = `translate(${-roll * .55}px,${pitch * .65}px)`;
     this.sky.style.transform = `translate(${-roll * 0.55}px,${pitch * 0.6}px)`;
-    this.el.style.transform = `translate(-50%, -50%) translateY(${-5 * lift}px)
+    this.el.style.transform = !lift ? "translate(-50%, -50%)" : `translate(-50%, -50%) translateY(${-5 * lift}px)
       perspective(550px) rotateZ(${roll * 0.75}deg) rotateX(${pitch * 1.9}deg) rotateY(${roll}deg)
       scale(${1 + lift * 0.055 + Math.abs(roll) * 0.005}, ${1 + lift * 0.055 + Math.abs(pitch) * 0.009})`;
   }

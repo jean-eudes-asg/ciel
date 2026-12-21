@@ -865,6 +865,7 @@ export class Island {
 
   /** How far the row of pills reaches under the open sky island (0 with none). */
   private isletDrop(): number {
+    if (!this.sky) return 0;
     const el = this.isletsBelow.classList.contains("on") ? this.isletsBelow : this.isletsUnder;
     return el.offsetHeight ? el.offsetTop + el.offsetHeight - this.height.value : 0;
   }
@@ -924,13 +925,21 @@ export class Island {
     // The gap above a floating island counts as the island: the pointer crosses
     // it coming down from the edge, and must not be taken for having left.
     const f = this.floating;
-    // The notification extends above the cloud. Keep the resting point fixed
-    // unless the whole group needs to shift inside a screen edge.
-    const above = this.standby && extra ? rh - hh : 0;
-    const anchor = f && above ? { x: f.spot.x, y: f.spot.y - above / 2 } : f?.spot;
+    // A pinned cloud near the top needs the notification underneath it.
+    const extension = this.standby && extra ? rh - hh : 0;
+    const pinnedCard = !!extension && f?.pinned && this.notes.active;
+    const below = !!pinnedCard && f.cardBelow(extension);
+    const above = below ? 0 : extension;
+    const anchor = f && extension ? { x: f.spot.x, y: f.spot.y + extension / 2 - above } : f?.spot;
     const pos = f?.areas.length && anchor ? placement(anchor, f.areas, rw, rh, this.panelH, this.standby && w === CLOUD_W && hh === CLOUD_H) : null;
     const cx = pos?.x ?? this.panelWidth / 2;
-    this.islandEl.style.left = pos ? `${cx}px` : "50%";
+    // At a side edge only the wider card slides inward.
+    const offset = pinnedCard && pos ? f.spot.x - pos.left - cx : 0;
+    if (this.notes?.active || this.notes?.pop.style.left || this.notes?.pop.classList.contains("below-pin")) {
+      this.notes.pop.classList.toggle("below-pin", below);
+      this.notes.pop.style.left = offset ? `calc(50% - ${offset}px)` : "";
+    }
+    this.islandEl.style.left = pos ? `${cx + offset}px` : "50%";
     this.islandEl.style.top = `${(pos?.y ?? this.gap) + above}px`;
     const rect = { x: cx - rw / 2, y: pos?.y ?? 0, w: rw, h: rh + this.gap + this.isletDrop() };
     const moved = pos && (pos.left !== this.origin?.[0] || pos.top !== this.origin[1]);
@@ -975,6 +984,9 @@ export class Island {
     const w = this.width.value;
     const hh = this.height.value;
     if (this.floating && this.origin) {
+      if (this.floating.pinned && this.standby && this.notes.active) {
+        return { x: this.floating.spot.x - this.origin[0] - w / 2, y: this.floating.spot.y - this.origin[1] - hh / 2, w, h: hh };
+      }
       const r = this.pushedRect;
       return { x: r.x + (r.w - w) / 2, y: r.y + (this.standby ? r.h - hh : 0), w, h: hh };
     }
@@ -1013,6 +1025,18 @@ export class Island {
       if (State.mode === "hidden") this.fsm.mouseEntered();
     });
 
+    this.cloud.pin.onpointerdown = e => {
+      if (e.isPrimary && e.button === 0) this.floating?.stopMotion();
+    };
+    this.cloud.pin.onclick = () => {
+      const f = this.floating;
+      if (!f?.areas.length) return;
+      window.clearTimeout(this.floatHover);
+      f.togglePin();
+      this.cloud.showPin(f.pinned);
+      this.ensureRunning();
+    };
+
     this.islandEl.addEventListener("pointerdown", (e) => {
       const f = this.floating;
       if (!f?.areas.length || !e.isPrimary || e.button !== 0) return;
@@ -1021,7 +1045,6 @@ export class Island {
       e.preventDefault();
       window.clearTimeout(this.floatHover);
       this.fsm.userInteracted();
-      Sound.resume();
       State.lastActivity = performance.now();
       this.islandEl.setPointerCapture(e.pointerId);
       f.start(e, State.mode === "expanded");
@@ -1029,8 +1052,11 @@ export class Island {
     this.islandEl.addEventListener("pointermove", (e) => {
       const f = this.floating;
       if (!f || !this.islandEl.hasPointerCapture(e.pointerId)) return;
+      const wasDragging = f.dragging;
       f.move(e);
       if (f.dragging && State.mode === "expanded") this.collapse();
+      // Send the first move immediately. Coalesce subsequent events in the frame loop.
+      else if (!wasDragging && f.dragging) this.applyGeometry();
       this.ensureRunning();
     });
     const release = (e: PointerEvent) => {
@@ -1038,6 +1064,7 @@ export class Island {
       if (!f) return;
       const drag = f.dragging;
       if (f.release(e, e.type !== "pointerup")) {
+        Sound.resume();
         if (State.mode === "expanded") this.collapse();
         else this.fsm.click();
       }
@@ -1174,7 +1201,7 @@ export class Island {
     if (inIsland && !wasIn && this.floating && State.mode === "compact") {
       if (!this.floating.active && this.fsm.openOnHover) {
         this.floatHover = window.setTimeout(() => {
-          if (this.floating && !this.floating.active && this.wasInIsland && State.mode === "compact") {
+          if (this.floating && !this.floating.active && this.wasInIsland && State.mode === "compact" && !this.cloud.pin.matches(":hover")) {
             this.fsm.mouseEntered();
           }
         }, 320);
@@ -1276,7 +1303,7 @@ export class Island {
   }
 
   private frame = (nowMs: number) => {
-    const dt = Math.min(0.05, (nowMs - this.lastFrame) / 1000);
+    const dt = clamp((nowMs - this.lastFrame) / 1000, 0, 0.05);
     this.lastFrame = nowMs;
 
     const f = this.floating;
@@ -1328,9 +1355,9 @@ export class Island {
     this.uploadCanvas.el.classList.toggle("on", uploadActive);
     this.viewsEl.classList.toggle("hidden-by-upload", uploadActive);
 
-    tickMiniBots(dt);
+    if (!this.standby && State.mode !== "hidden") tickMiniBots(dt);
     // A ticker scroll that loses its frames freezes mid-way, rows overlapping.
-    const viewAnimating = this.views.get(State.view)?.tick?.(nowMs) === true;
+    const viewAnimating = State.mode === "expanded" && this.views.get(State.view)?.tick?.(nowMs) === true;
     if (UploadSeq.isActive) this.stepSequence();
     this.updateCountdown(nowMs);
 
@@ -1530,7 +1557,7 @@ export class Island {
     const busy = dictating || this.notes.active;
 
     // Compact mini grid
-    const showGrid = State.mode === "compact" && !busy;
+    const showGrid = !this.floating && State.mode === "compact" && !busy;
     this.miniGrid.style.opacity = showGrid ? "1" : "0";
     this.miniGrid.classList.toggle("on", showGrid && State.otherTasks.length > 0);
     if (showGrid) {
@@ -1561,7 +1588,7 @@ export class Island {
     // On its own islet, what is going on no longer takes the time's place.
     this.syncClock(this.standby || (!this.floating && State.mode === "compact" && !busy && (!liveShown || this.sky)));
     this.isletsBelow.classList.toggle("on", this.sky && live && State.view === "overview");
-    this.noteStack.sync(State.mode === "compact" && !busy);
+    this.noteStack.sync(showGrid);
     // The microphones just went off, a timer rang: the folded island comes out to say so.
     if (State.mode === "hidden" && this.liveHolds() && !this.liveWasHolding) this.revealSilently();
     this.liveWasHolding = this.liveHolds();
@@ -1645,6 +1672,7 @@ export class Island {
       window.screenX >= m.work.x && window.screenX < m.work.x + m.work.width &&
       window.screenY >= m.work.y && window.screenY < m.work.y + m.work.height)?.work ?? monitors[0].work;
     f.screens(monitors.map((m) => ({ ...m.bounds, work: m.work })), home, initial);
+    this.cloud.showPin(f.pinned);
     this.origin = undefined;
     this.ensureRunning();
   }

@@ -55,3 +55,55 @@ test("Bluetooth selection requests an explicit connection state", async (t) => {
   panel.close();
   assert.deepEqual(updates.mock.calls.map(c => c.arguments), [["ear", true], ["ear", false]]);
 });
+
+test("a folded Bluetooth picker stops polling even when its panel stays mounted", async (t) => {
+  installFakeDom();
+  const { buildBluetooth } = await import("../src/tools/bluetooth.ts");
+  const previous = { mode: State.mode, view: State.view };
+  t.after(() => Object.assign(State, previous));
+  State.mode = "expanded";
+  State.view = "tools";
+  let next;
+  t.mock.method(window, "setTimeout", (fn) => { next = fn; return 0; });
+  const reads = t.mock.method(Bridge, "bluetoothDevices", async () => ({ powered: true, devices: [] }));
+  const panel = buildBluetooth({ blip() {} });
+  panel.el.isConnected = true;
+  panel.show();
+  await Promise.resolve();
+  next();
+  await Promise.resolve();
+  assert.equal(reads.mock.callCount(), 2);
+  State.mode = "compact";
+  next();
+  assert.equal(reads.mock.callCount(), 2);
+  panel.close();
+});
+
+test("clipboard countdown reuses its text between seconds and refreshes new rows", async (t) => {
+  installFakeDom();
+  const { buildClipboard } = await import("../src/tools/clipboard.ts");
+  const { Tools } = await import("../src/tools/store.ts");
+  const before = State.settings.tools, clip = Tools.clip;
+  t.after(() => { State.settings.tools = before; Tools.clip = clip; });
+  let now = 5000;
+  t.mock.method(Date, "now", () => now);
+  State.settings.tools = { clipboard: true };
+  Tools.clip = { on: true, watching: true, items: [{ id: 1, kind: "text", text: "sample", at: now, expires: 12000 }] };
+  const panel = buildClipboard({});
+  panel.el.querySelector(".tool-input").value = "";
+  panel.sync();
+  panel.tick();
+  const label = panel.el.querySelector(".clip-expires");
+  const first = label.firstChild;
+  assert.match(label.textContent, /0:07/);
+  now += 16;
+  panel.tick();
+  assert.equal(label.firstChild, first);
+  now += 1000;
+  panel.tick();
+  assert.match(label.textContent, /0:06/);
+  Tools.clip.items[0].id = 2;
+  panel.sync();
+  panel.tick();
+  assert.match(panel.el.querySelector(".clip-expires").textContent, /0:06/);
+});

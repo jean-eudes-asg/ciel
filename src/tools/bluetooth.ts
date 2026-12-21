@@ -1,4 +1,5 @@
 import { Bridge } from "../core/bridge";
+import { State } from "../core/state";
 import type { BluetoothDevice, BluetoothState } from "../core/tools";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -52,7 +53,7 @@ export function buildBluetooth(actions: ViewActions) {
       paint();
     }
     timer = window.setTimeout(() => {
-      if (el.isConnected && el.getClientRects().length) void read();
+      if (State.mode === "expanded" && State.view === "tools" && el.isConnected) void read();
     }, 3500);
   }
 

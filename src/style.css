@@ -1671,7 +1671,7 @@ body {
 /* A view that is not on is only transparent, not gone: an infinite animation
    inside it (the drop frame's marching dashes) would keep the webview
    repainting every frame for as long as the app runs, island hidden or not. */
-.view:not(.on) * {
+.view:not(.on) *, #content:not(.live) .view * {
   animation-play-state: paused;
 }
 
@@ -6974,9 +6974,16 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   top: 50%;
   pointer-events: none;
   color: #162f58;
-  filter: drop-shadow(0 4px 4px #12295142);
 }
 #standby-cloud canvas { display: block; width: 100%; height: 100%; }
+#standby-cloud .cloud-shadow {
+  position: absolute;
+  left: -12px;
+  top: 42px;
+  width: 248px;
+  height: 160px;
+  opacity: var(--cloud-opacity);
+}
 #standby-cloud .cloud-wind {
   position: absolute;
   top: 95px;
@@ -7290,6 +7297,39 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 /* The cushions and face bob together. The two little clouds stay readable. */
 .cloud-pet { position: absolute; width: 224px; height: 248px; top: -29px; left: -24px; scale: .78; }
+.cloud-pin {
+  position: absolute;
+  left: 43px;
+  top: 54px;
+  width: 46px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #802c54;
+}
+.cloud-pin svg {
+  scale: -1 1;
+  filter: drop-shadow(0 1px 1px white) drop-shadow(0 2px 2px #14204455);
+}
+.cloud-pin path { fill: #ff96ac; }
+.cloud-pin[aria-pressed="true"] svg { rotate: 45deg; translate: 0 4px; color: #115745; }
+.cloud-pin[aria-pressed="true"] path { fill: #5ff2bd; }
+.cloud-pin:hover svg, .cloud-pin:focus-visible svg { scale: -1.16 1.16; }
+.cloud-pin:focus-visible { outline: 2px solid #1766aa; }
+#island[data-shape="floating"][data-mode="compact"]:has(.cloud-pin[aria-pressed="true"]) { cursor: pointer; }
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin {
+  top: calc(100% + 5px);
+  bottom: auto;
+}
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin::after { top: -6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-pin svg { transition: rotate .2s, translate .2s, scale .15s; }
+}
 .cloud-face[data-look="curious"] { rotate: -7deg; }
 .cloud-face[data-look="curious"] i { scale: 1.18; }
 .cloud-face:is([data-look="held"], [data-look="music"]) i {
