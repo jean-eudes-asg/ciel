@@ -153,6 +153,7 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
   }
 
   const expiries = new Map<number, HTMLElement>();
+  let lastSecond = -1;
 
   function row(item: ClipItem): HTMLElement {
     const meta = h("div", { class: "clip-meta" });
@@ -252,12 +253,16 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
       if (next === key) return;
       key = next;
       expiries.clear();
+      lastSecond = -1;
       empty.textContent = search.value ? t("Nothing copied matches.") : t("Copy something: it shows here.");
       list.replaceChildren(...(items.length ? items.slice(0, 40).map(row) : [empty]));
     },
     tick() {
       if (!expiries.size) return false;
       const now = Date.now();
+      const second = Math.floor(now / 1000);
+      if (second === lastSecond) return true;
+      lastSecond = second;
       for (const item of Tools.clip.items) {
         const gone = expiries.get(item.id);
         if (gone && item.expires) gone.textContent = t("goes in {time}", { time: clock(Math.max(0, item.expires - now)) });

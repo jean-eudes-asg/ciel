@@ -13,8 +13,9 @@ export const cloud: PetDefinition = {
   ],
   load: () => import("./cloud"),
   preview({ shape, color }) {
-    const canvas = renderCloud(0, shape as CloudShape, String(color), 1);
+    const canvas = renderCloud(0, shape as CloudShape, String(color), .5);
     const ctx = canvas.getContext("2d")!;
+    ctx.scale(.5, .5);
     ctx.fillStyle = ctx.strokeStyle = "#162f58";
     for (const x of [80, 144]) {
       ctx.beginPath();

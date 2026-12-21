@@ -1668,6 +1668,7 @@ body {
    inside it (the drop frame's marching dashes) would keep the webview
    repainting every frame for as long as the app runs, island hidden or not. */
 .view:not(.on) *,
+#content:not(.live) .view *,
 #island[data-shape="floating"] #content:not(.live) * {
   animation-play-state: paused;
 }
@@ -6946,7 +6947,7 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   color: var(--ink);
 }
 
-/* The island owns the pet's placement and the clickable timer. */
+/* The island owns the pet's placement, pin and timer. */
 #standby-pet,
 #island[data-shape="floating"] :is(#mini-grid, #note-stack, #plan-rings),
 #island[data-shape="floating"]:not([data-standby="timer"]) #island-live {
@@ -6971,6 +6972,31 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   pointer-events: none;
   transform: translate(-50%, -50%);
 }
+.pet-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #802c54;
+}
+.pet-pin svg {
+  scale: -1 1;
+  filter: drop-shadow(0 1px 1px white) drop-shadow(0 2px 2px #14204455);
+}
+.pet-pin path { fill: #ff96ac; }
+.pet-pin[aria-pressed="true"] svg { rotate: 45deg; translate: 0 4px; color: #115745; }
+.pet-pin[aria-pressed="true"] path { fill: #5ff2bd; }
+.pet-pin:hover svg, .pet-pin:focus-visible svg { scale: -1.16 1.16; }
+.pet-pin:focus-visible { outline: 2px solid #1766aa; }
+#island[data-shape="floating"][data-mode="compact"]:has(.pet-pin[aria-pressed="true"]) { cursor: pointer; }
 #standby-pet #island-live {
   top: calc(50% + 12px);
   max-width: min(114px, 100%);
@@ -6987,6 +7013,7 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   #standby-pet #island-live.rang { animation: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .pet-pin svg { transition: rotate .2s, translate .2s, scale .15s; }
   #island[data-shape="floating"] { transition: background-color 160ms ease; }
   #island[data-shape="floating"][data-mode="expanded"] {
     animation: panel-unfold 230ms cubic-bezier(.18,.8,.22,1);
@@ -7012,6 +7039,14 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   height: 14px;
   border-radius: 50%;
   background: var(--pop);
+}
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin {
+  top: calc(100% + 5px);
+  bottom: auto;
+}
+#island[data-shape="floating"]:not([data-standby="overlay"]) .note-pop.below-pin::after {
+  top: -6px;
+  bottom: auto;
 }
 #island[data-shape="floating"]:not([data-standby="overlay"]) .note-strip { display: none; }
 #island[data-shape="floating"] .note-pop .note-title {

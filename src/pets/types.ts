@@ -36,6 +36,7 @@ export interface PetFrame {
   look: { x: number; y: number }; // -1 to 1, positive right and up
   hovered: boolean;
   reduced: boolean;
+  devicePixelRatio: number;
   options: PetOptions;
 }
 

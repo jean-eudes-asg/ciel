@@ -21,8 +21,11 @@ Draw original art in code. Do not add images, fonts or sounds from elsewhere. Pu
 - `attention` includes approval and question states. Show `status` as plain text. When `timer` is true, leave room for Ciel's clickable timer centered horizontally, starting 12 pixels below the vertical midpoint.
 - `velocity` is in physical pixels per second, positive right and down. `dragging`, `flying` and `strolling` describe motion. `landed` lasts one frame.
 - `look` ranges from -1 to 1 on each axis, positive right and up. A distant pointer can change it. Use `hovered` for reactions that only happen over the pet.
+- `devicePixelRatio` is the display's pixel ratio. Draw canvases at it for a sharp pet.
 - `reduced` requests a still pose. Stop motion immediately, including any wake or spring. Gate CSS motion with `prefers-reduced-motion: no-preference`.
 - `options` contains just this pet's values. Each control needs a stable key, a translated label and a default. A `choice` maps stored values to translated labels. Set `pictures: true` to preview each value. A `range` has a minimum, maximum and optional unit. A `color` uses the palette and a `toggle` stores a boolean.
+
+Ciel draws its pin button over the top-left corner of the pet's box, 36 pixels square. Keep the face and anything the user needs to see clear of it.
 
 New options live under `petOptions[id]`. The cloud retains `cloudShape`, `cloudOpacity` and `pillColors.floating_cloud` for compatibility. Ciel owns the behavior switches.
 

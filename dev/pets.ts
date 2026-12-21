@@ -50,7 +50,7 @@ function sync(landed = false) {
     velocity: still ? { x: 0, y: 0 } : { x: Number(input("vx").value), y: Number(input("vy").value) },
     dragging: motion === "dragging", flying: motion === "flying", strolling: motion === "strolling", landed,
     look: looking ? { x: Number(input("x").value) / 100, y: Number(input("y").value) / 100 } : { x: 0, y: 0 },
-    hovered: still && input("hover").checked, reduced, options,
+    hovered: still && input("hover").checked, reduced, devicePixelRatio: window.devicePixelRatio, options,
   };
   timer.textContent = frame.timer ? "04:12" : "";
   stage.classList.toggle("reduced", reduced);

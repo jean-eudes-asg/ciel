@@ -3,7 +3,8 @@ import type { PetFrame } from "../types";
 
 /** A soft wake in the pet's local coordinates, behind its direction of travel. */
 export class Wind {
-  readonly el = h("canvas", { class: "cloud-wind", width: 328, height: 328, "aria-hidden": "true" });
+  // The mist has no sharp edges. Draw at half resolution and let CSS scale it.
+  readonly el = h("canvas", { class: "cloud-wind", width: 164, height: 164, "aria-hidden": "true" });
   private x = 0;
   private y = 0;
   private phase = 0;
@@ -20,12 +21,12 @@ export class Wind {
     this.x = reduced ? 0 : this.x - (this.x + velocity.x * gain) * k;
     this.y = reduced ? 0 : this.y - (this.y + velocity.y * gain) * k;
     const ctx = this.el.getContext("2d")!;
-    ctx.clearRect(0, 0, 328, 328);
+    ctx.clearRect(0, 0, this.el.width, this.el.height);
     if (!this.active) return;
     const amount = Math.hypot(this.x, this.y);
     this.phase += dt * (.32 + amount * .46);
     ctx.save();
-    ctx.translate(164, 164);
+    ctx.setTransform(.5, 0, 0, .5, 82, 82);
     ctx.rotate(Math.atan2(this.y, this.x));
     const start = 38 + 26 * Math.abs(this.x) / amount;
     const reach = 16 + 39 * amount;

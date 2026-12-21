@@ -7,7 +7,7 @@ type Rect = Point & { width: number; height: number };
 // Desktop coordinates are physical pixels. Only the panel and its contents use CSS pixels.
 export type Area = Rect & { scale?: number; work?: Rect };
 type Size = { w: number; h: number };
-const PAD = 12;
+export const PAD = 12;
 const DRIFT_SPEED = 28; // logical pixels per second
 const STORAGE = "floating-island-center-physical";
 
@@ -158,14 +158,15 @@ function acrossSeam(a: Rect, b: Rect, p: Point, width: number, height: number): 
 
 // Let the pet straddle a shared edge. The open panel stays on one screen.
 // `reserve` (at least `above`) is the room the window keeps above the pet.
-export function placement(p: Point, areas: Area[], w: number, h: number, panelH: number, span: boolean, above = 0, reserve = above) {
+export function placement(p: Point, areas: Area[], w: number, h: number, panelH: number, span: boolean, above = 0, reserve = above, reserveBelow = 0) {
   const a = nearest(p, areas);
   const scale = a.scale ?? 1;
   const width = Math.round(PANEL_W * scale), height = Math.round(panelH * scale);
   const work = a.work ?? a;
   const anchor = { x: p.x, y: p.y - above * scale / 2 };
-  // The window's own centre, `reserve` above the pet's.
-  const middle = { x: anchor.x, y: anchor.y - (reserve - above) * scale / 2 };
+  // A pin near the top keeps the spare room below the pet.
+  const shift = (reserve - above - reserveBelow) * scale / 2;
+  const middle = { x: anchor.x, y: anchor.y - shift };
   let box = work;
   let mixed = false;
   if (span) {
@@ -191,8 +192,8 @@ export function placement(p: Point, areas: Area[], w: number, h: number, panelH:
   const x = mixed ? clamp(center.x, work.x + 1, work.x + work.width - 1) : center.x;
   const y = mixed ? clamp(center.y, work.y + 1, work.y + work.height - 1) : center.y;
   const left = Math.round(clamp(x - width / 2, box.x, box.x + Math.max(0, box.width - width)));
-  const top = Math.round(clamp(y - (reserve - above) * scale / 2 - height / 2, box.y, box.y + Math.max(0, box.height - height)));
-  return { left, top, scale, x: (center.x - left) / scale, y: (center.y - top) / scale - h / 2 };
+  const top = Math.round(clamp(y - shift - height / 2, box.y, box.y + Math.max(0, box.height - height)));
+  return { left, top, scale, box, x: (center.x - left) / scale, y: (center.y - top) / scale - h / 2 };
 }
 
 export class FloatingIsland {
@@ -211,13 +212,15 @@ export class FloatingIsland {
   private timer: number | null = null;
   private ready = false;
   dragging = false;
+  pinned = false;
+  private pinBounds?: { y: number; height: number; scale: number };
   velocity: Point = { x: 0, y: 0 };
 
   get flying() { return !!this.flight && !this.flight.hit; }
 
   get active() { return !!this.press || !!this.flight; }
 
-  stop() {
+  stopMotion() {
     this.stopDrift();
     this.flight = null;
     this.press = null;
@@ -226,16 +229,56 @@ export class FloatingIsland {
     this.path = [];
   }
 
+  private save({ x, y }: Point) {
+    try { localStorage.setItem(STORAGE, JSON.stringify({ x, y, pinned: this.pinned })); } catch { /* Keep the in-memory spot. */ }
+  }
+
+  togglePin() {
+    this.stopMotion();
+    this.pinned = !this.pinned;
+    if (this.pinned) this.keepVisible();
+    this.save(this.spot);
+  }
+
+  private keepVisible() {
+    const { w, h } = this.size;
+    if (!this.pinned) {
+      this.spot = fit(this.spot, nearest(this.spot, this.areas), w, h);
+      return;
+    }
+    // Keep a pin on a shared edge unless the display is gone.
+    const pos = placement(this.spot, this.areas, w, h, PANEL_H, true);
+    this.spot = { x: pos.left + pos.x * pos.scale, y: pos.top + (pos.y + h / 2) * pos.scale };
+    this.pinBounds = { y: pos.box.y, height: pos.box.height, scale: pos.scale };
+  }
+
+  // A shared edge may be much shorter than either screen at the pet's scale.
+  get pinRoom() {
+    const box = this.pinBounds;
+    if (!this.pinned || !box) return Infinity;
+    const room = Math.max(this.spot.y - box.y, box.y + box.height - this.spot.y);
+    // Leave the edge padding and the 8px added by panelHeightFor.
+    return Math.max(0, Math.floor(room / box.scale - this.size.h / 2 - PAD - 8));
+  }
+
+  cardBelow(extra: number) {
+    const a = nearest(this.spot, this.areas);
+    const top = Math.max((a.work ?? a).y, this.pinned && this.pinBounds ? this.pinBounds.y : a.y);
+    return this.spot.y - (this.size.h / 2 + extra + PAD) * (a.scale ?? 1) < top;
+  }
+
   screens(areas: Area[], home: Area, reset: boolean) {
-    this.stop();
+    this.stopMotion();
     this.areas = areas;
     if (reset) {
+      this.pinned = false;
       this.spot = { x: home.x + home.width / 2, y: home.y + (this.size.h / 2 + PAD) * (home.scale ?? 1) };
       try {
         const physical = localStorage.getItem(STORAGE);
         const saved = JSON.parse(physical ?? localStorage.getItem("floating-island-center") ?? "null");
         if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
-          this.spot = saved;
+          this.spot = { x: saved.x, y: saved.y };
+          this.pinned = saved.pinned === true;
           if (!physical) {
             // Old logical screens could overlap. Prefer the selected one in a tie.
             for (const a of [home, ...areas]) {
@@ -246,12 +289,12 @@ export class FloatingIsland {
                 break;
               }
             }
-            localStorage.setItem(STORAGE, JSON.stringify(this.spot));
+            this.save(this.spot);
           }
         }
       } catch { /* Storage may be unavailable. */ }
     }
-    this.spot = fit(this.spot, nearest(this.spot, areas), this.size.w, this.size.h);
+    this.keepVisible();
   }
 
   private stopDrift() {
@@ -319,7 +362,7 @@ export class FloatingIsland {
   }
 
   start(e: PointerEvent, expanded = false, start = { x: e.screenX, y: e.screenY }) {
-    this.stop();
+    this.stopMotion();
     this.press = { id: e.pointerId, start, last: start, spot: expanded ? start : this.spot, at: e.timeStamp, v: { x: 0, y: 0 } };
   }
 
@@ -328,6 +371,10 @@ export class FloatingIsland {
     if (!p || e.pointerId !== p.id) return;
     const dx = point.x - p.start.x, dy = point.y - p.start.y;
     if (!this.dragging && Math.hypot(dx, dy) <= DRAG_THRESHOLD * (nearest(p.start, this.areas).scale ?? 1)) return;
+    if (this.pinned) {
+      this.press = null;
+      return;
+    }
     this.dragging = true;
     this.spot = { x: p.spot.x + dx, y: p.spot.y + dy };
     const dt = Math.max(8, e.timeStamp - p.at);
@@ -360,12 +407,12 @@ export class FloatingIsland {
       const lift = Math.min(62, Math.abs(to.x - this.spot.x) * 0.12);
       this.flight = { from: this.spot, to, at: performance.now(), duration, rebound, lift, hit: false };
     }
-    try { localStorage.setItem(STORAGE, JSON.stringify(to)); } catch { /* Keep the in-memory spot. */ }
+    this.save(to);
     return false;
   }
 
   step(now: number, wake?: () => void, blocked = false) {
-    if (!wake || this.active || !this.areas.length) this.stopDrift();
+    if (!wake || this.pinned || this.active || !this.areas.length) this.stopDrift();
     else this.breeze(now, wake, blocked);
     const f = this.flight;
     if (!f) {

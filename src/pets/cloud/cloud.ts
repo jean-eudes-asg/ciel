@@ -14,11 +14,13 @@ export function create(): Pet {
 
 class StandbyCloud implements Pet {
   private poses = new Map<number, HTMLCanvasElement>();
+  private poseScale = 0;
   private turn = new Spring(0, 0.44, 0.68);
   private nod = new Spring(0, 0.38, 0.72);
   private lift = new Spring(0, 0.35, 0.65);
   private reduced = false;
   private wind = new Wind();
+  private shadow = h("canvas", { class: "cloud-shadow", width: 248, height: 160, "aria-hidden": "true" });
   private body = h("div", { class: "cloud-body" });
   private sky = h("div", { class: "cloud-sky" });
   private face = h("div", { class: "cloud-face" }, h("i"), h("b"), h("i"));
@@ -29,7 +31,7 @@ class StandbyCloud implements Pet {
   private bars = Array.from({ length: 9 }, () => h("i"));
   private headphones = h("div", { class: "cloud-headphones" }, h("i"), h("i"));
   private equalizer = h("div", { class: "cloud-eq" }, ...this.bars);
-  private pet = h("div", { class: "cloud-pet" }, this.body, this.sky, this.headphones, this.face, this.equalizer);
+  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer);
   private shape: CloudShape = "classic";
   private color = "";
   private clock = buildFlipClock("cloud-clock");
@@ -79,10 +81,20 @@ class StandbyCloud implements Pet {
       this.poses.clear();
 
       this.el.style.setProperty("--cloud-tint", color);
-      for (const drop of [this.thought, this.time]) {
-        drop.querySelector("canvas")?.remove();
-        drop.prepend(renderCloud(0, shape, color, 1));
-      }
+      const small = renderCloud(0, shape, color, 1);
+      this.thought.replaceChildren(small, this.count);
+      const clockBody = h("canvas", { width: small.width, height: small.height });
+      clockBody.getContext("2d")!.drawImage(small, 0, 0);
+      this.time.replaceChildren(clockBody, this.clock.el);
+
+      // Draw only the shadow, once for this silhouette.
+      const ctx = this.shadow.getContext("2d")!;
+      ctx.clearRect(0, 0, this.shadow.width, this.shadow.height);
+      ctx.shadowColor = "#12295142";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetX = this.shadow.width;
+      ctx.shadowOffsetY = 5;
+      ctx.drawImage(small, 12 - this.shadow.width, 12);
     }
     this.el.style.setProperty("--cloud-opacity", String(Number(options.opacity) / 100));
     this.syncSky(weather);
@@ -155,18 +167,23 @@ class StandbyCloud implements Pet {
     this.nod.step(dt);
     this.lift.step(dt);
     // Cache the small set of yaw angles. Idle breathing never reruns the shader.
+    const scale = frame.devicePixelRatio > 1 ? 2 : 1.5;
+    if (scale !== this.poseScale) {
+      this.poses.clear();
+      this.poseScale = scale;
+    }
     const angle = clamp(Math.round(this.turn.value), -12, 12);
     let pose = this.poses.get(angle);
-    if (!pose) this.poses.set(angle, pose = renderCloud(angle * Math.PI / 180, this.shape, this.color));
+    if (!pose) this.poses.set(angle, pose = renderCloud(angle * Math.PI / 180, this.shape, this.color, scale));
     if (this.body.firstChild !== pose) this.body.replaceChildren(pose);
     this.face.style.transform = `translate(${this.turn.value * 0.93}px,${-this.nod.value}px)`;
-    const lift = this.lift.value;
+    const lift = this.lift.settled ? this.lift.target : this.lift.value;
     const roll = this.turn.value * lift;
     const pitch = this.nod.value * lift;
     this.thought.style.transform = `translate(${-roll * .9}px,${pitch}px)`;
     this.time.style.transform = `translate(${-roll * .55}px,${pitch * .65}px)`;
     this.sky.style.transform = `translate(${-roll * 0.55}px,${pitch * 0.6}px)`;
-    this.el.style.transform = `translateY(${-5 * lift}px)
+    this.el.style.transform = !lift ? "" : `translateY(${-5 * lift}px)
       perspective(550px) rotateZ(${roll * 0.75}deg) rotateX(${pitch * 1.9}deg) rotateY(${roll}deg)
       scale(${1 + lift * 0.055 + Math.abs(roll) * 0.005}, ${1 + lift * 0.055 + Math.abs(pitch) * 0.009})`;
     return this.wind.active || !this.turn.settled || !this.nod.settled || !this.lift.settled;

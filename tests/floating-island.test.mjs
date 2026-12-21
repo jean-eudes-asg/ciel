@@ -85,6 +85,29 @@ test("floating island", async t => {
 
   const cloud = island.pet;
   const f = island.floating;
+  const pin = island.petBox.querySelector(".pet-pin");
+  let overPin = false;
+  pin.matches = selector => selector === ":hover" && overPin;
+  await t.test("the cloud keeps its shadow and drops when only the display scale changes", () => {
+    const shadow = cloud.el.querySelector(".cloud-shadow").getContext("2d");
+    const thought = cloud.el.querySelector(".cloud-thought").firstChild;
+    const time = cloud.el.querySelector(".cloud-time").firstChild;
+    assert.equal(definition.preview(island.options).getAttribute("width"), "112");
+    assert.equal(thought.getAttribute("width"), "224");
+    assert.notEqual(time, thought);
+    for (const [ratio, size] of [[1, "336"], [1.25, "448"], [2, "448"], [1, "336"]]) {
+      window.devicePixelRatio = ratio;
+      island.ensureRunning();
+      settle();
+      assert.equal(cloud.body.firstChild.getAttribute("width"), size);
+      assert.equal(cloud.el.style.transform, "");
+      assert.equal(cloud.el.querySelector(".cloud-thought").firstChild, thought);
+      assert.equal(cloud.el.querySelector(".cloud-time").firstChild, time);
+      assert.equal(shadow.calls.filter(([name]) => name === "drawImage").length, 1);
+    }
+    delete window.devicePixelRatio;
+  });
+
   await t.test("a change or stroll replays a breath and blink, an unchanged frame does not", () => {
     const reacting = () => cloud.el.classList.contains("reacting");
     assert.ok(reacting());
@@ -276,6 +299,36 @@ test("floating island", async t => {
     settle();
   });
 
+  await t.test("hovering the pin never opens the island, clicking the pinned pet still does", () => {
+    const { x, y, w, h } = island.islandRect();
+    assert.equal(State.settings.petOpenOnHover, true);
+    assert.equal(pin.title, "Pin");
+    assert.equal(pin.getAttribute("aria-pressed"), "false");
+    overPin = true;
+    pin.fire("mouseenter");
+    island.onCursor(x + 16, y + 16);
+    t.mock.timers.tick(500);
+    assert.equal(State.mode, "compact");
+    pin.fire("click");
+    assert.equal(pin.title, "Unpin");
+    assert.equal(pin.getAttribute("aria-pressed"), "true");
+    assert.equal(f.timer, null);
+    settle();
+    overPin = false;
+    island.onCursor(x + w / 2, y + h / 2);
+    const el = island.islandEl;
+    const press = { isPrimary: true, button: 0, pointerId: 3, timeStamp: 0, target: { closest: () => null },
+      clientX: x + w / 2, clientY: y + h / 2, screenX: 1750, screenY: 480, preventDefault() {} };
+    el.listeners.get("pointerdown")[0](press);
+    el.listeners.get("pointerup")[0]({ ...press, type: "pointerup", timeStamp: 80 });
+    assert.equal(State.mode, "expanded");
+    island.collapse();
+    island.onCursor(-500, -500);
+    pin.fire("click");
+    assert.equal(f.pinned, false);
+    settle();
+  });
+
   await t.test("a drag follows the pointer on screen however far the window trails", () => {
     const el = island.islandEl;
     el.hasPointerCapture = () => true;
@@ -290,6 +343,7 @@ test("floating island", async t => {
     // The window hasn't moved yet, then catches up, the pointer resting at 1770.
     for (const [i, clientX] of [380, 380, 370, 360].entries()) {
       move({ ...press, screenX: 1770, clientX, timeStamp: 40 + i * 16 });
+      if (!i) assert.equal(sent("set_island_rect").at(-1).origin[0], 2820);
       frames.shift()?.(performance.now() + i * 16);
       assert.deepEqual(f.spot, { x: 3540, y: 960 });
       island.onCursor(-900, -700);
@@ -447,6 +501,125 @@ test("floating island", async t => {
     slot.clientWidth = 48;
     island.header.sync();
     assert.ok(!slot.classList.contains("tight"));
+  });
+
+  await t.test("pressing the pin catches a throw before the click", () => {
+    f.start({ pointerId: 5, timeStamp: 0 }, false, f.spot);
+    f.move({ pointerId: 5, timeStamp: 50 }, { x: f.spot.x + 80, y: f.spot.y + 40 });
+    f.release({ pointerId: 5, timeStamp: 55 }, false);
+    assert.ok(f.flying);
+    const caught = f.spot;
+    pin.listeners.get("pointerdown")[0]({ isPrimary: true, button: 0 });
+    assert.ok(!f.flying && !f.pinned);
+    pin.fire("click");
+    settle();
+    assert.ok(f.pinned);
+    assert.deepEqual(f.spot, caught);
+    assert.equal(f.timer, null);
+    pin.fire("click");
+  });
+
+  await t.test("cards slide in at both edges without moving a pin on a 2x display", async () => {
+    displays = [primary, secondary];
+    await island.refreshScreens();
+    const pop = island.notes.pop;
+    Object.defineProperty(pop, "offsetTop", { configurable: true, get() {
+      return this.classList.contains("below-pin") ? CLOUD_H + 5 : -this.offsetHeight - 5;
+    } });
+    pop.offsetWidth = 300;
+    pop.parentElement.offsetHeight = CLOUD_H;
+    for (const [x, y, below] of [[5560, 400, true], [2120, 1500, false]]) {
+      f.spot = { x, y };
+      pin.fire("click");
+      settle();
+      const origin = island.origin;
+      const height = island.panelH;
+      const check = () => {
+        const pet = island.islandRect();
+        assert.equal(island.originScale, 2);
+        assert.equal(island.origin[0] + (pet.x + pet.w / 2) * 2, x);
+        assert.equal(island.origin[1] + (pet.y + pet.h / 2) * 2, y);
+        const box = island.pushedRect;
+        assert.ok(box.y >= 0 && box.y + box.h <= island.panelH);
+        assert.ok(box.x >= 0 && box.x + box.w <= 720);
+        assert.equal(box.y, below ? pet.y : pet.y + pop.offsetTop);
+        assert.equal(box.h, CLOUD_H + 5 + pop.offsetHeight);
+        assert.equal(pop.classList.contains("below-pin"), below);
+        assert.ok(pop.style.left);
+      };
+      pop.offsetHeight = 155;
+      emit("notification", { id: "pinned", source: "desktop", app: "Mail", title: "Hello", at: 1 });
+      settle();
+      check();
+      assert.deepEqual(island.origin, origin);
+      assert.equal(island.panelH, height);
+      pop.offsetHeight = 240;
+      emit("notification-update", { id: "pinned", body: "Taller card" });
+      settle();
+      check();
+      const grown = island.origin;
+      t.mock.timers.tick(21_000);
+      settle();
+      assert.deepEqual(island.origin, grown);
+      assert.ok(!pop.classList.contains("below-pin"));
+      assert.equal(pop.style.left, "");
+      pin.fire("click");
+    }
+    delete pop.offsetTop;
+  });
+
+  await t.test("a tall card scrolls within the short shared edge of two displays", () => {
+    const pop = island.notes.pop;
+    f.spot = { x: 1925, y: 500 };
+    pin.fire("click");
+    settle();
+    const before = island.origin;
+    const pet = island.islandRect();
+    assert.equal(before[0] + (pet.x + pet.w / 2) * 2, 1925);
+    assert.equal(before[1] + (pet.y + pet.h / 2) * 2, 500);
+    pop.offsetTop = -330;
+    emit("notification", { id: "seam", source: "desktop", app: "Mail", title: "Hello", at: 1 });
+    settle();
+    assert.ok(pop.classList.contains("below-pin"));
+    assert.equal(pop.style.overflowY, "auto");
+    assert.equal(parseFloat(pop.style.maxHeight) + 5, f.pinRoom);
+    assert.deepEqual(island.islandRect(), pet);
+    const { y, h } = island.pushedRect;
+    assert.ok(y + h <= island.panelH);
+    assert.ok(island.origin[1] + island.panelH * 2 <= primary.height);
+    t.mock.timers.tick(21_000);
+    settle();
+    assert.equal(pop.style.maxHeight, "");
+    assert.deepEqual(island.origin, before);
+    pin.fire("click");
+  });
+
+  await t.test("the island mounts the same pin outside another pet's drawing", async () => {
+    const el = root();
+    const other = { id: "stub", size: { w: 90, h: 120 },
+      load: async () => ({ create: () => ({ el, step: () => false }) }) };
+    pets.push(other);
+    try {
+      State.settings.pet = other.id;
+      island.applySettings();
+      await Promise.resolve();
+      settle();
+      assert.equal(island.pet.el, el);
+      assert.equal(el.querySelector(".pet-pin"), null);
+      assert.equal(island.petBox.querySelector(".pet-pin"), pin);
+      pin.fire("click");
+      settle();
+      assert.equal(island.floating.pinned, true);
+      assert.equal(pin.getAttribute("aria-pressed"), "true");
+      assert.equal(island.floating.timer, null);
+      pin.fire("click");
+    } finally {
+      pets.pop();
+      State.settings.pet = "cloud";
+      island.applySettings();
+      await Promise.resolve();
+      settle();
+    }
   });
 
   await t.test("switching pets while a module loads keeps the latest drawing and size", async () => {

@@ -2,6 +2,22 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Pin your pet with the hairpin on its corner: it stays where it is, doesn't
+  wander, can't be dragged or thrown and stays pinned after a restart. Near
+  the top of a screen, notifications show below a pinned pet. By
+  @mohsenkhashei (#14).
+
+### Changed
+
+- The cloud pet uses less CPU while it moves: its shadow and wind are cheaper
+  to draw, and the clipboard countdown, the small agent clouds and the
+  island's views stop updating while the island is folded. By @mohsenkhashei
+  (#14).
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
