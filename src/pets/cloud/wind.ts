@@ -1,5 +1,5 @@
-import { h } from "../views/dom";
-import type { Point } from "./floating";
+import { h } from "../../views/dom";
+import type { PetFrame } from "../types";
 
 /** A soft wake in the pet's local coordinates, behind its direction of travel. */
 export class Wind {
@@ -10,7 +10,7 @@ export class Wind {
 
   get active() { return Math.hypot(this.x, this.y) > .01; }
 
-  step(dt: number, velocity: Point, color: string, reduced: boolean) {
+  step(dt: number, velocity: PetFrame["velocity"], color: string, reduced: boolean) {
     const speed = Math.hypot(velocity.x, velocity.y);
     if (!this.active && (reduced || speed < 1)) return;
     // Smooth the vector, not its angle, so a reversal folds the wake in first.

@@ -145,7 +145,8 @@ export class Tracked {
       }
     } else if (this.mode === "curve") {
       const p = clamp((now - this.curveStart) / this.curveDur, 0, 1);
-      this.spring.value = lerp(this.curveFrom, this.curveTo, closeCurve(p));
+      // The bezier solve ends a hair off 1: land exactly, sizes are compared.
+      this.spring.value = p >= 1 ? this.curveTo : lerp(this.curveFrom, this.curveTo, closeCurve(p));
       if (p >= 1) {
         this.spring.velocity = 0;
         this.mode = "idle";

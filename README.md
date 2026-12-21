@@ -383,6 +383,8 @@ Releases are built by GitHub Actions when a version tag is pushed
 Issues and pull requests are welcome. For anything large, open an issue first
 so we can agree on the shape of it.
 
+To draw a new companion for the island, see [Adding a pet](docs/pets.md).
+
 Before you open a pull request:
 
 - Run the tests: `npm test && npx tsc --noEmit && cargo test --workspace`.

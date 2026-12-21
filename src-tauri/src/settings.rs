@@ -16,8 +16,7 @@ pub struct Settings {
     pub sound_enabled: bool,
     pub sound_volume: f64,
     pub auto_close_interval: f64,
-    /// Hovering the island opens it all the way, and it folds again shortly
-    /// after the pointer leaves (the Mac's "Open on hover"). Off by default.
+    /// Hovering the notch or sky island opens it all the way.
     pub open_on_hover: bool,
     /// A press anywhere outside the open island folds it, as a popover does; a
     /// card waiting for an answer stays. On by default. Wayland shows no app
@@ -155,10 +154,16 @@ pub struct Settings {
     pub window_theme: String,
     /// The island's colours, the same three (src/core/theme.ts).
     pub island_theme: String,
-    /// "notch", "sky" or "floating" (a draggable cloud).
+    /// "notch" or "sky", used when no pet is active.
     pub island_shape: String,
+    pub pet: String,
+    pub pet_options: BTreeMap<String, BTreeMap<String, Value>>,
     pub cloud_shape: String,
     pub cloud_opacity: u8,
+    pub pet_open_on_hover: bool,
+    pub pet_wander: bool,
+    pub pet_follows_pointer: bool,
+    pub pet_music_meter: bool,
     /// In the sky island: "bubble" (a reply shows under it) or "open" (it opens on the reply).
     pub reply_style: String,
     /// The steps of the window's setup the user went through (src/settings/setup.ts),
@@ -521,11 +526,26 @@ impl Default for Settings {
             window_theme: "black".into(),
             island_theme: "black".into(),
             island_shape: "notch".into(),
+            pet: String::new(),
+            pet_options: BTreeMap::new(),
             cloud_shape: "classic".into(),
             cloud_opacity: 88,
+            pet_open_on_hover: false,
+            pet_wander: true,
+            pet_follows_pointer: true,
+            pet_music_meter: true,
             reply_style: "bubble".into(),
             setup_steps: Vec::new(),
         }
+    }
+}
+
+// Keep in sync with the definitions in src/pets/index.ts.
+const PET_IDS: &[&str] = &["cloud"];
+
+impl Settings {
+    pub fn pet_enabled(&self) -> bool {
+        PET_IDS.contains(&self.pet.as_str()) && crate::island::floating_supported()
     }
 }
 
@@ -614,7 +634,12 @@ fn parse(bytes: &[u8]) -> Option<Settings> {
         return None;
     };
     let whole = serde_json::from_value(Value::Object(fields.clone()));
-    Some(whole.unwrap_or_else(|_| salvage(fields)))
+    let mut settings = whole.unwrap_or_else(|_| salvage(fields));
+    if settings.island_shape == "floating" {
+        settings.pet = "cloud".into();
+        settings.island_shape = "notch".into();
+    }
+    Some(settings)
 }
 
 /// Settings from the fields of a settings.json that does not load as a whole.
@@ -897,8 +922,14 @@ mod tests {
   "windowTheme": "white",
   "islandTheme": "white",
   "islandShape": "sky",
+  "pet": "cloud",
+  "petOptions": { "other": { "color": "#ABCDEF", "spots": true, "size": 4 } },
   "cloudShape": "puffy",
   "cloudOpacity": 75,
+  "petOpenOnHover": true,
+  "petWander": false,
+  "petFollowsPointer": false,
+  "petMusicMeter": false,
   "replyStyle": "open",
   "setupSteps": ["hello", "work", "later"]
 }"##;
@@ -1037,6 +1068,36 @@ mod tests {
         // "" (follow the system) when absent, as it comes otherwise.
         assert_eq!(parse(&custom_with("language", None)).unwrap().language, "");
         assert_eq!(parse(&custom_with("language", Some(json!("xx")))).unwrap().language, "xx");
+    }
+
+    #[test]
+    fn an_unknown_pet_is_preserved_but_never_enables_floating() {
+        let loaded = parse(&custom_with("pet", Some(json!("future-pet")))).unwrap();
+        assert!(!loaded.pet_enabled());
+        assert_eq!(shown(&loaded)["pet"], "future-pet");
+        assert!(!Settings::default().pet_enabled());
+    }
+
+    #[test]
+    fn the_old_floating_shape_becomes_a_pet_even_when_other_fields_need_salvage() {
+        let default = Settings::default();
+        assert!(default.pet.is_empty() && default.pet_options.is_empty());
+        assert!(!default.pet_open_on_hover);
+        assert!(default.pet_wander && default.pet_music_meter && default.pet_follows_pointer);
+        for volume in [json!(0.1), json!("bad")] {
+            let old = json!({
+                "islandShape": "floating", "soundVolume": volume, "cloudShape": "oval", "openOnHover": true,
+                "cloudOpacity": 63, "pillColors": { "floating_cloud": "#ABCDEF" }
+            });
+            let loaded = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+            assert_eq!(loaded.island_shape, "notch");
+            assert!(loaded.open_on_hover && !loaded.pet_open_on_hover);
+            assert_eq!(loaded.pet, "cloud");
+            assert_eq!(loaded.cloud_shape, "oval");
+            assert_eq!(loaded.cloud_opacity, 63);
+            assert_eq!(loaded.pill_colors["floating_cloud"], "#ABCDEF");
+            assert_eq!(shown(&parse(&serde_json::to_vec(&loaded).unwrap()).unwrap()), shown(&loaded));
+        }
     }
 
     #[test]
@@ -1382,8 +1443,14 @@ mod tests {
                 "windowTheme",
                 "islandTheme",
                 "islandShape",
+                "pet",
+                "petOptions",
                 "cloudShape",
                 "cloudOpacity",
+                "petOpenOnHover",
+                "petWander",
+                "petFollowsPointer",
+                "petMusicMeter",
                 "replyStyle",
                 "setupSteps",
             ]

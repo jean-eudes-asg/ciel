@@ -429,14 +429,14 @@ button.keycap {
   cursor: pointer;
 }
 
-.cloud-shapes {
+.pet-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
   gap: 6px;
   flex: 1 1 340px;
   max-width: 450px;
 }
-.row .cloud-shapes button {
+#settings-root .pet-choices button {
   overflow-wrap: anywhere;
   position: relative;
   height: auto;
@@ -449,23 +449,46 @@ button.keycap {
   font-size: 12px;
   white-space: normal;
 }
-.cloud-shapes canvas {
+.pet-choices canvas {
   width: min(65px, 90%);
   height: auto;
   filter: drop-shadow(0 2px 2px #1b35572e);
 }
-.row .cloud-shapes button[aria-pressed="true"] {
+#settings-root .pet-choices button[aria-pressed="true"] {
   background: var(--raised-2);
   border-color: var(--hi);
   color: var(--text);
 }
-.cloud-shapes button[aria-pressed="true"]::after {
+.pet-choices button[aria-pressed="true"]::after {
   content: "✓";
   position: absolute;
   inset-inline-end: 6px;
   top: 4px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cloud-shapes canvas { transition: transform .2s ease; }
-  .cloud-shapes button:hover canvas { transform: translateY(-2px) rotate(-4deg); }
+  .pet-choices canvas { transition: transform .2s ease; }
+  .pet-choices button:hover:not(:disabled) canvas { transform: translateY(-2px) rotate(-4deg); }
+}
+
+.pet-details { display: contents; }
+.pet-cards {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  flex: none;
+  max-width: none;
+  gap: 10px;
+}
+#settings-root .pet-cards button {
+  min-height: 104px;
+  gap: 8px;
+  font-size: 14px;
+  border-radius: 14px;
+}
+.pet-cards canvas { width: 88px; height: 54px; object-fit: contain; }
+.pet-none {
+  width: 32px;
+  height: 32px;
+  margin-block: 11px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(45deg, transparent 47%, currentColor 48% 52%, transparent 53%);
 }

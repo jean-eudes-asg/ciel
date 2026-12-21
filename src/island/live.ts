@@ -20,7 +20,7 @@ export interface LiveChip {
   /** What shows now, or null. */
   readonly live: Live | null;
   /** Shows it (or not) and keeps its countdown going while it does. */
-  sync(on: boolean): void;
+  sync(on: boolean, timersOnly?: boolean): void;
 }
 
 const RING = 2 * Math.PI * 7;
@@ -89,14 +89,15 @@ export function buildLiveChip(open: (tool: ToolId) => void): LiveChip {
     el.title = live.kind === "timer" || live.kind === "rang" ? timerName(live.timer) : "";
   }
 
-  function sync(on: boolean) {
-    // The dock sings them when it has the music.
-    const playing = musicInDock() ? null : Spotify.state.playing ? Spotify.state : YtMusic.state.playing ? YtMusic.state : null;
+  function sync(on: boolean, timersOnly = false) {
+    // The floating cloud only shows timers. No lyric or rain ticks behind it.
+    const playing = timersOnly || musicInDock() ? null : Spotify.state.playing ? Spotify.state : YtMusic.state.playing ? YtMusic.state : null;
     // The next song's words are asked here too: the music card that asks
     // for them is only there while the island is open.
     if (playing && on) Lyrics.want(playing);
     const lyric = playing ? Lyrics.current(playing) : null;
-    current = on ? pickLive({ timers: Tools.timers, controls: Tools.controls, weather: Tools.weather, now: Date.now(), lyric }) : null;
+    current = on ? pickLive({ timers: Tools.timers, controls: timersOnly ? null : Tools.controls,
+      weather: timersOnly ? null : Tools.weather, now: Date.now(), lyric }) : null;
     const visible = current != null;
     if (visible) paint(current!);
     // Out of sight, no class keeps an animation (the ringing shake) going.
@@ -109,7 +110,7 @@ export function buildLiveChip(open: (tool: ToolId) => void): LiveChip {
     window.clearTimeout(timer);
     // Between two lines (a song's intro, a solo) nothing shows, but the next line will.
     if ((visible && current?.kind === "lyric") || (on && !visible && lyric === "")) timer = window.setTimeout(() => sync(true), 400);
-    else if (visible && ticks(current)) timer = window.setTimeout(() => sync(true), 1000 - (Date.now() % 1000) + 5);
+    else if (visible && ticks(current)) timer = window.setTimeout(() => sync(true, timersOnly), 1000 - (Date.now() % 1000) + 5);
     else if (visible && current?.kind === "rain") timer = window.setTimeout(() => sync(true), 60_000);
   }
 
