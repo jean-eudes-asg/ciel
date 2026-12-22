@@ -33,7 +33,7 @@ import { colorDot } from "./colors";
 import { demoRows } from "./demo";
 import { notificationsSection } from "./notifications";
 import { updatesSection } from "./updates";
-import { renderDiff, statusDot, toggle } from "./parts";
+import { linkLabels, renderDiff, statusDot, toggle } from "./parts";
 import { wallpaperSections } from "./wallpaper";
 import { setClockFormat } from "../views/flipclock";
 import {
@@ -2150,7 +2150,11 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
-    renderNotch: render,
+    renderNotch: async (...args) => {
+      await render(...args);
+      const [, root, signal] = args;
+      if (!signal.aborted) linkLabels(root);
+    },
     renderSetup: (container, ctx) => renderSetup(container, ctx, setupHost),
     setupProgress: () => setupProgress(settings),
     firstPage: setupFirstTime(settings) ? "setup" : "home",

@@ -76,6 +76,8 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   const H = Math.round(W / aspect);
   const el = h("canvas", { class: "wallpaper-preview", width: W * 2, height: H * 2 }) as HTMLCanvasElement;
   el.style.cssText = `width:${W}px;height:${H}px;border-radius:10px;display:block;max-width:100%`;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let visible = false;
   const renderer = new SkyRenderer();
   let mood: BotStateName = "idle";
   let timer: number | null = null;
@@ -83,7 +85,7 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   let minute = -1;
   const draw = () => {
     timer = null;
-    if (signal.aborted || document.hidden) return;
+    if (signal.aborted || document.hidden || !visible) return;
     const now = new Date();
     const currentMinute = Math.floor(now.getTime() / 60_000);
     if (!spec || minute !== currentMinute) {
@@ -91,8 +93,8 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
       spec = sceneSpec(now, mood, prefs());
     }
     const ctx = el.getContext("2d");
-    if (ctx) renderer.render(ctx, spec, performance.now() / 1000);
-    timer = window.setTimeout(draw, 1000 / 12);
+    if (ctx) renderer.render(ctx, spec, performance.now() / 1000, { still: motion.matches });
+    if (!motion.matches) timer = window.setTimeout(draw, 1000 / 12);
   };
   const cancel = () => {
     if (timer != null) window.clearTimeout(timer);
@@ -108,7 +110,15 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
       redraw();
     }
   });
+  const viewport = new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].isIntersecting;
+    if (visible) redraw();
+    else cancel();
+  });
+  viewport.observe(el);
+  motion.addEventListener("change", redraw, { signal });
   signal.addEventListener("abort", () => {
+    viewport.disconnect();
     cancel();
     void subscription.then((unlisten) => unlisten());
   }, { once: true });

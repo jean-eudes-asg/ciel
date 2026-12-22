@@ -4,12 +4,14 @@
 
 import { h, clear } from "../views/dom";
 import { t } from "../i18n/i18n";
-import { onEvent } from "../core/bridge";
+import { mountedEvent } from "../hub/events";
 import { FlowBridge } from "../core/flow";
 import { NO_BRAIN, aiEngine, brainPrivacy, brainState, engineChoices, staysHere, type AiEngine } from "../core/brain";
 import { statusDot } from "./parts";
 import { toggle } from "../hub/ui";
 import type { BrainReads } from "../core/state";
+
+const onSettings = mountedEvent("settings-changed");
 
 /**
  * The section, and `refresh` to call when something it depends on changed
@@ -56,9 +58,7 @@ export function brainSection(
     where,
     readsBlock(reads),
   );
-  void onEvent("settings-changed", () => {
-    if (section.isConnected) void refresh();
-  });
+  onSettings(section, refresh);
   void refresh();
   return { section, refresh: () => void refresh() };
 }

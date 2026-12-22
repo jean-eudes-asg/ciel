@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::settings::ToolsPrefs;
 use crate::notify::{self, Notification, Target};
 
 const EVENT: &str = "weather";
@@ -273,19 +274,53 @@ fn place_of(app: &AppHandle) -> Option<(String, f64, f64, bool)> {
     (!t.weather_place.is_empty()).then(|| (t.weather_place.clone(), t.weather_lat, t.weather_lon, t.rain_warnings))
 }
 
-/// Asks Open-Meteo unless what is kept is fresh (and for the same place).
-async fn refresh(app: &AppHandle, force: bool) -> Option<Weather> {
-    let (place, lat, lon, warnings) = place_of(app)?;
-    let kept = CACHE.lock().unwrap().weather.clone();
-    if let Some(w) = kept.as_ref() {
-        let same = w.place == place && (w.lat - lat).abs() < 1e-6 && (w.lon - lon).abs() < 1e-6;
-        if same && !force && now_ms() - w.at < FRESH_MS {
-            return kept;
-        }
+pub fn location_changed(before: &ToolsPrefs, after: &ToolsPrefs) -> bool {
+    before.weather_place != after.weather_place
+        || before.weather_lat != after.weather_lat
+        || before.weather_lon != after.weather_lon
+}
+
+impl Weather {
+    fn matches(&self, place: &str, lat: f64, lon: f64) -> bool {
+        self.place == place && self.lat == lat && self.lon == lon
     }
-    match fetch(&place, lat, lon).await {
+}
+
+impl Cache {
+    // Only the location in the current settings may reach the cache and the
+    // rain notifier. A request can outlive a move or "Forget the place".
+    fn accept(&mut self, w: &Weather, prefs: &ToolsPrefs) -> bool {
+        if prefs.weather_place.is_empty() || !w.matches(&prefs.weather_place, prefs.weather_lat, prefs.weather_lon) {
+            return false;
+        }
+        self.weather = Some(w.clone());
+        true
+    }
+}
+
+/// The background loop and the island both ask at startup. Recheck the cache
+/// after the first request finishes, without holding a settings lock over I/O.
+async fn refresh(app: &AppHandle, force: bool) -> Option<Weather> {
+    static FETCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let asked = now_ms();
+    let _fetch = FETCH.lock().await;
+    let (place, lat, lon, warnings) = place_of(app)?;
+    let kept = kept().filter(|w| w.matches(&place, lat, lon));
+    let freshness = if warnings { FRESH_MS / 2.0 } else { FRESH_MS };
+    if kept.as_ref().is_some_and(|w| w.at >= asked || (!force && now_ms() - w.at < freshness)) {
+        return kept;
+    }
+    let forecast = fetch(&place, lat, lon).await;
+    let shared = app.state::<crate::Shared>();
+    let settings = shared.settings.lock().unwrap();
+    let prefs = &settings.tools;
+    match forecast {
         Ok(w) => {
-            CACHE.lock().unwrap().weather = Some(w.clone());
+            if !CACHE.lock().unwrap().accept(&w, prefs) {
+                return None;
+            }
+            let warnings = prefs.rain_warnings;
+            drop(settings);
             let _ = app.emit(EVENT, &w);
             if warnings {
                 warn_of_rain(app, &w);
@@ -294,7 +329,7 @@ async fn refresh(app: &AppHandle, force: bool) -> Option<Weather> {
         }
         Err(err) => {
             crate::log::line(format!("weather: {err}"));
-            kept
+            kept.filter(|w| w.matches(&prefs.weather_place, prefs.weather_lat, prefs.weather_lon))
         }
     }
 }
@@ -307,6 +342,9 @@ fn warn_of_rain(app: &AppHandle, w: &Weather) {
     }
     {
         let mut cache = CACHE.lock().unwrap();
+        if !cache.weather.as_ref().is_some_and(|current| current.at == w.at) {
+            return;
+        }
         if cache.warned.is_some_and(|t| (t - start).abs() < 45.0 * 60_000.0) {
             return;
         }
@@ -339,20 +377,12 @@ pub async fn weather_now(app: AppHandle, force: bool) -> Option<Weather> {
     refresh(&app, force).await
 }
 
-/// The place changed (settings saved): what was kept for another one goes.
-pub fn settings_saved(app: &AppHandle, place: &str) {
-    let stale = CACHE.lock().unwrap().weather.as_ref().is_some_and(|w| w.place != place);
-    if stale || place.is_empty() {
-        let mut cache = CACHE.lock().unwrap();
-        cache.weather = None;
-        cache.warned = None;
-    }
-    if !place.is_empty() {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            refresh(&app, false).await;
-        });
-    }
+/// Called under the settings lock, in the same order as a forecast commit.
+/// The island requests the new place once it receives settings-changed.
+pub fn clear() {
+    let mut cache = CACHE.lock().unwrap();
+    cache.weather = None;
+    cache.warned = None;
 }
 
 /// Every 30 minutes, while a place is set: one small request.
@@ -426,6 +456,27 @@ pub fn for_brain() -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_response_cannot_restore_a_forgotten_location_or_another_town_with_the_same_name() {
+        let forecast = parse_forecast(&json!({"current": {}}), "Springfield", 39.8, -89.6, 100.0).unwrap();
+        let town = ToolsPrefs {
+            weather_place: forecast.place.clone(),
+            weather_lat: forecast.lat,
+            weather_lon: forecast.lon,
+            ..ToolsPrefs::default()
+        };
+        let mut cache = Cache { weather: None, warned: None };
+        let other = ToolsPrefs { weather_lat: 44.0, ..town.clone() };
+        assert!(location_changed(&town, &other));
+        assert!(!cache.accept(&forecast, &other));
+        assert!(!cache.accept(&forecast, &ToolsPrefs::default()));
+        assert!(cache.weather.is_none());
+        let units = ToolsPrefs { weather_units: "f".into(), ..town.clone() };
+        assert!(!location_changed(&town, &units));
+        assert!(cache.accept(&forecast, &town));
+        assert_eq!(cache.weather, Some(forecast));
+    }
 
     #[test]
     fn places_read_with_their_region_and_country() {

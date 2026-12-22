@@ -163,6 +163,9 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
         let panel_changed = current.hide_gnome_panel != settings.hide_gnome_panel;
+        if weather::location_changed(&current.tools, &settings.tools) {
+            weather::clear();
+        }
         *current = settings.clone();
         (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
     };
@@ -198,7 +201,6 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
     alerts::sync(&app, &settings);
     system::sync();
     clipboard::sync(&app, settings.tools.clipboard);
-    weather::settings_saved(&app, &settings.tools.weather_place);
     #[cfg(target_os = "linux")]
     {
         notify::desktop::sync(&app, settings.desktop_notifications);

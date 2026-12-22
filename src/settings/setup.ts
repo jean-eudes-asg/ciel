@@ -13,7 +13,7 @@ import { agentConnection } from "./agent-connection";
 import { Bridge } from "../core/bridge";
 import type { Settings } from "../core/state";
 import type { FlowKey } from "../core/flow";
-import type { Place } from "../core/tools";
+import { placeSearch } from "../tools/places";
 import { DEFAULT_TOOL_PREFS } from "../core/tools";
 import { unitsFor, unitsOnPick } from "../core/weather";
 import { NO_MAIN_PILL, chooseMainPill, mainPillChoices } from "../core/pills";
@@ -208,7 +208,11 @@ function settingRow(title: string, detail: string | null, ...controls: (HTMLElem
   const what = h("div", { class: "what" }, h("b", { text: title }));
   if (detail) what.append(h("span", { text: detail }));
   const el = h("div", { class: "setup-row" }, what);
-  for (const c of controls) if (c) el.append(c);
+  for (const c of controls) {
+    if (!c) continue;
+    if (c.classList.contains("switch") || c.tagName === "SELECT") c.setAttribute("aria-label", title);
+    el.append(c);
+  }
   return el;
 }
 
@@ -357,40 +361,25 @@ const STEP_DRAW: Record<SetupStep, StepDraw> = {
     const makeUnits = () => segmented<"c" | "f">([["c", "°C"], ["f", "°F"]], unitsFor(tools().weatherUnits, navigator.languages),
       (v) => set({ weatherUnits: v }));
     let units = makeUnits();
-    let timer = 0;
-    field.addEventListener("input", () => {
-      window.clearTimeout(timer);
-      const query = field.value.trim();
-      if (query.length < 2) {
-        clear(found);
-        return;
+    const reset = placeSearch(field, found, places => {
+      clear(found);
+      for (const p of places?.slice(0, 5) ?? []) {
+        const name = p.detail ? `${p.name}, ${p.detail}` : p.name;
+        found.append(h("button", {
+          text: name,
+          onclick: () => {
+            set({ weatherPlace: name, weatherLat: p.lat, weatherLon: p.lon, ...unitsOnPick(tools().weatherUnits, p.countryCode) });
+            placeLine.textContent = name;
+            const next = makeUnits();
+            units.replaceWith(next);
+            units = next;
+            field.value = "";
+            reset();
+          },
+        }));
       }
-      timer = window.setTimeout(async () => {
-        let places: Place[] = [];
-        try {
-          places = await Bridge.weatherSearch(query, document.documentElement.lang || "en");
-        } catch {
-          places = [];
-        }
-        clear(found);
-        for (const p of places.slice(0, 5)) {
-          found.append(h("button", {
-            text: p.detail ? `${p.name}, ${p.detail}` : p.name,
-            onclick: () => {
-              const name = p.detail ? `${p.name}, ${p.detail}` : p.name;
-              set({ weatherPlace: name, weatherLat: p.lat, weatherLon: p.lon, ...unitsOnPick(tools().weatherUnits, p.countryCode) });
-              placeLine.textContent = name;
-              // The place's country may have picked the units.
-              const next = makeUnits();
-              units.replaceWith(next);
-              units = next;
-              field.value = "";
-              clear(found);
-            },
-          }));
-        }
-        if (!places.length) found.append(h("div", { class: "hint", style: "padding:4px 10px", text: t("No town by that name.") }));
-      }, 350);
+      if (!places?.length) found.append(h("div", { class: "hint", style: "padding:4px 10px",
+        text: places ? t("No town by that name.") : t("Open-Meteo can't be reached right now.") }));
     });
     const weather = h("div", { class: "setup-row-group" },
       settingRow(t("Weather"), null),
