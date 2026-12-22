@@ -101,7 +101,7 @@ test("a new pet gets controls from its definition without loading its live drawi
   try {
     let settings = { ...DEFAULT_SETTINGS, pet: "other", petOptions: { previous: { spots: true } } };
     const [page, details] = petsPage(() => settings, () => { settings = structuredClone(settings); }, true);
-    assert.equal(page.find("button").at(-1).getAttribute("aria-pressed"), "true");
+    assert.equal(page.find("button").find(b => b.textContent === "Other").getAttribute("aria-pressed"), "true");
     details.querySelector(".switch").fire("click");
     details.querySelector(".pet-choices").lastElementChild.onclick();
     assert.deepEqual(settings.petOptions, { previous: { spots: true }, other: { ears: false, tail: "short" } });

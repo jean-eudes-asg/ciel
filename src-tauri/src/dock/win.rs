@@ -504,8 +504,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             return LRESULT(0);
         }
         WM_DISPLAYCHANGE => {
+            use tauri::Manager;
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_PLACE, WPARAM(0), LPARAM(0));
+            }
+            if let Some(app) = APP.get().filter(|app| app.state::<crate::Shared>().gate.detached.load(Ordering::Relaxed)) {
+                let _ = app.run_on_main_thread(move || crate::pet::screens_changed(app));
             }
         }
         WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA => {
@@ -598,6 +602,41 @@ fn main_screen() -> Option<(RECT, f64)> {
     }
 }
 
+pub fn pet_auto_hide() -> bool { false }
+
+pub fn pet_fullscreen(displays: &[crate::desktop::logic::Display]) -> Vec<crate::desktop::logic::Rect> {
+    // The app bar only covers the primary screen. Check the foreground
+    // window as well, including when the dock is switched off.
+    let mut bounds = RECT::default();
+    let front = unsafe { GetForegroundWindow() };
+    let known = !front.0.is_null() && !matches!(class_of(front).as_str(), "Progman" | "WorkerW")
+        && unsafe { GetWindowRect(front, &mut bounds) }.is_ok();
+    displays.iter().map(|d| d.frame).filter(|r| {
+        (FULLSCREEN.load(Ordering::SeqCst) && r.contains((0.0, 0.0)))
+            || (known && f64::from(bounds.left) <= r.x && f64::from(bounds.top) <= r.y
+                && f64::from(bounds.right) >= r.x + r.w && f64::from(bounds.bottom) >= r.y + r.h)
+    }).collect()
+}
+
+pub fn pet_bars() -> Vec<super::Bar> {
+    BAR.lock().unwrap().iter().map(|&(left, top, right, _)| super::Bar {
+        label: super::LABEL.into(), left: left.into(), right: right.into(), top: top.into(),
+    }).collect()
+}
+
+// Explorer reserves the app bar until it is parked. It has no hover auto-hide.
+pub fn pet_hold(_label: Option<&str>) {}
+
+fn publish_bar(bar: Option<(i32, i32, i32, i32)>) {
+    let mut kept = BAR.lock().unwrap();
+    if *kept == bar { return; }
+    *kept = bar;
+    drop(kept);
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(move || crate::pet::dock_changed(app));
+    }
+}
+
 /// Keeps the bottom of the main screen for the dock (above the taskbar when it
 /// shows), and puts the dock there, centred; off screen while a full-screen app
 /// is in front, or while the hidden taskbar is shown for a moment in its place.
@@ -633,13 +672,13 @@ fn place(hwnd: HWND) {
     // The window has room around the bar, for the icons that grow (the page
     // keeps the bar at its bottom, in the middle).
     move_dock(x - side, y - head, bar_w + 2 * side, bar_h + head);
-    *BAR.lock().unwrap() = Some((x, y, x + bar_w, y + bar_h));
+    publish_bar(Some((x, y, x + bar_w, y + bar_h)));
     SCALE.store(scale.to_bits(), Ordering::SeqCst);
     show(true);
 }
 
 fn park() {
-    *BAR.lock().unwrap() = None;
+    publish_bar(None);
     preview::hide();
     move_dock(PARKED.0, PARKED.1, 0, 0);
     show(false);

@@ -28,6 +28,7 @@ export interface PetFrame {
   attention: BotStateName;
   status: string;
   timer: boolean;
+  growth?: number;
   velocity: { x: number; y: number };
   dragging: boolean;
   flying: boolean;
@@ -42,6 +43,7 @@ export interface PetFrame {
 
 export interface Pet {
   readonly el: HTMLElement;
+  dispose?(): void;
   /** Seconds since the last frame. Return true while another frame is needed. */
   step(dt: number, frame: PetFrame): boolean;
 }

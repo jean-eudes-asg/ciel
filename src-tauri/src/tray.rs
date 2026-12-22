@@ -9,8 +9,9 @@ use crate::island::WINDOW_LABEL;
 
 /// The menu's items, id and English label, in order. The labels are shown in
 /// the interface language (i18n.rs) and follow it when it changes.
-const ITEMS: [(&str, &str); 6] = [
+const ITEMS: [(&str, &str); 7] = [
     ("open", n_("Open Ciel")),
+    ("pet", n_("Show or hide the pet")),
     ("recap", n_("Weekly recap")),
     ("preferences", n_("Settings…")),
     ("settings", n_("Island settings")),
@@ -26,17 +27,18 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     for (id, label) in ITEMS {
         items.push((label, MenuItem::with_id(app, id, t(label), true, None::<&str>)?));
     }
-    let [open, recap, preferences, settings, pause, quit] = [0, 1, 2, 3, 4, 5].map(|i| &items[i].1);
+    let [open, pet, recap, preferences, settings, pause, quit] = [0, 1, 2, 3, 4, 5, 6].map(|i| &items[i].1);
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
 
-    let menu = Menu::with_items(app, &[open, recap, &sep1, preferences, settings, pause, &sep2, quit])?;
+    let menu = Menu::with_items(app, &[open, pet, recap, &sep1, preferences, settings, pause, &sep2, quit])?;
     app.manage(Items(items));
 
     let mut builder = TrayIconBuilder::with_id("ciel")
         .tooltip("Ciel")
         .menu(&menu)
         .on_menu_event(|app: &AppHandle, event| match event.id.as_ref() {
+            "pet" => crate::shortcuts::dispatch(app, "petToggle"),
             "quit" => app.exit(0),
             "preferences" => crate::show_settings_window(app),
             // The Ciel window: dictation, notes and every setting.

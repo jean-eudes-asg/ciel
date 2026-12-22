@@ -316,6 +316,28 @@ pub fn left_button_down() -> bool {
     unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 }
 }
 
+pub fn pet_pointer_once(app: AppHandle, request: u64) {
+    crate::pet::called(&app, request, cursor_physical().map(Into::into));
+}
+
+pub fn watch_pet_alt(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut was_down = false;
+        let mut held = false;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(33)).await;
+            let pressed = alt_pressed(&mut was_down);
+            held = pressed || (was_down && held);
+            let down = held;
+            let handle = app.clone();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if app.run_on_main_thread(move || {
+                let _ = tx.send(crate::pet::alt_sample(&handle, down));
+            }).is_err() || rx.await != Ok(true) { break; }
+        }
+    });
+}
+
 /// Releasing another modifier while Alt stays down is not a fresh press.
 pub fn alt_pressed(was_down: &mut bool) -> bool {
     let down = |vk: ::windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe {
@@ -690,6 +712,41 @@ pub fn prepare_desktop_window(win: &WebviewWindow, _mode: super::DesktopMode) ->
     true
 }
 
+/// At rest the pet fits its rectangle exactly. Let Windows hit-test it so the
+/// cursor poll can sleep. Take the clip off again for the next stretch.
+pub fn pet_rest_region(win: &WebviewWindow, rect: Option<[i32; 4]>, seat_scale: Option<f64>, card: Option<[i32; 4]>) {
+    use ::windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+    let Some(hwnd) = hwnd_of(win) else { return };
+    unsafe {
+        let region = rect.map(|[x, y, w, h]| {
+            let body = CreateRectRgn(x, y, x + w, y + h);
+            if let Some([a, b, w, h]) = card {
+                let bubble = CreateRectRgn(a, b, a + w, b + h);
+                CombineRgn(Some(body), Some(body), Some(bubble), RGN_OR);
+                let _ = DeleteObject(bubble.into());
+            }
+            // SetWindowRgn clips the drawing as well as the mouse. Leave
+            // room for the dangling feet, keeping the rest of the bar free.
+            if let Some(scale) = seat_scale {
+                let px = |v: f64| (v * scale).round() as i32;
+                let (gap, half, length) = if w <= px(64.0) { (11.0, 11.0, 13.0) } else { (34.0, 22.0, 30.0) };
+                for side in [-1, 1] {
+                    let foot = x + w / 2 + side * px(gap);
+                    let leg = CreateRectRgn(foot - px(half), y + h, foot + px(half), y + h + px(length));
+                    CombineRgn(Some(body), Some(body), Some(leg), RGN_OR);
+                    let _ = DeleteObject(leg.into());
+                }
+            }
+            body
+        });
+        if SetWindowRgn(hwnd, region, true) == 0 {
+            if let Some(r) = region {
+                let _ = DeleteObject(r.into());
+            }
+        }
+    }
+}
+
 /// The cursor poll toggles WS_EX_TRANSPARENT from the body hit test instead.
 pub fn set_desktop_shape(_win: &WebviewWindow, _shape: super::MouseShape) {}
 
@@ -701,6 +758,10 @@ pub fn set_layer_overlay(_win: &WebviewWindow, _on: bool) {}
 
 /// Layer-shell only (Linux): the logical size of the display the island is on.
 pub fn layer_display(_island: &WebviewWindow, _cloud: &WebviewWindow) -> Option<(f64, f64)> {
+    None
+}
+
+pub fn pet_layer_display(_island: &WebviewWindow, _pet: &WebviewWindow) -> Option<crate::desktop::logic::Display> {
     None
 }
 

@@ -44,6 +44,7 @@ mod net;
 mod notes;
 mod notify;
 mod openai_compat;
+mod pet;
 mod pipe;
 mod platform;
 mod play;
@@ -115,6 +116,7 @@ pub struct BootInfo {
     /// has left it instead.
     clicks_outside: bool,
     floating_supported: bool,
+    pet_visible: bool,
 }
 
 #[tauri::command]
@@ -133,6 +135,7 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
         cursor_poll: platform::CURSOR_POLL,
         clicks_outside: platform::sees_clicks_outside(),
         floating_supported: island::floating_supported(),
+        pet_visible: shared.gate.detached.load(Ordering::Relaxed),
     }
 }
 
@@ -167,6 +170,11 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
     }
     if screen_changed {
         island::apply_geometry(&app, &settings.screen, &shared.gate);
+        pet::screens_changed(&app);
+    }
+    pet::roaming::settings_saved(&app, settings.pet_wander);
+    if !settings.pet_enabled() && shared.gate.detached.load(Ordering::Relaxed) {
+        pet::pet_toggle(app.clone(), true, Some(true));
     }
     integrations::settings_saved(&app, &settings.active_integrations);
     spotify::meter::settings(&app, &settings);
@@ -267,7 +275,9 @@ fn set_island_rect(
         spotify::meter::standby(&app, visible);
     }
     if let Some(origin) = origin {
-        if !shared.gate.uses_strip() && shared.settings.lock().unwrap().pet_enabled() {
+        if !shared.gate.uses_strip() && !shared.gate.detached.load(Ordering::Relaxed)
+            && shared.settings.lock().unwrap().pet_enabled()
+        {
             island::move_floating(&window, origin, scale);
         }
     }
@@ -298,6 +308,7 @@ fn focus_window(app: AppHandle, focused: bool) {
 fn reposition(app: AppHandle, shared: State<Shared>) {
     let pref = shared.settings.lock().unwrap().screen.clone();
     island::apply_geometry(&app, &pref, &shared.gate);
+    pet::screens_changed(&app);
 }
 
 /// The panel is laid out in CSS px against the window's own scale. If the webview
@@ -657,8 +668,10 @@ fn chat_reset(chat: State<Chat>) {
 
 /// Copies a dropped file into the inbox and reports its name back.
 #[tauri::command]
-fn ingest_file(path: String) -> Result<DroppedFile, String> {
-    files::ingest(&path)
+fn ingest_file(app: AppHandle, path: String) -> Result<DroppedFile, String> {
+    let file = files::ingest(&path)?;
+    let _ = app.emit("shelf-changed", ());
+    Ok(file)
 }
 
 /// The island may only ask whether a key exists — never read it.
@@ -1063,6 +1076,13 @@ pub fn run() {
             recap::recap_clear,
             recap::recap_save_png,
             recap::recap_reveal_saved,
+            pet::pet_toggle,
+            pet::roaming::pet_activity,
+            pet::pet_pointer,
+            pet::pet_hover,
+            pet::pet_panel,
+            pet::pet_approval,
+            pet::pet_frame,
             desktop::desktop_cloud_info,
             desktop::desktop_cloud_pick_up,
             desktop::desktop_cloud_carry,
@@ -1163,6 +1183,7 @@ pub fn run() {
             // Same rule for Ciel's desktop window, the dictation pill, the
             // screensaver's clock and the games' window.
             desktop::setup(&handle);
+            pet::setup(&handle);
             flow::setup(&handle);
             screensaver::setup(&handle);
             play::setup(&handle);
@@ -1172,7 +1193,7 @@ pub fn run() {
             capture::sync(&handle, loaded.hide_from_screen_sharing);
 
             gate.collapsed.store(false, Ordering::Relaxed);
-            if let Some(win) = island::window(&handle) {
+            for win in [island::window(&handle), handle.get_webview_window(pet::LABEL)].into_iter().flatten() {
                 // Where Tauri takes the drop itself (Linux), its paths are the
                 // ones ingest_file may copy (files.rs).
                 let app = handle.clone();
@@ -1184,9 +1205,11 @@ pub fn run() {
                         files::allow_dropped(paths.iter().map(|p| p.to_string_lossy().to_string()));
                     }
                 });
-                platform::make_non_activating(&win);
                 #[cfg(windows)]
-                webview_drop::install(&handle);
+                webview_drop::install(&win);
+            }
+            if let Some(win) = island::window(&handle) {
+                platform::make_non_activating(&win);
                 island::apply_geometry(&handle, &loaded.screen, &gate);
                 let _ = win.show();
             }
@@ -1208,6 +1231,7 @@ pub fn run() {
                         let shared = handle.state::<Shared>();
                         let pref = shared.settings.lock().unwrap().screen.clone();
                         island::apply_geometry(&handle, &pref, &shared.gate);
+                        pet::screens_changed(&handle);
                         let _ = handle.emit_to(island::WINDOW_LABEL, "work-area-changed", ());
                     });
                 };

@@ -9,6 +9,8 @@ import ts from "typescript";
 const root = fileURLToPath(new URL("../src/pets/", import.meta.url));
 const helpers = new Map([
   ["core/anim", null],
+  ["pets/widgets", ["petWidgets"]],
+  ["pets/accessories", ["adorn"]],
   ["core/layout", ["BotStateName"]],
   ["core/weather", ["Sky"]],
   ["cloud/render-cloud", ["CLOUD_SHAPES", "CloudShape", "renderCloud"]],

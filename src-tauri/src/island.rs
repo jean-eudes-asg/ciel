@@ -79,6 +79,7 @@ pub struct PollGate {
     active: Mutex<bool>,
     cv: Condvar,
     pub collapsed: AtomicBool,
+    pub detached: AtomicBool,
     pub rect: Mutex<IslandRect>,
     /// Mirrors the window flag so we only call into the OS when it changes.
     ignoring: AtomicBool,
@@ -90,6 +91,7 @@ impl PollGate {
             active: Mutex::new(false),
             cv: Condvar::new(),
             collapsed: AtomicBool::new(true),
+            detached: AtomicBool::new(false),
             rect: Mutex::new(IslandRect::default()),
             ignoring: AtomicBool::new(false),
         }
@@ -203,7 +205,7 @@ pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
 /// resolution changes (the Mac keeps the display's UUID for the same reason;
 /// Tauri has no stable ID).
 #[derive(Debug, Clone, PartialEq)]
-struct DisplayId {
+pub(crate) struct DisplayId {
     name: String,
     x: i32,
     y: i32,
@@ -213,12 +215,12 @@ struct DisplayId {
 
 impl DisplayId {
     /// `at:<x>,<y>` stays first, so a preference saved before still matches.
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("at:{},{}|{}|{}x{}", self.x, self.y, self.name.replace('|', " "), self.w, self.h)
     }
 }
 
-fn describe(m: &Monitor) -> DisplayId {
+pub(crate) fn describe(m: &Monitor) -> DisplayId {
     let (x, y) = logical_origin(m);
     let scale = m.scale_factor();
     let s = m.size();
@@ -235,7 +237,7 @@ fn describe(m: &Monitor) -> DisplayId {
 /// place and name; the same name and size elsewhere (layout rearranged); the
 /// same name alone when unique (resolution changed); the same place. None
 /// means unplugged, and the caller falls back to the primary display.
-fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
+pub(crate) fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
     let rest = pref.strip_prefix("at:")?;
     let mut parts = rest.split('|');
     let (x, y) = parts.next()?.split_once(',')?;
@@ -289,7 +291,7 @@ fn select_monitor(app: &AppHandle, pref: &str, monitors: &[Monitor]) -> Option<M
 }
 
 #[cfg(test)]
-mod display_tests {
+pub(crate) mod display_tests {
     use super::*;
 
     #[test]
@@ -348,7 +350,7 @@ mod display_tests {
             Some((PhysicalPosition::new(1920, 300), 2.0)));
     }
 
-    fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
+    pub(crate) fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
         DisplayId { name: name.into(), x, y, w, h }
     }
 
@@ -595,7 +597,7 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, gate: &PollGate) {
     let Some(win) = window(app) else { return };
     let Some(m) = target_monitor(app, pref) else { return };
 
-    let floating = !gate.uses_strip()
+    let floating = !gate.uses_strip() && !gate.detached.load(Ordering::Relaxed)
         && app.state::<crate::Shared>().settings.lock().unwrap().pet_enabled();
     let scale = if floating { win.scale_factor().unwrap_or(m.scale_factor()) } else { m.scale_factor() };
     let mp = *m.position();

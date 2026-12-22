@@ -314,7 +314,13 @@
   background: #182a4d;
 }
 [data-pet="cloud"] .cloud-headphones, [data-pet="cloud"] .cloud-eq { display: none; }
-[data-pet="cloud"] .listening .cloud-headphones {
+[data-pet="cloud"] .cloud-accessory {
+  position: absolute;
+  inset: 54px 0 auto;
+  height: 136px;
+  opacity: var(--cloud-opacity);
+}
+[data-pet="cloud"] :is(.listening, .phones) .cloud-headphones {
   display: block;
   position: absolute;
   top: 48px;
@@ -381,3 +387,9 @@
 @keyframes cloud-groove { from { rotate: -7deg; } to { rotate: 7deg; } }
 @keyframes cloud-headphones-on { from { opacity: 0; translate: 0 -12px; } 65% { translate: 0 3px; } }
 @keyframes cloud-bars { from { scale: 1 .16; } to { scale: 1 .94; } }
+[data-pet="cloud"] .cloud-clock .flip-period {
+  font-size: 6px;
+  left: -8px;
+  top: 6px;
+  opacity: 1;
+}

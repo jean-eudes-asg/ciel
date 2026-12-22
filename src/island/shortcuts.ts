@@ -7,6 +7,7 @@
 // shortcut opens it.
 
 import { Bridge, onEvent } from "../core/bridge";
+import { selectedPet } from "../pets/index";
 import type { BotEmoteName, IslandViewName } from "../core/layout";
 import { cyclePill, islandKeyAction, navigate, pillByNumber, type IslandKeyAction } from "../core/shortcuts";
 import { Sound } from "../core/sound";
@@ -17,6 +18,7 @@ const CLAUDE_DESKTOP_ID = "agent_claude-desktop";
 
 /** What the shortcuts need from the island. */
 export interface ShortcutHost {
+  applySettings?(): void;
   alert(view: IslandViewName): void;
   setView(view: IslandViewName): void;
   collapse(): void;
@@ -134,6 +136,12 @@ export function runGlobalShortcut(host: ShortcutHost, action: string, resume: ()
       host.flyOutOrHome();
       break;
 
+    case "petToggle":
+      if (State.petVisible) void Bridge.petHome();
+      else if (selectedPet(State.settings.pet)) void Bridge.petToggle();
+      else void Bridge.openSettingsWindow("pets");
+      break;
+
     // Every microphone at once; the folded island says so while they are off.
     case "micToggle":
       void Bridge.micToggle().then((muted) => {
@@ -223,6 +231,10 @@ function inTextField(target: EventTarget | null): boolean {
 }
 
 export function registerShortcutHandlers(host: ShortcutHost, resume: () => void) {
+  void onEvent<boolean>("pet-visible", (visible) => {
+    State.petVisible = visible;
+    host.applySettings?.();
+  });
   void onEvent<string>("shortcut", (action) => runGlobalShortcut(host, action, resume));
 
   // Capture phase: the chat field stops its own key events from bubbling.

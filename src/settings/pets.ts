@@ -1,16 +1,66 @@
-import { petOptions, setPetOption } from "../core/pet-options";
+import { dailySwitch, petOptions, setPetOption } from "../core/pet-options";
 import type { Settings } from "../core/state";
 import { t } from "../i18n/i18n";
-import { pets } from "../pets/index";
+import { hasPortrait, pets, selectedPet, portrait } from "../pets/index";
+import { displayKeys, effective, SHORTCUTS } from "../core/shortcuts";
 import type { PetDefinition, PetOptions } from "../pets/types";
 import { h } from "../views/dom";
 import { colorDot } from "./colors";
 import { toggle } from "./parts";
 
 function picture(pet: PetDefinition, options: PetOptions) {
-  const canvas = pet.preview(options);
+  let canvas: HTMLCanvasElement;
+  if (pet.id === "cloud" && options.accessory !== "none") {
+    canvas = h("canvas", { width: 234, height: 196 });
+    const c = canvas.getContext("2d")!;
+    c.translate(117, 99);
+    portrait(pet.id, options, true).draw(c, { t: 0, reduced: true });
+  } else canvas = pet.preview(options);
+  canvas.style.opacity = String(Number(options.opacity ?? 100) / 100);
   canvas.setAttribute("aria-hidden", "true");
   return canvas;
+}
+
+// Only animate the card being explored. Stopping leaves the static preview
+// in place and releases its articulated parts when the card is removed.
+function animateCard(card: HTMLElement, pet: PetDefinition, settings: () => Settings) {
+  let pending = 0;
+  let original: HTMLCanvasElement | null = null;
+  let canvas: HTMLCanvasElement | undefined;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  function stop() {
+    cancelAnimationFrame(pending);
+    pending = 0;
+    if (original && canvas?.isConnected) canvas.replaceWith(original);
+    original = null;
+  }
+  function start() {
+    if (pending || reduced?.matches) return;
+    original = card.querySelector("canvas");
+    if (!original) return;
+    const options = petOptions(pet, settings());
+    const art = portrait(pet.id, options, true);
+    const picture = canvas = h("canvas", { width: 234, height: 196, "aria-hidden": "true" });
+    picture.style.opacity = original.style.opacity;
+    original.replaceWith(picture);
+    const c = picture.getContext("2d")!;
+    const start = performance.now();
+    function tick(now: number) {
+      if (!picture.isConnected || reduced?.matches || now - start > 3000) return stop();
+      c.resetTransform();
+      c.clearRect(0, 0, 234, 196);
+      c.save();
+      c.translate(117, 99);
+      art.draw(c, { t: (now - start) / 1000, hover: true, walking: true, growth: (now - start) / 3000 });
+      c.restore();
+      pending = requestAnimationFrame(tick);
+    }
+    pending = requestAnimationFrame(tick);
+  }
+  card.addEventListener("pointerenter", start);
+  card.addEventListener("focus", start);
+  card.addEventListener("pointerleave", stop);
+  card.addEventListener("blur", stop);
 }
 
 function row(label: string, ...controls: HTMLElement[]) {
@@ -72,7 +122,7 @@ function optionRows(pet: PetDefinition, settings: () => Settings, save: () => vo
   });
 }
 
-export function petsPage(settings: () => Settings, save: () => void, supported: boolean) {
+export function petsPage(settings: () => Settings, save: () => void, supported: boolean, signal?: AbortSignal) {
   const cards = h("div", { class: "pet-choices pet-cards", role: "group", "aria-label": t("Choose a pet") });
   const details = h("div", { class: "pet-details" });
   function select(pet: PetDefinition | undefined, card: HTMLElement) {
@@ -92,7 +142,11 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
       behavior("petMusicMeter", t("Use system audio for the equalizer"))));
   }
 
-  const selected = pets.find(pet => pet.id === settings().pet);
+  const selected = selectedPet(settings().pet);
+  const daily = settings().pet === "daily";
+  const schedule = dailySwitch(selectDaily);
+  signal?.addEventListener("abort", () => schedule(false), { once: true });
+  const buttons = new Map<string, HTMLElement>();
   for (const pet of [undefined, ...pets]) {
     const card = h("button", { type: "button", disabled: !supported, "aria-pressed": "false" },
       pet ? picture(pet, petOptions(pet, settings())) : h("span", { class: "pet-none", "aria-hidden": "true" }),
@@ -100,17 +154,43 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
     card.onclick = () => {
       if (!supported) return;
       settings().pet = pet?.id ?? "";
+      schedule(false);
       select(pet, card);
       save();
     };
     cards.append(card);
-    if (pet === selected) select(pet, card);
+    if (pet) {
+      buttons.set(pet.id, card);
+      if (supported && hasPortrait(pet.id)) animateCard(card, pet, settings);
+    }
+    if (!daily && pet === selected) select(pet, card);
   }
+  const shuffle = h("button", { type: "button", disabled: !supported, "aria-pressed": "false" },
+    h("span", { class: "pet-daily", "aria-hidden": "true", text: "✦" }), t("Pet of the day"));
+  function selectDaily() {
+    schedule(supported && !signal?.aborted);
+    const today = selectedPet("daily")!;
+    select(today, buttons.get(today.id)!);
+    buttons.get(today.id)!.setAttribute("aria-pressed", "false");
+    shuffle.setAttribute("aria-pressed", "true");
+  }
+  shuffle.onclick = () => {
+    if (!supported) return;
+    settings().pet = "daily";
+    selectDaily();
+    save();
+  };
+  cards.append(shuffle);
+  if (daily) selectDaily();
+  const binding = effective(SHORTCUTS.find(s => s.id === "petToggle")!, settings().shortcuts);
   return [
     h("section", {}, h("h2", { text: t("Choose a pet") }), cards,
       h("div", { class: "hint", text: supported
         ? t("Drag your pet to move it. Flick it toward an edge to snap it there. Click to open the island.")
-        : t("Pets are unavailable on Wayland with layer-shell.") })),
+        : t("Pets are unavailable on Wayland with layer-shell.") }),
+      supported && binding.enabled && binding.keys
+        ? h("div", { class: "hint" }, t("Show or hide the pet"), " ", h("kbd", { text: displayKeys(binding.keys) }))
+        : null),
     details,
   ];
 }

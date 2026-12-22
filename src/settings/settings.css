@@ -472,7 +472,7 @@ button.keycap {
 
 .pet-details { display: contents; }
 .pet-cards {
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(108px, 18%), 1fr));
   flex: none;
   max-width: none;
   gap: 10px;
@@ -483,11 +483,20 @@ button.keycap {
   font-size: 14px;
   border-radius: 14px;
 }
-.pet-cards canvas { width: 88px; height: 54px; object-fit: contain; }
+.pet-cards canvas { width: 88px; height: 65px; object-fit: contain; }
+.pet-daily {
+  display: grid;
+  place-items: center;
+  height: 65px;
+  font-size: 44px;
+  line-height: 1;
+  color: #9984e8;
+  text-shadow: 10px -9px 0 #b9d4fc, -5px 4px 0 #ffd592;
+}
 .pet-none {
   width: 32px;
   height: 32px;
-  margin-block: 11px;
+  margin-block: 16.5px;
   border: 2px solid currentColor;
   border-radius: 50%;
   background: linear-gradient(45deg, transparent 47%, currentColor 48% 52%, transparent 53%);

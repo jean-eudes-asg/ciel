@@ -2,6 +2,8 @@
 // colours and wording are copied from the Swift views so both platforms read
 // identically.
 
+import { CLICK_GUARD_MS } from "../core/approval";
+import { selectedPet } from "../pets/index";
 import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";
 import { Ticker } from "./ticker";
@@ -46,7 +48,7 @@ export interface ViewActions {
   /** Folds a waiting card to the compact island without answering it. */
   foldApproval(): void;
   setFocus(id: string, sessionId?: string): void;
-  openTerminal(): void;
+  openTerminal(session?: Pick<AgentTask, "id" | "sessionId" | "sessionCwd">): void;
   /** The ↗ button: opens whatever the focused pill points at. */
   openTarget(): void;
   openUrl(url: string): void;
@@ -170,6 +172,9 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const clockSlot = h("div", { class: "header-clock" }, headerClock.el);
   let stopClock: (() => void) | null = null;
 
+  const petBtn = h("button", {
+    onclick: () => void (State.petVisible ? Bridge.petHome() : Bridge.petToggle()),
+  }, svg(ICONS.pet, 15, { evenOdd: true }));
   const openCiel = tl("Open Ciel");
   const cielBtn = h("button", {
     title: openCiel, "aria-label": openCiel, onclick: () => void Bridge.openSettingsWindow("home"),
@@ -211,7 +216,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
     { id: "header" },
     tabsRow,
     clockSlot,
-    h("div", { class: "header-actions" }, planPills, cielBtn),
+    h("div", { class: "header-actions" }, planPills, petBtn, cielBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
 
@@ -249,6 +254,10 @@ export function buildHeader(actions: ViewActions): ViewHost {
         tabsRow.dataset.order = key;
         tabsRow.replaceChildren(...order.map((id) => tabEls[id]));
       }
+      petBtn.hidden = !State.petVisible && !selectedPet(State.settings.pet);
+      petBtn.title = State.petVisible ? t("Call the pet home") : t("Show the pet");
+      petBtn.setAttribute("aria-label", petBtn.title);
+      petBtn.classList.toggle("on", State.petVisible);
       syncPlanPills();
       el.style.opacity = v === "confused" ? "0" : "1";
 
@@ -759,9 +768,6 @@ function lighten(hex: string, amount: number): string {
 }
 
 // ── Approval ──────────────────────────────────────────────────────────────────
-
-/** How long a fresh permission card ignores clicks on its buttons. */
-const CLICK_GUARD_MS = 600;
 
 /**
  * The ⌃ in the corner of a waiting card: folds the island to its compact size

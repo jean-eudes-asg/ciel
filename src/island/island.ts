@@ -4,7 +4,7 @@
 import { Tracked, Spring, clamp } from "../core/anim";
 import { applyTheme, onWhite } from "../core/theme";
 import { buildReplyBubble, type ReplyBubble } from "./reply";
-import { Bridge, IS_TAURI, onDragDrop, onEvent } from "../core/bridge";
+import { Bridge, emitToWindow, IS_TAURI, onDragDrop, onEvent } from "../core/bridge";
 import {
   EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W, ISLET_GAP, SKY_COMPACT_W, SKY_DOT, SKY_EXPANDED_CORNER, SKY_GAP,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
@@ -32,9 +32,10 @@ import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
 import { islandHover, isAside, type IslandHover } from "./step-aside";
 import { FloatingIsland, PAD as PET_PAD, petGaze, placement, type Point } from "./floating";
-import { pets } from "../pets/index";
+import { selectedPet } from "../pets/index";
+import { focusGrowth } from "../core/pet-focus";
 import type { Pet, PetDefinition, PetFrame, PetOptions } from "../pets/types";
-import { petOptions } from "../core/pet-options";
+import { petOptions, dailySwitch } from "../core/pet-options";
 import { skyOf, stale } from "../core/weather";
 import { Sessions } from "../core/sessions";
 import { moodName } from "../core/mood";
@@ -67,6 +68,8 @@ const ASIDE_SLIDE_MS = 150;
 
 const modeOrder = (m: IslandMode) => (m === "hidden" ? 0 : m === "compact" ? 1 : 2);
 
+export type PetCue = "squint" | "returning" | "blink" | "plip" | "splash" | "slurp" | "patter" | "phew" | "gulp";
+
 export class Island {
   readonly fsm = new IslandStateMachine();
   /** Ciel on the desktop: his life cycle and the drag out of the island. */
@@ -83,6 +86,20 @@ export class Island {
   private miniGrid!: HTMLElement;
   private planRings!: PlanRings;
   private flowStrip!: FlowStrip;
+  onPetAudio?: () => void;
+  onPetActivity?: (finished: boolean) => void;
+  get petAudio() { return this.flowStrip.audio; }
+
+  private glance?: { x: number; y: number; until: number };
+  petLanded([x, y]: [number, number]) {
+    if (State.mode === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    this.glance = { x: x + this.panelWidth / 2, y, until: performance.now() + 620 };
+    this.ensureRunning();
+  }
+
+  private visited(id: string, sessionId?: string | null) {
+    if (State.petVisible && sessionId != null) void emitToWindow("pet", "pet-visited", id + ":" + sessionId);
+  }
   private notes!: NotificationCard;
   private countdown!: HTMLElement;
   private clock!: HTMLElement;
@@ -135,6 +152,7 @@ export class Island {
   private drawings = new Map<PetDefinition, Pet>();
   private options: PetOptions = {};
   private petTime = new Date();
+  private daily = dailySwitch(() => this.applySettings());
   private playing = false;
   private bands: number[] = [];
   private attention: PetFrame["attention"] = "idle";
@@ -317,14 +335,16 @@ export class Island {
       foldApproval: () => this.foldApproval(),
       setFocus: (id, sessionId) => {
         State.setFocus(id, sessionId);
+        this.visited(id, sessionId);
         Sound.play("blip");
         // A pill with a waiting request opens on its card: going back to it
         // after looking at another pill brings the card up again.
         const req = State.pendingApproval;
         if (req?.pillId === id && (sessionId === undefined || req.sessionId === sessionId)) this.setView(req.questions ? "question" : "approval");
       },
-      openTerminal: () => {
-        const task = State.focusTask;
+      openTerminal: (session) => {
+        const task = session ?? State.focusTask;
+        if (task) this.visited(task.id, task.sessionId);
         // Sessions from the Claude desktop app live there, not in a terminal.
         if (task?.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else void Bridge.openSession(task?.sessionId ?? null, task?.sessionCwd ?? null);
@@ -341,6 +361,7 @@ export class Island {
           integration_notion: "https://notion.so",
           integration_calcom: "https://app.cal.com/bookings",
         };
+        if (task.sessionId) this.visited(task.id, task.sessionId);
         if (task.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else if (task.id === "integration_claude" || task.sessionId) {
           void Bridge.openSession(task.sessionId ?? null, task.sessionCwd ?? null);
@@ -404,6 +425,7 @@ export class Island {
     this.miniGrid = h("div", { id: "mini-grid" });
     this.planRings = buildPlanRings();
     this.flowStrip = buildFlowStrip(() => this.onOverlayChange());
+    this.flowStrip.onAudioChange = () => this.onPetAudio?.();
     this.notes = buildNotificationCard(
       () => this.onOverlayChange(),
       () => {
@@ -673,6 +695,28 @@ export class Island {
     this.fsm.pinned = false;
     // The countdown the pin held back starts now, if the mouse is elsewhere.
     if (!this.wasInIsland) this.fsm.mouseLeft();
+  }
+
+  petCue(cue: PetCue) {
+    if (cue === "gulp" || cue === "phew" || cue === "plip" || cue === "splash" || cue === "slurp" || cue === "patter") {
+      if (cue === "phew") Sound.play("yawn", 1.65);
+      else Sound.play(cue);
+      // Braking can wake the audio context while the island is asleep.
+      if (!this.running) window.setTimeout(() => { if (!this.running) Sound.idle(); }, 400);
+      return;
+    }
+    if (State.paused) return;
+    if (State.mode === "hidden") this.revealSilently();
+    if (cue === "squint") this.engine.triggerEmote("squint", 0.34);
+    if (cue === "blink") {
+      this.engine.blink();
+      // The smiling eyes are arcs, so let the eyelids close first.
+      window.setTimeout(() => {
+        this.engine.triggerEmote("happy", 0.7);
+        this.ensureRunning();
+      }, 140);
+    }
+    this.ensureRunning();
   }
 
   // ── Keyboard shortcuts (island/shortcuts.ts) ────────────────────────────────
@@ -1428,6 +1472,7 @@ export class Island {
     this.botCy.step(dt);
     this.botSize.step(dt);
 
+    if (this.glance && (State.mode === "hidden" || nowMs >= this.glance.until)) this.glance = undefined;
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     if (greetingActive) {
       const gctx = this.greetingCanvas.getContext("2d");
@@ -1444,6 +1489,7 @@ export class Island {
         weather: w && !stale(w, this.petTime.getTime()) ? { sky: skyOf(w.now.code), isDay: w.now.isDay } : null,
         playing: this.playing, bands: this.bands, attention: this.attention, status: this.status,
         timer: this.islandEl.dataset.standby === "timer",
+        growth: focusGrowth(Tools.timers, this.petTime.getTime()),
         velocity: { ...f.velocity }, dragging: f.dragging, flying: f.flying, strolling: f.drifting,
         landed: !!flying && !f.flying, look: this.petLook, hovered: this.wasInIsland && !f.active,
         reduced: this.reduced.matches, devicePixelRatio: window.devicePixelRatio || 1, options: this.options,
@@ -1477,7 +1523,7 @@ export class Island {
       ? settling
       : settling ||
         !this.botCx.settled || !this.botCy.settled || !this.botSize.settled ||
-        greetingActive || (this.standby ? petBusy : this.engine.busy) || UploadSeq.isActive || viewAnimating;
+        greetingActive || !!this.glance || (this.standby ? petBusy : this.engine.busy) || UploadSeq.isActive || viewAnimating;
 
     if (busy || moving || f?.drifting) {
       requestAnimationFrame(this.frame);
@@ -1589,11 +1635,11 @@ export class Island {
   private lookX(): number {
     const rect = this.islandRect();
     const botScreenX = rect.x + this.botCx.value;
-    return Math.tanh((State.mouse.x - botScreenX) / 260);
+    return Math.tanh(((this.glance ?? State.mouse).x - botScreenX) / 260);
   }
 
   private lookY(): number {
-    return -Math.tanh((State.mouse.y - this.islandRect().y - this.botCy.value) / 200);
+    return -Math.tanh(((this.glance ?? State.mouse).y - this.islandRect().y - this.botCy.value) / 200);
   }
 
   private updateCountdown(nowMs: number) {
@@ -1803,6 +1849,13 @@ export class Island {
       const module = await definition.load();
       if (this.selectedPet !== definition || this.pet) return;
       drawing = module.create();
+      // Retain the current drawing through a trip to the desktop. Do not
+      // retain every high-resolution canvas after a gallery tour.
+      if (this.drawings.size >= 2) {
+        const oldest = this.drawings.keys().next().value!;
+        this.drawings.get(oldest)?.dispose?.();
+        this.drawings.delete(oldest);
+      }
       this.drawings.set(definition, drawing);
     }
     this.pet = drawing;
@@ -1819,7 +1872,8 @@ export class Island {
     setClockFormat(State.settings.clockFormat);
     applyTheme(State.settings.islandTheme ?? "black");
     // A change of shape is animated like any other change of size.
-    const selected = this.floatingSupported ? pets.find(p => p.id === State.settings.pet) : undefined;
+    this.daily(State.settings.pet === "daily" && !State.petVisible);
+    const selected = !State.petVisible && this.floatingSupported ? selectedPet(State.settings.pet) : undefined;
     this.fsm.openOnHover = selected ? State.settings.petOpenOnHover : State.settings.openOnHover;
     if (!this.fsm.openOnHover) window.clearTimeout(this.floatHover);
     const shape = selected ? "floating" : State.settings.islandShape ?? "notch";

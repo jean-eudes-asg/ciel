@@ -1,10 +1,9 @@
+import { adorn } from "../accessories";
+import { petWidgets } from "../widgets";
 import "./cloud.css";
 import type { Pet, PetFrame } from "../types";
-import { weatherIcon } from "../../tools/weather-icon";
 import { renderCloud, type CloudShape } from "../../cloud/render-cloud";
 import { clamp, Spring } from "../../core/anim";
-import { buildFlipClock } from "../../views/flipclock";
-import { tl } from "../../i18n/i18n";
 import { h } from "../../views/dom";
 import { Wind } from "./wind";
 
@@ -22,25 +21,23 @@ class StandbyCloud implements Pet {
   private wind = new Wind();
   private shadow = h("canvas", { class: "cloud-shadow", width: 248, height: 160, "aria-hidden": "true" });
   private body = h("div", { class: "cloud-body" });
-  private sky = h("div", { class: "cloud-sky" });
+  private widgets = petWidgets("cloud");
+  dispose = this.widgets.dispose;
+  private sky = this.widgets.sky;
   private face = h("div", { class: "cloud-face" }, h("i"), h("b"), h("i"));
-  private minute: Date | undefined;
   private playing = false;
   private strolling = false;
   private levels: readonly number[] = [];
   private bars = Array.from({ length: 9 }, () => h("i"));
   private headphones = h("div", { class: "cloud-headphones" }, h("i"), h("i"));
   private equalizer = h("div", { class: "cloud-eq" }, ...this.bars);
-  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer);
+  private accessory = h("canvas", { class: "cloud-accessory", width: 448, height: 272 });
+  private outfit = "";
+  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer, this.accessory);
   private shape: CloudShape = "classic";
   private color = "";
-  private clock = buildFlipClock("cloud-clock");
-  private count = h("span", { class: "cloud-badge", "aria-label": tl("Notifications") });
-  private thought = h("div", { class: "cloud-drop cloud-thought" }, this.count);
-  private time = h("div", { class: "cloud-drop cloud-time", dir: "ltr" }, this.clock.el);
-  private status = h("span", { class: "cloud-status" });
   readonly el = h("div", {},
-    this.wind.el, this.pet, this.thought, this.time, this.status);
+    this.wind.el, this.pet, this.widgets.thought, this.widgets.time, this.widgets.status);
 
   constructor() {
     this.body.addEventListener("animationend", () => this.el.classList.remove("reacting"));
@@ -70,7 +67,17 @@ class StandbyCloud implements Pet {
     }
   }
 
-  private sync({ now, options, count, weather, status, timer }: PetFrame) {
+  private sync(frame: PetFrame) {
+    const { options } = frame;
+    const outfit = String(options.accessory) + frame.playing;
+    if (this.outfit !== outfit) {
+      this.outfit = outfit;
+      this.pet.classList.toggle("phones", options.accessory === "phones");
+      const c = this.accessory.getContext("2d")!;
+      c.setTransform(2, 0, 0, 2, 224, 136);
+      c.clearRect(-112, -68, 224, 136);
+      adorn(c, options, false, 72, 15, frame.playing);
+    }
     const color = String(options.color);
     const shape = options.shape as CloudShape;
     if (this.shape !== shape || this.color !== color) {
@@ -82,10 +89,9 @@ class StandbyCloud implements Pet {
 
       this.el.style.setProperty("--cloud-tint", color);
       const small = renderCloud(0, shape, color, 1);
-      this.thought.replaceChildren(small, this.count);
       const clockBody = h("canvas", { width: small.width, height: small.height });
       clockBody.getContext("2d")!.drawImage(small, 0, 0);
-      this.time.replaceChildren(clockBody, this.clock.el);
+      this.widgets.decorate(small, clockBody);
 
       // Draw only the shadow, once for this silhouette.
       const ctx = this.shadow.getContext("2d")!;
@@ -97,37 +103,7 @@ class StandbyCloud implements Pet {
       ctx.drawImage(small, 12 - this.shadow.width, 12);
     }
     this.el.style.setProperty("--cloud-opacity", String(Number(options.opacity) / 100));
-    this.syncSky(weather);
-    if (now !== this.minute) {
-      this.minute = now;
-      this.clock.set(now);
-    }
-    if (this.status.textContent !== status) this.status.textContent = status;
-    this.el.classList.toggle("has-label", !!status || timer);
-    if (this.count.textContent !== String(count)) {
-      this.react();
-      if (count && this.count.textContent && !this.reduced) {
-        this.count.animate({ transform: ["scale(1)", "scale(1.18)", "scale(1)"] }, 380);
-      }
-      this.count.textContent = String(count);
-      this.count.classList.toggle("waiting", count > 0);
-    }
-  }
-
-  private syncSky(now: PetFrame["weather"]) {
-    const sky = now?.sky ?? "";
-    const night = now && !now.isDay ? "yes" : "no";
-    if (sky === this.el.dataset.sky && night === this.el.dataset.night) return;
-    this.react();
-    this.el.dataset.sky = sky;
-    this.el.dataset.night = night;
-    this.sky.replaceChildren();
-    if (!sky || !now) return;
-    this.sky.append(weatherIcon(sky, now.isDay, 74));
-    const drops = sky === "drizzle" ? 3 : ["rain", "snow", "storm"].includes(sky) ? 6 : 0;
-    for (let i = 0; i < drops; i++) {
-      this.sky.append(h("i", { style: `left:${25 + i * 9}px;animation-delay:-${i * 0.37}s` }));
-    }
+    this.widgets.sync(this.el, frame, () => this.react());
   }
 
   private land() {
@@ -158,8 +134,9 @@ class StandbyCloud implements Pet {
       this.nod.set(0);
       this.lift.set(0);
     } else {
-      this.turn.target = clamp(x * 12 + velocity.x / (strolling ? 5 : 110), -12, 12);
-      this.nod.target = clamp(y * 8 - velocity.y / (strolling ? 6 : 175), -8, 8);
+      const energy = frame.options.personality === "playful" ? 1.4 : frame.options.personality === "calm" ? .55 : 1;
+      this.turn.target = clamp(x * 12 * energy + velocity.x / (strolling ? 5 : 110), -12, 12);
+      this.nod.target = clamp(y * 8 * energy - velocity.y / (strolling ? 6 : 175), -8, 8);
       this.lift.target = dragging || flying ? 1 : 0;
     }
     this.wind.step(dt, velocity, this.color, this.reduced);
@@ -180,8 +157,8 @@ class StandbyCloud implements Pet {
     const lift = this.lift.settled ? this.lift.target : this.lift.value;
     const roll = this.turn.value * lift;
     const pitch = this.nod.value * lift;
-    this.thought.style.transform = `translate(${-roll * .9}px,${pitch}px)`;
-    this.time.style.transform = `translate(${-roll * .55}px,${pitch * .65}px)`;
+    this.widgets.thought.style.transform = `translate(${-roll * .9}px,${pitch}px)`;
+    this.widgets.time.style.transform = `translate(${-roll * .55}px,${pitch * .65}px)`;
     this.sky.style.transform = `translate(${-roll * 0.55}px,${pitch * 0.6}px)`;
     this.el.style.transform = !lift ? "" : `translateY(${-5 * lift}px)
       perspective(550px) rotateZ(${roll * 0.75}deg) rotateX(${pitch * 1.9}deg) rotateY(${roll}deg)

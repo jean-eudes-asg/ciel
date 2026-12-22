@@ -2151,10 +2151,10 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
-    renderNotch: async (page, container) => {
+    renderNotch: async (page, container, signal) => {
       notchPage = page;
       root = container;
-      await render();
+      await render(signal);
     },
     renderSetup: (container, ctx) => renderSetup(container, ctx, setupHost),
     setupProgress: () => setupProgress(settings),
@@ -2273,7 +2273,7 @@ function windowSection(): HTMLElement {
 let notchPage: PageId = "general";
 
 /** Reads what the sections of the Notch page show and draws them. */
-async function render() {
+async function render(signal: AbortSignal) {
   const status = (await Bridge.hooksStatus()) ?? {
     installed: false, planRelayInstalled: false, settingsPath: "", hookPath: "", hookReady: false,
   };
@@ -2321,13 +2321,14 @@ async function render() {
     })
     : [];
 
+  if (signal.aborted) return;
   declaredViews.length = 0;
   localRedraw = null;
   shortcutsListener = null;
   clear(root);
   const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
     general: () => [windowSection(), generalSection()],
-    pets: () => petsPage(() => settings, save, floatingSupported),
+    pets: () => petsPage(() => settings, save, floatingSupported, signal),
     screensaver: () => [screensaverSection()],
     updates: () => [
       updatesSection({

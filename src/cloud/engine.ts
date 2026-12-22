@@ -112,7 +112,7 @@ export const STATE_SOUND: Partial<Record<BotStateName, string>> = {
 
 const EMOTE_EYE: Record<BotEmoteName, EyeShape> = {
   love: "heart", surprised: "dot", proud: "star", wink: "wink",
-  yawn: "tired", happy: "happy", annoyed: "line",
+  yawn: "tired", happy: "happy", annoyed: "line", squint: "flat",
 };
 
 // ── Small helpers ─────────────────────────────────────────────────────────────
@@ -489,6 +489,9 @@ export class BotEngine {
         break;
       case "happy":
         this.anim("blush", [[0.6, 200, Ease.out], [0, 600, Ease.inOut]]);
+        break;
+      case "squint":
+        this.anim("sy", [[0.93, 90, Ease.inOut], [0.93, duration * 1000 - 90, Ease.lin], [1, 120, Ease.out]]);
         break;
       case "annoyed":
         this.eyeOverride = "line";

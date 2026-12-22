@@ -10,6 +10,7 @@ import { PreferenceWriter } from "./preference-changes";
 import { t } from "../i18n/i18n";
 import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
+import type { Frame as PetFrame, Point } from "../pet/view";
 import type { SpotifyState } from "./spotify";
 import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
@@ -69,6 +70,7 @@ export interface BootInfo {
   /** Ciel sees a press anywhere on screen (Windows, X11), not on Wayland. */
   clicksOutside: boolean;
   floatingSupported: boolean;
+  petVisible: boolean;
 }
 
 let preferences: PreferenceWriter<Settings> | undefined;
@@ -93,6 +95,10 @@ export function receivePreferences(snapshot: Settings | FloatingPreferences): Se
   // Older snapshots stored the first pet as a third island shape.
   return preferenceWriter().receive(snapshot.islandShape === "floating"
     ? { ...snapshot, islandShape: "notch", pet: "cloud" } : snapshot);
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
 export const Bridge = {
@@ -269,6 +275,16 @@ export const Bridge = {
   recapSavePng: (data: string, week: string) => callOrThrow<string>("recap_save_png", { data, week }),
   /** Opens the folder of the image saved last. */
   recapRevealSaved: () => call<void>("recap_reveal_saved"),
+
+  petToggle: () => call<void>("pet_toggle", { reducedMotion: prefersReducedMotion() }),
+  petHome: () => call<void>("pet_toggle", { reducedMotion: prefersReducedMotion(), home: true }),
+  petActivity: (finished: boolean, waiting: string | null) => call<void>("pet_activity", { finished, waiting }),
+  petFrame: () => call<PetFrame>("pet_frame", { reducedMotion: prefersReducedMotion() }),
+  petHover: (over: boolean) => call<void>("pet_hover", { over }),
+  petApproval: (shown: boolean) => call<void>("pet_approval", { shown }),
+  petPanel: (open: boolean) => call<void>("pet_panel", { open }),
+  petPointer: (phase: "start" | "move" | "end" | "cancel", point: Point, absolute: boolean, ms: number) =>
+    call<void>("pet_pointer", { phase, point, absolute, ms }),
 
   // ── Ciel on the desktop (src-tauri/src/desktop.rs) ───────────────────────
   desktopInfo: () => call<DesktopInfo>("desktop_cloud_info"),

@@ -245,6 +245,7 @@ export interface Settings {
     onDesktop: boolean;
     spot: { x: number; y: number; space: string } | null;
   };
+  petSpot?: { x: number; y: number; space: string; display: string } | null;
   /**
    * The Finance pill's folder (expenses.csv + settings.json): a full path, or
    * "" for `<Ciel's config dir>/finance` (src-tauri/src/finance.rs).
@@ -454,6 +455,7 @@ class AppState {
    * there — so the island's own Ciel is hidden (AppState.cloudOnDesktop).
    */
   cloudOnDesktop = false;
+  petVisible = false;
 
   lastActivity = performance.now();
 

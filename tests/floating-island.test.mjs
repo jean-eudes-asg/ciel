@@ -473,8 +473,11 @@ test("floating island", async t => {
   await t.test("the header face opens Ciel home and follows the interface language", async () => {
     const { el } = island.header;
     const actions = el.querySelector(".header-actions");
-    const [plans, face] = actions.children;
-    assert.equal(actions.children.length, 2);
+    const [plans, companion, face] = actions.children;
+    assert.equal(actions.children.length, 3);
+    assert.equal(companion.getAttribute("aria-label"), "Show the pet");
+    companion.fire("click");
+    assert.equal(sent("pet_toggle").length, 1);
     assert.ok(plans.classList.contains("plan-pills"));
     for (const lang of LANGUAGE_CODES) {
       await setLanguage(lang);
@@ -645,6 +648,45 @@ test("floating island", async t => {
     }
   });
 
+  await t.test("detaching leaves one regular island and returning restores the pinned pet", async () => {
+    const store = new Map();
+    const previous = globalThis.localStorage;
+    globalThis.localStorage = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
+    try {
+      State.settings.pet = "noir";
+      island.applySettings();
+      await pets.find(p => p.id === "noir").load();
+      await island.refreshScreens();
+      settle();
+      pin.fire("click");
+      settle();
+      assert.equal(island.floating.pinned, true);
+      const spot = { ...island.floating.spot };
+      const drawing = island.pet;
+      State.petVisible = true;
+      island.applySettings();
+      // The regular island continues to breathe while the pet is away.
+      frames.shift()(performance.now());
+      assert.equal(island.islandEl.dataset.shape, "notch");
+      assert.equal(island.floating, null);
+      assert.equal(island.pet, undefined);
+      State.petVisible = false;
+      island.applySettings();
+      await island.refreshScreens();
+      settle();
+      assert.equal(island.pet === drawing, true);
+      assert.equal(island.floating.pinned, true);
+      assert.deepEqual(island.floating.spot, spot);
+    } finally {
+      State.petVisible = false;
+      State.settings.pet = "cloud";
+      globalThis.localStorage = previous;
+      island.applySettings();
+      await island.refreshScreens();
+      settle();
+    }
+  });
+
   await t.test("the selected island shape returns when the pet is turned off", () => {
     State.settings.islandShape = "sky";
     State.settings.openOnHover = true;
@@ -670,8 +712,13 @@ test("floating island", async t => {
     assert.equal(island.floating, null);
     assert.equal(island.pet, undefined);
     assert.equal(State.settings.pet, "future-pet");
+    island.header.sync();
+    const toggle = island.header.el.querySelector(".header-actions").children.at(-2);
+    assert.equal(toggle.hidden, true);
     State.settings.pet = "cloud";
     island.applySettings();
+    island.header.sync();
+    assert.equal(toggle.hidden, false);
   });
 
   await t.test("layer-shell falls back to the notch without overwriting the saved shape", () => {

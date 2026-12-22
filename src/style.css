@@ -1616,6 +1616,7 @@ body {
   padding-right: 16px;
 }
 
+.header-actions button[hidden] { display: none; }
 .header-actions button {
   border: 0;
   background: transparent;
@@ -7004,6 +7005,12 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   background: transparent;
   color: #162f58;
   --fg: 22 47 88;
+}
+#standby-pet:has([data-pet="friends"]) #island-live {
+  top: 68%;
+  background: #f3f9fff2;
+  padding-inline: 7px;
+  border-radius: 12px;
 }
 #standby-pet .live-text {
   overflow: hidden;

@@ -65,15 +65,19 @@ static ICONS_EPOCH: AtomicU64 = AtomicU64::new(0);
 static AUTO_HIDE: AtomicBool = AtomicBool::new(false);
 /// An app's menu from the dock is open: the bar under it stays.
 static MENU: AtomicBool = AtomicBool::new(false);
-/// What holds a bar up: the pointer on it, or a reveal or a leave still
-/// counting down. Only the newest countdown of a bar may let it go.
+/// The seat is independent of hover and of the latest reveal/leave timer.
 struct BarHolds {
+    pet: Option<String>,
     hovering: Option<String>,
     pending: BTreeMap<String, u64>,
     generation: u64,
 }
 
 impl BarHolds {
+    fn revealed(&self, label: &str) -> bool {
+        self.pending.contains_key(label) || self.pet.as_deref() == Some(label)
+    }
+
     fn hold(&mut self, label: &str) -> u64 {
         self.generation += 1;
         self.pending.insert(label.to_string(), self.generation);
@@ -90,10 +94,74 @@ impl BarHolds {
 }
 
 static HOLDS: Mutex<BarHolds> = Mutex::new(BarHolds {
+    pet: None,
     hovering: None,
     pending: BTreeMap::new(),
     generation: 0,
 });
+static BARS: Mutex<Vec<super::Bar>> = Mutex::new(Vec::new());
+
+pub fn pet_auto_hide() -> bool {
+    AUTO_HIDE.load(Ordering::SeqCst)
+}
+
+/// A one-shot read on the worker that prepares a stroll. With the dock
+/// turned off there is no DockChanged listener keeping the cache fresh.
+pub fn pet_fullscreen(displays: &[crate::desktop::logic::Display]) -> Vec<crate::desktop::logic::Rect> {
+    if gnome_ext::gnome() {
+        let corners = if ON.load(Ordering::SeqCst) {
+            Some(FULLSCREEN.lock().unwrap().clone())
+        } else {
+            gnome_ext::dock_apps().and_then(|s| serde_json::from_str::<ShellApps>(&s).ok()).map(|s| s.fullscreen)
+        };
+        if let Some(corners) = corners {
+            return displays.iter().filter(|d| {
+                corners.contains(&(d.frame.x as i32, d.frame.y as i32))
+                    || corners.contains(&((d.frame.x / d.scale) as i32, (d.frame.y / d.scale) as i32))
+            }).map(|d| d.frame).collect();
+        }
+    }
+    if platform::global_shortcuts_blocked() == Some("wayland") {
+        // XWayland cannot tell us which native window is in front.
+        return displays.iter().map(|d| d.frame).collect();
+    }
+    let Some((x, y)) = fullscreen_x11() else { return Vec::new() };
+    displays.iter().filter(|d| d.frame.contains((x, y))).map(|d| d.frame).collect()
+}
+
+fn fullscreen_x11() -> Option<(f64, f64)> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let atom = |name: &[u8]| conn.intern_atom(true, name).ok()?.reply().ok().map(|a| a.atom);
+    let active = conn.get_property(false, root, atom(b"_NET_ACTIVE_WINDOW")?, AtomEnum::WINDOW, 0, 1)
+        .ok()?.reply().ok()?.value32()?.next()?;
+    let fullscreen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
+    let state = conn.get_property(false, active, atom(b"_NET_WM_STATE")?, AtomEnum::ATOM, 0, 128).ok()?.reply().ok()?;
+    if !state.value32()?.any(|a| a == fullscreen) { return None; }
+    let at = conn.translate_coordinates(active, root, 0, 0).ok()?.reply().ok()?;
+    Some((at.dst_x.into(), at.dst_y.into()))
+}
+
+pub fn pet_bars() -> Vec<super::Bar> {
+    let away = AWAY.lock().unwrap();
+    BARS.lock().unwrap().iter().filter(|b| !away.contains(&b.label)).cloned().collect()
+}
+
+pub fn pet_hold(label: Option<&str>) {
+    HOLDS.lock().unwrap().pet = label.map(str::to_owned);
+    if AUTO_HIDE.load(Ordering::SeqCst) { settle(); }
+}
+
+fn publish_bars(app: &AppHandle, bars: Vec<super::Bar>) {
+    let mut kept = BARS.lock().unwrap();
+    if *kept == bars { return; }
+    *kept = bars;
+    drop(kept);
+    crate::pet::dock_changed(app);
+}
+
 /// The docks slid away now.
 static AWAY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The screens with a bar as the extension was last told ("" to tell it again).
@@ -204,7 +272,12 @@ fn apply(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
     if ready && prefs.auto_hide && !auto_hide {
         crate::log::line("dock: auto-hide waits for Ciel's GNOME extension, version 6 or later");
     }
-    AUTO_HIDE.store(auto_hide, Ordering::SeqCst);
+    let was_hidden = AUTO_HIDE.swap(auto_hide, Ordering::SeqCst);
+    if !was_hidden && auto_hide {
+        // The painted rectangles can stay identical when auto-hide starts.
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::pet::dock_changed(&handle));
+    }
     // The extension may have started again: it is told the places anew.
     AREAS.lock().unwrap().clear();
     ICONS_SUPPORTED.store(ready && version.is_some_and(|v| v >= gnome_ext::ICON_GEOMETRY_VERSION), Ordering::SeqCst);
@@ -220,6 +293,7 @@ fn apply(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
     let handle = app.clone();
     if !on {
         let _ = app.run_on_main_thread(move || {
+            publish_bars(&handle, Vec::new());
             for win in docks(&handle) {
                 let _ = win.destroy();
             }
@@ -528,6 +602,7 @@ fn place_now(app: &AppHandle) {
     let fullscreen = FULLSCREEN.lock().unwrap().clone();
     let mut shown = false;
     let mut areas = Vec::new();
+    let mut bars = Vec::new();
     for (i, screen) in screens.iter().enumerate() {
         let label = dock_label(i);
         let Some(win) = app.get_webview_window(&label).or_else(|| create(app, &label)) else { continue };
@@ -536,12 +611,13 @@ fn place_now(app: &AppHandle) {
             let _ = win.hide();
             close_panel(app, false);
         } else {
-            place_on(&win, screen);
+            bars.push(place_on(&win, screen));
             areas.push(corner);
             set_away(app, &win, away_now(&label));
             shown = true;
         }
     }
+    publish_bars(app, bars);
     tell_areas(if AUTO_HIDE.load(Ordering::SeqCst) { areas } else { Vec::new() });
     for win in docks(app) {
         if !(0..screens.len()).any(|i| dock_label(i) == win.label()) {
@@ -553,7 +629,7 @@ fn place_now(app: &AppHandle) {
     show(shown);
 }
 
-fn place_on(win: &WebviewWindow, screen: &Monitor) {
+fn place_on(win: &WebviewWindow, screen: &Monitor) -> super::Bar {
     let scale = screen.scale_factor();
     let (sx, sy) = (screen.position().x, screen.position().y);
     let (sw, sh) = (screen.size().width as i32, screen.size().height as i32);
@@ -574,6 +650,7 @@ fn place_on(win: &WebviewWindow, screen: &Monitor) {
     // With auto-hide, windows take the whole screen.
     let room = if AUTO_HIDE.load(Ordering::SeqCst) { 0 } else { px(BAR_H + 2.0 * GAP) };
     platform::set_dock_strut(win, sx, sw, sy + sh, room);
+    super::Bar { label: win.label().to_owned(), left: x.into(), right: (x + bar_w).into(), top: y.into() }
 }
 
 // ── Auto-hide ─────────────────────────────────────────────────────────────────
@@ -587,7 +664,7 @@ fn away_now(label: &str) -> bool {
     let holds = HOLDS.lock().unwrap();
     stays_away(
         AUTO_HIDE.load(Ordering::SeqCst),
-        holds.pending.contains_key(label),
+        holds.revealed(label),
         holds.hovering.as_deref() == Some(label),
         // The panel a click opened, the window over Ciel's tile, an app's menu.
         !PANEL_KIND.lock().unwrap().is_empty() || *HOVER_ON.lock().unwrap() || MENU.load(Ordering::SeqCst),
@@ -1275,8 +1352,22 @@ mod tests {
     }
 
     #[test]
+    fn a_seat_survives_the_leave_timer_on_its_own_screen_only() {
+        let mut holds = BarHolds { pet: Some("dock-1".into()), hovering: None, pending: BTreeMap::new(), generation: 0 };
+        let timer = holds.hold("dock-1");
+        assert!(holds.release("dock-1", timer));
+        assert!(holds.revealed("dock-1"));
+        assert!(!holds.revealed("dock"));
+        let other = holds.hold("dock");
+        holds.pet = None;
+        assert!(!holds.revealed("dock-1"));
+        assert!(holds.revealed("dock"));
+        assert!(holds.release("dock", other));
+    }
+
+    #[test]
     fn only_the_latest_timer_can_release_a_bar_after_the_pointer_leaves() {
-        let mut holds = BarHolds { hovering: None, pending: BTreeMap::new(), generation: 0 };
+        let mut holds = BarHolds { pet: None, hovering: None, pending: BTreeMap::new(), generation: 0 };
         let old = holds.hold("dock");
         let latest = holds.hold("dock");
         assert!(!holds.release("dock", old));
