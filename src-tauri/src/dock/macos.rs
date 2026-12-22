@@ -39,3 +39,18 @@ pub fn menu(_id: Option<String>) {}
 pub fn reveal_taskbar() -> bool {
     false
 }
+
+/// No dock for the pet to sit on, hide behind or make room for.
+pub fn pet_auto_hide() -> bool {
+    false
+}
+
+pub fn pet_fullscreen(_displays: &[crate::desktop::logic::Display]) -> Vec<crate::desktop::logic::Rect> {
+    Vec::new()
+}
+
+pub fn pet_bars() -> Vec<super::Bar> {
+    Vec::new()
+}
+
+pub fn pet_hold(_label: Option<&str>) {}

@@ -393,6 +393,14 @@ pub fn make_non_activating(win: &WebviewWindow) {
 /// The poll parks itself with the island (island.rs): nothing to do.
 pub fn set_pointer_watch(_active: bool) {}
 
+/// The pointer, read once, for the pet to come to (as on Windows).
+pub fn pet_pointer_once(app: AppHandle, request: u64) {
+    crate::pet::called(&app, request, cursor_physical().map(Into::into));
+}
+
+/// Alt (Option) over the pet is not watched on macOS yet.
+pub fn watch_pet_alt(_app: AppHandle) {}
+
 /// `set_position` already places the window on the right display.
 pub fn pin_to_monitor(_win: &WebviewWindow, _x: i32, _y: i32) {}
 
@@ -459,6 +467,11 @@ pub fn set_layer_overlay(_win: &WebviewWindow, _on: bool) {}
 
 /// Layer-shell only (Linux).
 pub fn layer_display(_island: &WebviewWindow, _cloud: &WebviewWindow) -> Option<(f64, f64)> {
+    None
+}
+
+/// Layer-shell only (Linux).
+pub fn pet_layer_display(_island: &WebviewWindow, _pet: &WebviewWindow) -> Option<crate::desktop::logic::Display> {
     None
 }
 
