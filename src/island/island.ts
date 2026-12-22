@@ -4,11 +4,11 @@
 import { Tracked, Spring, clamp } from "../core/anim";
 import { applyTheme, onWhite } from "../core/theme";
 import { buildReplyBubble, type ReplyBubble } from "./reply";
-import { Bridge, IS_TAURI, onDragDrop } from "../core/bridge";
+import { Bridge, emitToWindow, IS_TAURI, onDragDrop, onEvent } from "../core/bridge";
 import {
   EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W, ISLET_GAP, SKY_COMPACT_W, SKY_DOT, SKY_EXPANDED_CORNER, SKY_GAP,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
-  TALL_TOOL_H, TALL_TOOLS, inboxHeight, islandSize, panelHeightFor,
+  TALL_TOOL_H, TALL_TOOLS, inboxHeight, islandSize, panelHeightFor, NOTE_ROOM,
   QUESTION_PICKER_H, WAKE_STRIP_H,
   type BotEmoteName, type IslandMode, type IslandViewName,
 } from "../core/layout";
@@ -28,10 +28,15 @@ import { buildNoteStack, type NoteStack } from "../views/inbox";
 import { buildFlowStrip, type FlowStrip } from "./flow";
 import { buildNotificationCard, type NotificationCard } from "./notifications";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
-import { h } from "../views/dom";
+import { h, svg } from "../views/dom";
+import { ICONS } from "../views/icons";
 import { islandHover, isAside, type IslandHover } from "./step-aside";
-import { CLOUD_W, CLOUD_H, FloatingIsland, placement } from "./floating";
-import { StandbyCloud } from "./standby";
+import { FloatingIsland, PAD as PET_PAD, petGaze, placement, type Point } from "./floating";
+import { selectedPet } from "../pets/index";
+import { focusGrowth } from "../core/pet-focus";
+import type { Pet, PetDefinition, PetFrame, PetOptions } from "../pets/types";
+import { petOptions, dailySwitch } from "../core/pet-options";
+import { skyOf, stale } from "../core/weather";
 import { Sessions } from "../core/sessions";
 import { moodName } from "../core/mood";
 import { t } from "../i18n/i18n";
@@ -63,6 +68,8 @@ const ASIDE_SLIDE_MS = 150;
 
 const modeOrder = (m: IslandMode) => (m === "hidden" ? 0 : m === "compact" ? 1 : 2);
 
+export type PetCue = "squint" | "returning" | "blink" | "plip" | "splash" | "slurp" | "patter" | "phew" | "gulp";
+
 export class Island {
   readonly fsm = new IslandStateMachine();
   /** Ciel on the desktop: his life cycle and the drag out of the island. */
@@ -79,6 +86,20 @@ export class Island {
   private miniGrid!: HTMLElement;
   private planRings!: PlanRings;
   private flowStrip!: FlowStrip;
+  onPetAudio?: () => void;
+  onPetActivity?: (finished: boolean) => void;
+  get petAudio() { return this.flowStrip.audio; }
+
+  private glance?: { x: number; y: number; until: number };
+  petLanded([x, y]: [number, number]) {
+    if (State.mode === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    this.glance = { x: x + this.panelWidth / 2, y, until: performance.now() + 620 };
+    this.ensureRunning();
+  }
+
+  private visited(id: string, sessionId?: string | null) {
+    if (State.petVisible && sessionId != null) void emitToWindow("pet", "pet-visited", id + ":" + sessionId);
+  }
   private notes!: NotificationCard;
   private countdown!: HTMLElement;
   private clock!: HTMLElement;
@@ -113,11 +134,31 @@ export class Island {
   private inboxH = VIEW_LAYOUTS.notifications.height;
   /** The window's height, as last asked of Rust: the panel's, or more for a long list. */
   private panelH = PANEL_H;
+  private noteRoom = NOTE_ROOM;
   private wasRoomy = false;
+  floatingSupported = true;
   private floating: FloatingIsland | null = null;
+  private screenRequest = 0;
   private origin: [number, number] | undefined;
+  private originScale = 1;
+  private floatingRect?: { x: number; y: number; w: number; h: number };
+  private metering = false;
   private floatHover = 0;
-  private cloud = new StandbyCloud();
+  private reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private petBox = h("div", { id: "standby-pet" });
+  private petPin = h("button", { class: "pet-pin", type: "button" }, svg(ICONS.pin, 34, { stroke: 1.8 }));
+  private selectedPet?: PetDefinition;
+  private pet?: Pet;
+  private drawings = new Map<PetDefinition, Pet>();
+  private options: PetOptions = {};
+  private petTime = new Date();
+  private daily = dailySwitch(() => this.applySettings());
+  private playing = false;
+  private bands: number[] = [];
+  private attention: PetFrame["attention"] = "idle";
+  private status = "";
+  private pointer: Point | null = null;
+  private petLook = { x: 0, y: 0 };
 
   private get standby() {
     return !!this.floating && State.mode === "compact" && !this.flowStrip.active;
@@ -185,9 +226,9 @@ export class Island {
     window.addEventListener("resize", onResize);
   }
 
-  private pushRect(origin?: [number, number]) {
+  private pushRect(origin?: [number, number], standby?: boolean) {
     const { x, y, w, h } = this.pushedRect;
-    void Bridge.setIslandRect(x, y, w, h, isAside(this.hover), origin);
+    void Bridge.setIslandRect(x, y, w, h, isAside(this.hover), origin, origin && this.originScale, standby);
   }
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
@@ -229,6 +270,15 @@ export class Island {
     this.build();
     this.wireFsm();
     this.wireInput();
+    this.reduced.addEventListener("change", () => {
+      this.bands = [];
+      this.ensureRunning();
+    });
+    void onEvent<number[]>("music-bands", levels => {
+      if (!this.standby || !this.playing || this.reduced.matches || !State.settings.petMusicMeter) return;
+      this.bands = levels;
+      this.ensureRunning();
+    });
     this.engine.onDizzy = () => this.handleDizzy();
     this.greeting.onComplete = () => {
       this.fsm.greetComplete();
@@ -285,14 +335,16 @@ export class Island {
       foldApproval: () => this.foldApproval(),
       setFocus: (id, sessionId) => {
         State.setFocus(id, sessionId);
+        this.visited(id, sessionId);
         Sound.play("blip");
         // A pill with a waiting request opens on its card: going back to it
         // after looking at another pill brings the card up again.
         const req = State.pendingApproval;
         if (req?.pillId === id && (sessionId === undefined || req.sessionId === sessionId)) this.setView(req.questions ? "question" : "approval");
       },
-      openTerminal: () => {
-        const task = State.focusTask;
+      openTerminal: (session) => {
+        const task = session ?? State.focusTask;
+        if (task) this.visited(task.id, task.sessionId);
         // Sessions from the Claude desktop app live there, not in a terminal.
         if (task?.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else void Bridge.openSession(task?.sessionId ?? null, task?.sessionCwd ?? null);
@@ -309,6 +361,7 @@ export class Island {
           integration_notion: "https://notion.so",
           integration_calcom: "https://app.cal.com/bookings",
         };
+        if (task.sessionId) this.visited(task.id, task.sessionId);
         if (task.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else if (task.id === "integration_claude" || task.sessionId) {
           void Bridge.openSession(task.sessionId ?? null, task.sessionCwd ?? null);
@@ -372,6 +425,7 @@ export class Island {
     this.miniGrid = h("div", { id: "mini-grid" });
     this.planRings = buildPlanRings();
     this.flowStrip = buildFlowStrip(() => this.onOverlayChange());
+    this.flowStrip.onAudioChange = () => this.onPetAudio?.();
     this.notes = buildNotificationCard(
       () => this.onOverlayChange(),
       () => {
@@ -381,6 +435,7 @@ export class Island {
         Sound.play("blip");
       },
     );
+    this.notes.pop.addEventListener("mouseenter", () => this.ensureRunning());
     this.notes.pop.addEventListener("mouseleave", () => this.ensureRunning());
     this.countdown = h("div", { id: "countdown" });
     this.clock = h("div", { id: "island-clock" }, this.flip.el);
@@ -437,7 +492,7 @@ export class Island {
       this.clipEl,
       this.botGlow,
       this.botCanvas,
-      this.cloud.el,
+      this.petBox,
       this.miniGrid,
       this.clock,
       this.liveChip.el,
@@ -469,7 +524,6 @@ export class Island {
 
   private wireFsm() {
     this.fsm.homeToPetitDelay = State.settings.autoCloseInterval;
-    this.fsm.openOnHover = State.settings.openOnHover;
     this.fsm.onTransition = (from, to) => {
       // The greeting is over, however it ended: back to his desktop spot.
       if (from === "ciel" && to !== "ciel") this.desktop.launch();
@@ -502,8 +556,11 @@ export class Island {
   }
 
   launch() {
-    if (this.floating) this.fsm.forcePetit();
-    else this.fsm.launch();
+    if (!this.floating) return this.fsm.launch();
+    // No greeting to finish. Desktop and recap are ready only now, after boot.
+    this.fsm.forcePetit();
+    this.desktop.launch();
+    this.onGreetingDone?.();
   }
 
   // ── Mode / view ─────────────────────────────────────────────────────────────
@@ -638,6 +695,28 @@ export class Island {
     this.fsm.pinned = false;
     // The countdown the pin held back starts now, if the mouse is elsewhere.
     if (!this.wasInIsland) this.fsm.mouseLeft();
+  }
+
+  petCue(cue: PetCue) {
+    if (cue === "gulp" || cue === "phew" || cue === "plip" || cue === "splash" || cue === "slurp" || cue === "patter") {
+      if (cue === "phew") Sound.play("yawn", 1.65);
+      else Sound.play(cue);
+      // Braking can wake the audio context while the island is asleep.
+      if (!this.running) window.setTimeout(() => { if (!this.running) Sound.idle(); }, 400);
+      return;
+    }
+    if (State.paused) return;
+    if (State.mode === "hidden") this.revealSilently();
+    if (cue === "squint") this.engine.triggerEmote("squint", 0.34);
+    if (cue === "blink") {
+      this.engine.blink();
+      // The smiling eyes are arcs, so let the eyelids close first.
+      window.setTimeout(() => {
+        this.engine.triggerEmote("happy", 0.7);
+        this.ensureRunning();
+      }, 140);
+    }
+    this.ensureRunning();
   }
 
   // ── Keyboard shortcuts (island/shortcuts.ts) ────────────────────────────────
@@ -833,7 +912,7 @@ export class Island {
     if (State.mode === "expanded" && State.view === "tools" && TALL_TOOLS.includes(Tools.tab)) h = TALL_TOOL_H;
     if (State.mode === "expanded" && State.view === "agents") h = sessionsHeight();
     if (this.floating) {
-      if (this.standby) return { w: CLOUD_W, h: CLOUD_H, r: 40 };
+      if (this.standby) return { ...this.floating.size, r: 40 };
       return { w, h, r: State.mode === "expanded" ? SKY_EXPANDED_CORNER : h / 2 };
     }
     if (this.sky) {
@@ -850,7 +929,7 @@ export class Island {
 
   /** The sky island (Preferences → General → Window → Shape): floating under the edge, not hung from it. */
   private get sky(): boolean {
-    return State.settings.islandShape === "sky";
+    return !this.floating && State.settings.islandShape === "sky";
   }
 
   /**
@@ -865,6 +944,7 @@ export class Island {
 
   /** How far the row of pills reaches under the open sky island (0 with none). */
   private isletDrop(): number {
+    if (!this.sky) return 0;
     const el = this.isletsBelow.classList.contains("on") ? this.isletsBelow : this.isletsUnder;
     return el.offsetHeight ? el.offsetTop + el.offsetHeight - this.height.value : 0;
   }
@@ -920,25 +1000,54 @@ export class Island {
     // A dictation message or a notification under the island has buttons: they take clicks too.
     const extra = this.flowStrip?.hitBox() ?? this.notes?.hitBox();
     const rw = (extra ? Math.max(w, extra.w) : w) + 2 * this.isletReach();
-    const rh = extra ? Math.max(hh, extra.h) : hh;
     // The gap above a floating island counts as the island: the pointer crosses
     // it coming down from the edge, and must not be taken for having left.
-    const f = this.floating;
-    // The notification extends above the cloud. Keep the resting point fixed
-    // unless the whole group needs to shift inside a screen edge.
-    const above = this.standby && extra ? rh - hh : 0;
-    const anchor = f && above ? { x: f.spot.x, y: f.spot.y - above / 2 } : f?.spot;
-    const pos = f?.areas.length && anchor ? placement(anchor, f.areas, rw, rh, this.panelH, this.standby && w === CLOUD_W && hh === CLOUD_H) : null;
+    const f = State.mode === "hidden" ? null : this.floating;
+    const pinned = this.standby && f?.pinned && f.areas.length > 0;
+    const limit = pinned ? f.pinRoom : Infinity;
+    const rh = extra ? clamp(extra.h, hh, hh + limit) : hh;
+    const extension = this.standby && extra ? rh - hh : 0;
+    this.noteRoom = Math.max(this.noteRoom, extension);
+    const reserve = this.standby ? Math.min(this.noteRoom, limit) : 0;
+    // Reserve the same side even between cards so the window stays put.
+    const below = pinned && f.cardBelow(reserve);
+    const above = pinned ? 0 : extension;
+    const span = this.standby && w === f?.size.w && hh === f.size.h;
+    const pos = f?.areas.length
+      ? placement(f.spot, f.areas, pinned ? w : rw, pinned ? hh : rh, this.panelH, span,
+          above, below ? 0 : reserve, below ? reserve : 0)
+      : null;
     const cx = pos?.x ?? this.panelWidth / 2;
+    // At a side edge only the wider card slides inward.
+    const pinnedCard = pinned && this.notes.active;
+    const inset = rw / 2 + PET_PAD;
+    const cardX = pinnedCard ? clamp(cx, inset, PANEL_W - inset) : cx;
+    const offset = cardX - cx;
+    const pop = this.notes.pop;
+    if (pinnedCard || pop.style.left || pop.style.maxHeight || pop.classList.contains("below-pin")) {
+      pop.classList.toggle("below-pin", !!below && this.notes.active);
+      pop.style.left = offset ? `calc(50% + ${offset}px)` : "";
+      // Leave the 5px gap and scroll a card too tall for either side of a pin.
+      const scroll = pinnedCard && extension >= limit;
+      pop.style.maxHeight = scroll ? `${limit - 5}px` : "";
+      pop.style.overflowY = scroll ? "auto" : "";
+    }
     this.islandEl.style.left = pos ? `${cx}px` : "50%";
     this.islandEl.style.top = `${(pos?.y ?? this.gap) + above}px`;
-    const rect = { x: cx - rw / 2, y: pos?.y ?? 0, w: rw, h: rh + this.gap + this.isletDrop() };
-    const moved = pos && (pos.left !== this.origin?.[0] || pos.top !== this.origin[1]);
+    // Keep the actual pet bounds separate from the larger, rounded native hit box.
+    this.floatingRect = pos ? { x: cx - w / 2, y: pos.y + above, w, h: hh } : undefined;
+    const top = (pos?.y ?? 0) - (pinnedCard && !below ? extension : 0);
+    const rect = { x: cardX - rw / 2, y: top, w: rw, h: rh + this.gap + this.isletDrop() };
+    const moved = pos && (pos.left !== this.origin?.[0] || pos.top !== this.origin[1] || pos.scale !== this.originScale);
     this.origin = pos ? [pos.left, pos.top] : undefined;
+    this.originScale = pos?.scale ?? 1;
+    const standby = !!pos && this.standby && !this.reduced.matches;
+    const changed = standby !== this.metering;
+    this.metering = standby;
     const p = this.pushedRect;
-    if (moved || Math.abs(p.y - rect.y) > 0.5 || Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
+    if (changed || moved || Math.abs(p.y - rect.y) > 0.5 || Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
       this.pushedRect = rect;
-      this.pushRect(moved ? this.origin : undefined);
+      this.pushRect(moved ? this.origin : undefined, changed ? standby : undefined);
     }
   }
 
@@ -947,9 +1056,17 @@ export class Island {
    * goes back to the panel's size once the island has shrunk.
    */
   private syncPanel(islandH: number, atRest: boolean) {
-    const note = this.standby ? this.notes.hitBox() : null;
-    const want = panelHeightFor(note ? Math.max(islandH, note.h + 24) : islandH);
-    if (want > this.panelH || (atRest && want < this.panelH)) {
+    const pet = this.standby ? this.floating : null;
+    if (pet) {
+      const noteH = this.notes.hitBox()?.h ?? 0;
+      const room = Math.min(pet.pinRoom, Math.max(this.noteRoom, noteH - pet.size.h));
+      islandH = Math.max(islandH, pet.size.h + room + 2 * PET_PAD);
+    }
+    const want = panelHeightFor(islandH);
+    // Shrinking a pet's window while it moves stalls the webview for about a
+    // second on XWayland: it shrinks once the pet stands still.
+    const moving = !!this.floating && (this.floating.drifting || this.floating.active);
+    if (want > this.panelH || (atRest && want < this.panelH && !moving)) {
       this.panelH = want;
       void Bridge.setPanelHeight(want);
     }
@@ -974,10 +1091,7 @@ export class Island {
   private islandRect(): { x: number; y: number; w: number; h: number } {
     const w = this.width.value;
     const hh = this.height.value;
-    if (this.floating && this.origin) {
-      const r = this.pushedRect;
-      return { x: r.x + (r.w - w) / 2, y: r.y + (this.standby ? r.h - hh : 0), w, h: hh };
-    }
+    if (this.origin && this.floatingRect) return this.floatingRect;
     return { x: (this.panelWidth - w) / 2, y: this.gap, w, h: hh };
   }
 
@@ -989,6 +1103,9 @@ export class Island {
       this.collapseTimer = null;
     }
     if (State.mode === "hidden") {
+      this.floating?.stopMotion();
+      // Rust moves the window to the wake strip. Resend the spot on the first visible frame.
+      this.origin = undefined;
       // Let the island finish retracting, then drop the window to the wake strip:
       // from there the OS delivers no cursor events, so nothing polls at all.
       this.collapseTimer = window.setTimeout(() => {
@@ -1013,35 +1130,65 @@ export class Island {
       if (State.mode === "hidden") this.fsm.mouseEntered();
     });
 
+    this.petPin.addEventListener("mouseenter", () => window.clearTimeout(this.floatHover));
+    this.petPin.addEventListener("pointerdown", e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      window.clearTimeout(this.floatHover);
+      this.floating?.stopMotion();
+      this.ensureRunning();
+    });
+    this.petPin.addEventListener("click", () => {
+      const f = this.floating;
+      if (!f?.areas.length) return;
+      window.clearTimeout(this.floatHover);
+      f.togglePin();
+      this.syncPetPin();
+      this.syncPanel(this.targetSize().h, true);
+      this.ensureRunning();
+    });
+
+    // Where the pointer is on the desktop, in physical pixels: from the window at
+    // the press, then from how far it went on screen. The window trails what was
+    // asked of it, so its place read during the drag would shake the pet.
+    let grab = { x: 0, y: 0 };
+    const screenPoint = (e: PointerEvent) => {
+      const dpr = window.devicePixelRatio || 1;
+      return { x: e.screenX * dpr, y: e.screenY * dpr };
+    };
     this.islandEl.addEventListener("pointerdown", (e) => {
       const f = this.floating;
-      if (!f?.areas.length || !e.isPrimary || e.button !== 0) return;
+      if (!f?.areas.length || !this.origin || !e.isPrimary || e.button !== 0) return;
       if (State.mode === "expanded" && !this.isBotHit(e.clientX, e.clientY)) return;
       if ((e.target as Element).closest("button, input, a, textarea, [role=button], .note-pop")) return;
       e.preventDefault();
       window.clearTimeout(this.floatHover);
       this.fsm.userInteracted();
-      Sound.resume();
       State.lastActivity = performance.now();
       this.islandEl.setPointerCapture(e.pointerId);
-      f.start(e, State.mode === "expanded");
+      const start = { x: this.origin[0] + e.clientX * this.originScale, y: this.origin[1] + e.clientY * this.originScale };
+      const screen = screenPoint(e);
+      grab = { x: start.x - screen.x, y: start.y - screen.y };
+      f.start(e, State.mode === "expanded", start);
     });
     this.islandEl.addEventListener("pointermove", (e) => {
       const f = this.floating;
       if (!f || !this.islandEl.hasPointerCapture(e.pointerId)) return;
-      f.move(e);
+      const wasDragging = f.dragging;
+      const screen = screenPoint(e);
+      f.move(e, { x: grab.x + screen.x, y: grab.y + screen.y });
       if (f.dragging && State.mode === "expanded") this.collapse();
+      if (!wasDragging && f.dragging) this.applyGeometry();
       this.ensureRunning();
     });
     const release = (e: PointerEvent) => {
       const f = this.floating;
       if (!f) return;
-      const drag = f.dragging;
       if (f.release(e, e.type !== "pointerup")) {
+        Sound.resume();
         if (State.mode === "expanded") this.collapse();
         else this.fsm.click();
       }
-      if (drag) this.ensureRunning();
+      this.ensureRunning();
     };
     this.islandEl.addEventListener("pointerup", release);
     this.islandEl.addEventListener("lostpointercapture", release);
@@ -1146,11 +1293,17 @@ export class Island {
 
   private pointerLeftSurface() {
     // Giving up the mouse causes a leave even when the pointer has not moved.
-    if (!isAside(this.hover) && !this.stripViewport) this.onCursor(-10_000, -10_000);
+    if (!isAside(this.hover) && !this.stripViewport) this.updateHover(-10_000, -10_000, false, 0);
   }
 
   /** Cursor in window-logical coordinates. */
   onCursor(x: number, y: number, altPressed = false, screenTop = 0) {
+    this.pointer = { x, y };
+    this.updateHover(x, y, altPressed, screenTop);
+  }
+
+  // A synthetic leave must never turn the pet toward a fictitious distant point.
+  private updateHover(x: number, y: number, altPressed: boolean, screenTop: number) {
     // After retracting from aside, only the wake strip should bring the island back.
     if (State.mode === "hidden" && isAside(this.hover)) return;
     State.mouse = { x, y };
@@ -1174,7 +1327,7 @@ export class Island {
     if (inIsland && !wasIn && this.floating && State.mode === "compact") {
       if (!this.floating.active && this.fsm.openOnHover) {
         this.floatHover = window.setTimeout(() => {
-          if (this.floating && !this.floating.active && this.wasInIsland && State.mode === "compact") {
+          if (this.floating && !this.floating.active && this.wasInIsland && State.mode === "compact" && !this.petPin.matches(":hover")) {
             this.fsm.mouseEntered();
           }
         }, 320);
@@ -1200,7 +1353,18 @@ export class Island {
       }
     }
 
-    this.ensureRunning();
+    if (!this.standby || wasIn !== inIsland) return this.ensureRunning();
+    const look = this.gaze();
+    if (look.x !== this.petLook.x || look.y !== this.petLook.y) this.ensureRunning();
+  }
+
+  private gaze(): Point {
+    if (!this.pointer || !State.settings.petFollowsPointer || this.reduced.matches || this.floating?.active) {
+      return { x: 0, y: 0 };
+    }
+    // Both inputs are local CSS pixels, even while the native origin and DPI change.
+    const { x, y, w, h } = this.islandRect();
+    return petGaze(this.pointer.x - (x + w / 2), y + h / 2 - this.pointer.y);
   }
 
   /** The greeting and the drop sequence draw a Ciel of their own: not that one. */
@@ -1276,15 +1440,17 @@ export class Island {
   }
 
   private frame = (nowMs: number) => {
-    const dt = Math.min(0.05, (nowMs - this.lastFrame) / 1000);
+    const dt = clamp((nowMs - this.lastFrame) / 1000, 0, 0.05);
     this.lastFrame = nowMs;
 
     const f = this.floating;
     const flying = f?.flying;
-    const free = this.standby && !this.wasInIsland && !this.notes.hovered &&
-      !State.paused && !State.fileDragOver && !this.cloud.reduced.matches;
-    const moving = f?.step(nowMs, free);
-    if (flying && !f.flying) this.cloud.land();
+    const wander = State.mode !== "hidden" && State.settings.petWander &&
+      State.effectiveState !== "sleeping" && !State.paused && !this.reduced.matches;
+    // A file drag opens the island. Keep the countdown until it folds again.
+    const blocked = !this.standby || this.wasInIsland || this.notes.hovered || State.fileDragOver;
+    const moving = f?.step(nowMs, wander ? this.wakeStroll : undefined, blocked);
+    let petBusy = false;
     this.width.step(dt, nowMs);
     this.height.step(dt, nowMs);
     this.radius.step(dt, nowMs);
@@ -1306,6 +1472,7 @@ export class Island {
     this.botCy.step(dt);
     this.botSize.step(dt);
 
+    if (this.glance && (State.mode === "hidden" || nowMs >= this.glance.until)) this.glance = undefined;
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     if (greetingActive) {
       const gctx = this.greetingCanvas.getContext("2d");
@@ -1315,8 +1482,18 @@ export class Island {
         this.greeting.draw(gctx);
       }
     } else if (f && this.standby) {
-      const looking = this.wasInIsland && !f.active;
-      this.cloud.step(dt, looking ? this.lookX() : 0, looking ? this.lookY() : 0, f, looking);
+      this.petLook = this.gaze();
+      const w = Tools.weather;
+      petBusy = this.pet?.step(dt, {
+        now: this.petTime, count: State.notifications.length, notifying: this.notes.active,
+        weather: w && !stale(w, this.petTime.getTime()) ? { sky: skyOf(w.now.code), isDay: w.now.isDay } : null,
+        playing: this.playing, bands: this.bands, attention: this.attention, status: this.status,
+        timer: this.islandEl.dataset.standby === "timer",
+        growth: focusGrowth(Tools.timers, this.petTime.getTime()),
+        velocity: { ...f.velocity }, dragging: f.dragging, flying: f.flying, strolling: f.drifting,
+        landed: !!flying && !f.flying, look: this.petLook, hovered: this.wasInIsland && !f.active,
+        reduced: this.reduced.matches, devicePixelRatio: window.devicePixelRatio || 1, options: this.options,
+      }) ?? false;
     } else {
       // Kept running even while the drop canvas is up, so the island's own Ciel
       // is already in the right place the moment the canvas fades out.
@@ -1328,9 +1505,9 @@ export class Island {
     this.uploadCanvas.el.classList.toggle("on", uploadActive);
     this.viewsEl.classList.toggle("hidden-by-upload", uploadActive);
 
-    tickMiniBots(dt);
+    if (!this.standby && State.mode !== "hidden") tickMiniBots(dt);
     // A ticker scroll that loses its frames freezes mid-way, rows overlapping.
-    const viewAnimating = this.views.get(State.view)?.tick?.(nowMs) === true;
+    const viewAnimating = !this.standby && State.mode === "expanded" && this.views.get(State.view)?.tick?.(nowMs) === true;
     if (UploadSeq.isActive) this.stepSequence();
     this.updateCountdown(nowMs);
 
@@ -1346,7 +1523,7 @@ export class Island {
       ? settling
       : settling ||
         !this.botCx.settled || !this.botCy.settled || !this.botSize.settled ||
-        greetingActive || (this.standby ? this.cloud.busy : this.engine.busy) || UploadSeq.isActive || viewAnimating;
+        greetingActive || !!this.glance || (this.standby ? petBusy : this.engine.busy) || UploadSeq.isActive || viewAnimating;
 
     if (busy || moving || f?.drifting) {
       requestAnimationFrame(this.frame);
@@ -1355,6 +1532,8 @@ export class Island {
       Sound.idle();
     }
   };
+
+  private wakeStroll = () => this.ensureRunning();
 
   private updateBotTargets() {
     const p = botPosition(State.mode, State.view, this.height.value, State.uploadProgress);
@@ -1456,11 +1635,11 @@ export class Island {
   private lookX(): number {
     const rect = this.islandRect();
     const botScreenX = rect.x + this.botCx.value;
-    return Math.tanh((State.mouse.x - botScreenX) / 260);
+    return Math.tanh(((this.glance ?? State.mouse).x - botScreenX) / 260);
   }
 
   private lookY(): number {
-    return -Math.tanh((State.mouse.y - this.islandRect().y - this.botCy.value) / 200);
+    return -Math.tanh(((this.glance ?? State.mouse).y - this.islandRect().y - this.botCy.value) / 200);
   }
 
   private updateCountdown(nowMs: number) {
@@ -1481,6 +1660,7 @@ export class Island {
   // ── DOM sync ────────────────────────────────────────────────────────────────
 
   private syncDom() {
+    if (this.floating) this.syncPetPin();
     const expanded = State.mode === "expanded";
     const greetingActive = expanded && State.view === "greeting";
     this.islandEl.dataset.mode = State.mode;
@@ -1524,13 +1704,14 @@ export class Island {
     // the row, and the answer key's cards show under it meanwhile.
     this.flowStrip.sync(State.mode === "compact");
     const dictating = this.flowStrip.active;
-    this.cloud.music(this.standby && !State.paused && State.spotifyPlaying);
+    this.playing = this.standby && !State.paused && State.spotifyPlaying;
+    if (!this.playing || !State.settings.petMusicMeter) this.bands = [];
     const calling = this.flowStrip.calling;
     this.notes.sync(State.mode === "compact" && (!dictating || calling), calling);
     const busy = dictating || this.notes.active;
 
     // Compact mini grid
-    const showGrid = State.mode === "compact" && !busy;
+    const showGrid = !this.floating && State.mode === "compact" && !busy;
     this.miniGrid.style.opacity = showGrid ? "1" : "0";
     this.miniGrid.classList.toggle("on", showGrid && State.otherTasks.length > 0);
     if (showGrid) {
@@ -1549,7 +1730,7 @@ export class Island {
     }
 
     // A live activity takes the clock's place in the folded island.
-    this.liveChip.sync(State.mode === "compact" && !busy);
+    this.liveChip.sync(State.mode === "compact" && !busy, this.standby);
     const liveShown = this.liveChip.live != null;
     if (this.sky) {
       // A song's words are not a status: they go under the island, like a thought of his.
@@ -1561,7 +1742,7 @@ export class Island {
     // On its own islet, what is going on no longer takes the time's place.
     this.syncClock(this.standby || (!this.floating && State.mode === "compact" && !busy && (!liveShown || this.sky)));
     this.isletsBelow.classList.toggle("on", this.sky && live && State.view === "overview");
-    this.noteStack.sync(State.mode === "compact" && !busy);
+    this.noteStack.sync(showGrid);
     // The microphones just went off, a timer rang: the folded island comes out to say so.
     if (State.mode === "hidden" && this.liveHolds() && !this.liveWasHolding) this.revealSilently();
     this.liveWasHolding = this.liveHolds();
@@ -1589,10 +1770,10 @@ export class Island {
       const timer = this.liveChip.live?.kind === "timer" || this.liveChip.live?.kind === "rang";
       const idle = mood === "idle" || mood === "sleeping" || mood === "dizzy";
       const kind = dictating ? "overlay" : !idle ? "status" : timer ? "timer" : "idle";
-      this.cloud.expression(State.pendingApproval, this.notes.active, State.notifications.length);
+      this.attention = mood;
       const agent = active || (session && session.pillId === State.focusTask?.id) ? session.agent + " · " : "";
       const label = mood === "approval" ? t("Permission") : mood === "question" ? t("Reply") : moodName(mood);
-      this.cloud.status.textContent = kind === "status" ? agent + label : "";
+      this.status = kind === "status" ? agent + label : "";
       this.islandEl.dataset.standby = kind;
     }
 
@@ -1606,8 +1787,10 @@ export class Island {
     window.clearTimeout(this.clockTimer);
     if (!on) return;
     const now = new Date();
-    if (this.standby) this.cloud.sync(now, State.settings, State.notifications.length, Tools.weather);
-    else this.flip.set(now);
+    if (this.standby) {
+      this.petTime = now;
+      this.ensureRunning();
+    } else this.flip.set(now);
     this.clockTimer = window.setTimeout(() => this.syncClock(true), 60_000 - (now.getTime() % 60_000));
   }
 
@@ -1630,6 +1813,8 @@ export class Island {
     const dictating = this.flowStrip.active;
     if (dictating && State.mode === "hidden") this.revealSilently();
     this.fsm.hold(this.mustStay());
+    // A replacement or a streamed update can grow without changing the island's mode.
+    if (this.standby && this.notes.active) this.syncPanel(this.targetSize().h, true);
     this.applyGeometry();
     State.notify();
   }
@@ -1637,15 +1822,45 @@ export class Island {
   async refreshScreens() {
     const f = this.floating;
     if (!f) return;
+    const request = ++this.screenRequest;
     const monitors = await Bridge.listMonitors();
-    if (!monitors?.length || f !== this.floating) return;
+    if (!monitors?.length || f !== this.floating || request !== this.screenRequest) return;
     const initial = !f.areas.length;
     const selected = monitors.find((m) => m.key === State.settings.screen);
-    const home = selected?.work ?? monitors.find((m) =>
-      window.screenX >= m.work.x && window.screenX < m.work.x + m.work.width &&
-      window.screenY >= m.work.y && window.screenY < m.work.y + m.work.height)?.work ?? monitors[0].work;
+    const home = selected?.work ?? monitors.find(m => m.current)?.work ?? monitors[0].work;
     f.screens(monitors.map((m) => ({ ...m.bounds, work: m.work })), home, initial);
+    this.syncPetPin();
+    if (f.pinned && this.standby) this.syncPanel(f.size.h, true);
     this.origin = undefined;
+    this.ensureRunning();
+  }
+
+  private syncPetPin() {
+    const pinned = !!this.floating?.pinned;
+    const label = pinned ? t("Unpin") : t("Pin");
+    this.petPin.setAttribute("aria-pressed", String(pinned));
+    this.petPin.setAttribute("aria-label", label);
+    this.petPin.title = label;
+  }
+
+  private async mountPet(definition: PetDefinition) {
+    let drawing = this.drawings.get(definition);
+    if (!drawing) {
+      const module = await definition.load();
+      if (this.selectedPet !== definition || this.pet) return;
+      drawing = module.create();
+      // Retain the current drawing through a trip to the desktop. Do not
+      // retain every high-resolution canvas after a gallery tour.
+      if (this.drawings.size >= 2) {
+        const oldest = this.drawings.keys().next().value!;
+        this.drawings.get(oldest)?.dispose?.();
+        this.drawings.delete(oldest);
+      }
+      this.drawings.set(definition, drawing);
+    }
+    this.pet = drawing;
+    drawing.el.dataset.pet = definition.id;
+    this.petBox.replaceChildren(drawing.el, this.liveChip.el, this.petPin);
     this.ensureRunning();
   }
 
@@ -1654,16 +1869,24 @@ export class Island {
     Sound.setEnabled(State.settings.soundEnabled);
     Sound.setVolume(State.settings.soundVolume);
     this.fsm.homeToPetitDelay = State.settings.autoCloseInterval;
-    this.fsm.openOnHover = State.settings.openOnHover;
     setClockFormat(State.settings.clockFormat);
     applyTheme(State.settings.islandTheme ?? "black");
     // A change of shape is animated like any other change of size.
-    const shape = State.settings.islandShape ?? "notch";
-    if (this.islandEl.dataset.shape !== shape) {
+    this.daily(State.settings.pet === "daily" && !State.petVisible);
+    const selected = !State.petVisible && this.floatingSupported ? selectedPet(State.settings.pet) : undefined;
+    this.fsm.openOnHover = selected ? State.settings.petOpenOnHover : State.settings.openOnHover;
+    if (!this.fsm.openOnHover) window.clearTimeout(this.floatHover);
+    const shape = selected ? "floating" : State.settings.islandShape ?? "notch";
+    this.options = selected ? petOptions(selected, State.settings) : {};
+    if (this.islandEl.dataset.shape !== shape || this.selectedPet !== selected) {
       this.islandEl.dataset.shape = shape;
       delete this.islandEl.dataset.standby;
       window.clearTimeout(this.floatHover);
-      this.floating = shape === "floating" ? new FloatingIsland() : null;
+      this.floating?.stopMotion();
+      this.selectedPet = selected;
+      this.pet = undefined;
+      this.petBox.replaceChildren();
+      this.floating = selected ? new FloatingIsland(selected.size) : null;
       this.origin = undefined;
       if (this.floating) {
         if (isAside(this.hover)) this.setHover("outside");
@@ -1678,7 +1901,11 @@ export class Island {
         this.isletsRight.append(this.liveChip.el, this.planRings.el, this.planRings.pop);
       } else {
         this.planRings.pop.before(this.miniGrid, this.noteStack.el, this.liveChip.el, this.planRings.el);
-        if (this.floating) this.cloud.el.append(this.liveChip.el);
+        if (selected) {
+          this.petBox.style.width = `${selected.size.w}px`;
+          this.petBox.style.height = `${selected.size.h}px`;
+          void this.mountPet(selected);
+        }
         this.isletsLeft.before(this.planRings.pop);
       }
       this.isletsBelow.dataset.sky = this.sky ? "1" : "0";

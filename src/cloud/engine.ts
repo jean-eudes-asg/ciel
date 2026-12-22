@@ -112,18 +112,14 @@ export const STATE_SOUND: Partial<Record<BotStateName, string>> = {
 
 const EMOTE_EYE: Record<BotEmoteName, EyeShape> = {
   love: "heart", surprised: "dot", proud: "star", wink: "wink",
-  yawn: "tired", happy: "happy", annoyed: "line",
+  yawn: "tired", happy: "happy", annoyed: "line", squint: "flat",
 };
 
 // ── Small helpers ─────────────────────────────────────────────────────────────
 
 const now = () => performance.now() / 1000;
 
-export function hexToRGB(hex: string): RGB {
-  const h = hex.replace("#", "");
-  const v = parseInt(h, 16);
-  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
-}
+export { hexToRGB } from "../core/pill-colors";
 
 const rgba = (c: RGB, a = 1) =>
   `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${a})`;
@@ -493,6 +489,9 @@ export class BotEngine {
         break;
       case "happy":
         this.anim("blush", [[0.6, 200, Ease.out], [0, 600, Ease.inOut]]);
+        break;
+      case "squint":
+        this.anim("sy", [[0.93, 90, Ease.inOut], [0.93, duration * 1000 - 90, Ease.lin], [1, 120, Ease.out]]);
         break;
       case "annoyed":
         this.eyeOverride = "line";

@@ -929,7 +929,7 @@ export default class CielExtension extends Extension {
                 this._pointer.watch(on, invocation.get_sender());
                 invocation.return_value(new GLib.Variant('(b)', [true]));
             },
-            Version: 9,
+            Version: 10,
         });
         this._pointer = new Pointer(
             (x, y) => this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])),

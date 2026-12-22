@@ -2,7 +2,7 @@
 // controls.rs, weather.rs, lyrics.rs, shelf.rs). Types only: no DOM, no
 // Tauri, so the pure parts can be tested in Node.
 
-export type ToolId = "clipboard" | "shelf" | "timers" | "controls" | "statusbar" | "weather" | "calendar";
+export type ToolId = "clipboard" | "shelf" | "timers" | "controls" | "weather" | "calendar";
 
 export interface ToolPrefs {
   /** Keep what is copied (clipboard.rs). */

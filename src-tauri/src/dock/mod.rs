@@ -45,6 +45,19 @@ use macos as imp;
 use win as imp;
 
 pub const LABEL: &str = "dock";
+
+/// Actual painted top edge in desktop pixels, excluding the icon magnification
+/// space, side padding and the gap reserved above the bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub label: String,
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+}
+
+pub use imp::{pet_auto_hide, pet_bars, pet_fullscreen, pet_hold};
+
 /// The bar's height and the space under it, in logical pixels.
 pub const BAR_H: f64 = 52.0;
 pub const GAP: f64 = 8.0;

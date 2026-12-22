@@ -1,4 +1,4 @@
-// Ciel's 29 sounds, synthesized from code. No samples and no dependencies: each
+// Ciel's sounds, synthesized from code. No samples and no dependencies: each
 // sound is a small recipe of low, round tones (a tap on wood, a deep bell),
 // smooth envelopes and a breath of filtered noise, written as 16-bit mono
 // 44.1 kHz WAV into sounds/.
@@ -329,6 +329,35 @@ const room = (buf, wet = 0.18) => air(buf, { wet, room: 0.76, damp: 0.6 });
 // lets it fade; only Ciel's own moods (a yawn, a sigh, a wobble) still sing.
 
 const SOUNDS = {
+  // One drop pulling free, then a scattering of much smaller ones on landing.
+  plip: () =>
+    room(mix(0.21, [
+      [0, bubble(690, 0.15, { from: 0.42, rise: 0.042 }), 0.8],
+      [0.025, bubble(1070, 0.09), 0.15],
+    ])),
+  splash: () =>
+    room(mix(0.32, [
+      [0, bubble(315, 0.17), 0.75],
+      [0, whoosh({ sec: 0.24, from: 900, to: 2800, q: 0.55, seed: 121 }), 0.47],
+      [0.032, bubble(735, 0.08), 0.32],
+      [0.065, bubble(550, 0.12), 0.25],
+      [0.104, bubble(1010, 0.1), 0.12],
+    ]), 0.12),
+  slurp: () =>
+    room(mix(0.41, [
+      [0, whoosh({ sec: 0.29, from: 400, to: 1900, q: 1.4, seed: 122 }), 0.3],
+      [0, bubble(490, 0.28, { from: 0.38, rise: 0.24, decay: 0.2 }), 0.55],
+      [0.155, bubble(605, 0.13, { rise: 0.085 }), 0.32],
+      [0.238, bubble(920, 0.1), 0.2],
+    ])),
+  patter: () =>
+    mix(0.18, [
+      [0, thock(153, { wood: 680, sec: 0.065, click: 0.1, seed: 123 }), 0.4],
+      [0.006, bubble(480, 0.075), 0.25],
+      [0.065, thock(170, { wood: 780, sec: 0.06, click: 0.1, seed: 124 }), 0.33],
+      [0.071, bubble(615, 0.07), 0.22],
+    ]),
+
   // peek: a light tap and a small open fifth behind it, like a knock at the door (G4, D5)
   peek: () =>
     room(mix(0.6, [

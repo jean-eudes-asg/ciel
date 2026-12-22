@@ -1,19 +1,29 @@
 import { clamp, Ease, lerp } from "../core/anim";
-import { PANEL_W } from "../core/layout";
+import { PANEL_H, PANEL_W } from "../core/layout";
 import { DRAG_THRESHOLD } from "../cloud/desktop-logic";
 
 export type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
-export type Area = Rect & { work?: Rect };
-export const CLOUD_W = 176, CLOUD_H = 194;
-const PAD = 12;
+// Desktop coordinates are physical pixels. Only the panel and its contents use CSS pixels.
+export type Area = Rect & { scale?: number; work?: Rect };
+type Size = { w: number; h: number };
+export const PAD = 12;
 const DRIFT_SPEED = 28; // logical pixels per second
-const STORAGE = "floating-island-center";
+const STORAGE = "floating-island-center-physical";
+
+// Local displacement in CSS pixels. Only a change of step should wake the island.
+export function petGaze(right: number, up: number): Point {
+  return {
+    x: clamp(Math.round(right / 11), -12, 12) / 12,
+    y: clamp(Math.round(up / 20), -8, 8) / 8,
+  };
+}
 
 function fit(p: Point, screen: Area, w: number, h: number): Point {
   const area = screen.work ?? screen;
-  const dx = Math.min(w / 2 + PAD, area.width / 2);
-  const dy = Math.min(h / 2 + PAD, area.height / 2);
+  const scale = screen.scale ?? 1;
+  const dx = Math.min((w / 2 + PAD) * scale, area.width / 2);
+  const dy = Math.min((h / 2 + PAD) * scale, area.height / 2);
   return {
     x: clamp(p.x, area.x + dx, area.x + area.width - dx),
     y: clamp(p.y, area.y + dy, area.y + area.height - dy),
@@ -21,6 +31,8 @@ function fit(p: Point, screen: Area, w: number, h: number): Point {
 }
 
 function nearest(p: Point, areas: Area[]): Area {
+  const inside = areas.find(a => p.x >= a.x && p.x < a.x + a.width && p.y >= a.y && p.y < a.y + a.height);
+  if (inside) return inside;
   function distance(a: Area) {
     return Math.hypot(p.x - clamp(p.x, a.x, a.x + a.width), p.y - clamp(p.y, a.y, a.y + a.height));
   }
@@ -54,31 +66,31 @@ function reach(p: Point, dir: Point, areas: Area[]) {
   return distance;
 }
 
-function destination(p: Point, v: Point, areas: Area[]) {
-  const speed = Math.hypot(v.x, v.y);
-  if (speed < 90) return { to: fit(p, nearest(p, areas), CLOUD_W, CLOUD_H), hit: false };
-  const dir = { x: v.x / speed, y: v.y / speed };
+function destination(p: Point, v: Point, areas: Area[], size: Size) {
+  const scale = nearest(p, areas).scale ?? 1;
+  const speed = Math.hypot(v.x, v.y) / scale;
+  if (speed < 90) return { to: fit(p, nearest(p, areas), size.w, size.h), hit: false };
+  const dir = { x: v.x / (speed * scale), y: v.y / (speed * scale) };
   const edge = reach(p, dir, areas);
-  const range = speed * 0.17 + Math.max(0, speed - 550) * 1.35;
+  const range = (speed * 0.17 + Math.max(0, speed - 550) * 1.35) * scale;
   const distance = lerp(Math.min(range, edge), edge, clamp((speed - 2600) / 700, 0, 1));
   const end = { x: p.x + distance * dir.x, y: p.y + distance * dir.y };
-  const to = fit(end, nearest(end, areas), CLOUD_W, CLOUD_H);
-  return { to, hit: speed >= 900 && distance >= edge - CLOUD_W / 2 };
+  const to = fit(end, nearest(end, areas), size.w, size.h);
+  return { to, hit: speed >= 900 && distance >= edge - size.w * scale / 2 };
 }
 
-export function landing(p: Point, v: Point, areas: Area[]): Point {
-  return destination(p, v, areas).to;
+export function landing(p: Point, v: Point, areas: Area[], size: Size): Point {
+  return destination(p, v, areas, size).to;
 }
 
-// A shared edge wide enough for the entire cloud, clear of inside corners.
-function crossing(a: Area, b: Area): Point | null {
+// Stroll through the middle of a seam the window can cross at either DPI.
+function crossing(first: Area, second: Area): Point | null {
+  const a = first.work ?? first, b = second.work ?? second;
   const x = Math.max(a.x, b.x), right = Math.min(a.x + a.width, b.x + b.width);
   const y = Math.max(a.y, b.y), bottom = Math.min(a.y + a.height, b.y + b.height);
-  if ((Math.abs(x - right) <= 1 && bottom - y >= CLOUD_H + 2 * PAD) ||
-      (Math.abs(y - bottom) <= 1 && right - x >= CLOUD_W + 2 * PAD)) {
-    return { x: (x + right) / 2, y: (y + bottom) / 2 };
-  }
-  return null;
+  const scale = Math.max(first.scale ?? 1, second.scale ?? 1);
+  const gate = { x: (x + right) / 2, y: (y + bottom) / 2 };
+  return acrossSeam(a, b, gate, PANEL_W * scale, PANEL_H * scale) ? gate : null;
 }
 
 function shuffled<T>(items: T[]): T[] {
@@ -91,7 +103,7 @@ function shuffled<T>(items: T[]): T[] {
 
 // Visit every connected screen in a fresh order. At the end of a branch,
 // coast to an outside edge and return through the shared border.
-function tour(start: Area, areas: Area[]) {
+function tour(start: Area, areas: Area[], size: Size) {
   const path: Point[] = [];
   const visited = new Set<Area>();
   function waypoint(a: Area, side?: Point) {
@@ -100,7 +112,7 @@ function tour(start: Area, areas: Area[]) {
     return fit({
       x: box.x + box.width * (.5 + .55 * x),
       y: box.y + box.height * (.5 + .55 * y),
-    }, a, CLOUD_W, CLOUD_H);
+    }, a, size.w, size.h);
   }
   function visit(a: Area) {
     visited.add(a);
@@ -128,80 +140,213 @@ function tour(start: Area, areas: Area[]) {
   return path;
 }
 
-// Let the cloud straddle a shared edge. The open panel stays on one screen.
-export function placement(p: Point, areas: Area[], w: number, h: number, panelH: number, span = w === CLOUD_W && h === CLOUD_H) {
+// To straddle a seam the whole native window must fit across the two work
+// areas. A taskbar between them, or the missing corner of an L, is not usable.
+function acrossSeam(a: Rect, b: Rect, p: Point, width: number, height: number): Rect | null {
+  const left = Math.max(a.x, b.x), right = Math.min(a.x + a.width, b.x + b.width);
+  const top = Math.max(a.y, b.y), bottom = Math.min(a.y + a.height, b.y + b.height);
+  if (left === right && Math.abs(p.x - left) <= width / 2 && bottom - top >= height &&
+      p.y >= top && p.y <= bottom && a.width + b.width >= width) {
+    return { x: Math.min(a.x, b.x), y: top, width: a.width + b.width, height: bottom - top };
+  }
+  if (top === bottom && Math.abs(p.y - top) <= height / 2 && right - left >= width &&
+      p.x >= left && p.x <= right && a.height + b.height >= height) {
+    return { x: left, y: Math.min(a.y, b.y), width: right - left, height: a.height + b.height };
+  }
+  return null;
+}
+
+// Let the pet straddle a shared edge. The open panel stays on one screen.
+// `reserve` (at least `above`) is the room the window keeps above the pet.
+export function placement(p: Point, areas: Area[], w: number, h: number, panelH: number, span: boolean, above = 0, reserve = above, reserveBelow = 0) {
   const a = nearest(p, areas);
-  const center = fit(p, a, w, h);
-  let left = Math.round(clamp(p.x - PANEL_W / 2, a.x, a.x + a.width - PANEL_W));
-  let top = Math.round(clamp(p.y - panelH / 2, a.y, a.y + a.height - panelH));
+  const scale = a.scale ?? 1;
+  const width = Math.round(PANEL_W * scale), height = Math.round(panelH * scale);
+  const work = a.work ?? a;
+  const anchor = { x: p.x, y: p.y - above * scale / 2 };
+  // A pin near the top keeps the spare room below the pet.
+  const shift = (reserve - above - reserveBelow) * scale / 2;
+  const middle = { x: anchor.x, y: anchor.y - shift };
+  let box = work;
+  let mixed = false;
   if (span) {
     for (const b of areas) {
-      if (b === a || !crossing(a, b)) continue;
-      if (Math.abs(p.x - clamp(p.x, b.x, b.x + b.width)) <= PANEL_W / 2 &&
-          p.y >= b.y + h / 2 && p.y <= b.y + b.height - h / 2) {
-        center.x = p.x;
-        left = Math.round(p.x - PANEL_W / 2);
-      }
-      if (Math.abs(p.y - clamp(p.y, b.y, b.y + b.height)) <= panelH / 2 &&
-          p.x >= b.x + w / 2 && p.x <= b.x + b.width - w / 2) {
-        center.y = p.y;
-        top = Math.round(p.y - panelH / 2);
-      }
+      if (b === a) continue;
+      const shared = acrossSeam(work, b.work ?? b, middle, width, height);
+      if (!shared) continue;
+      // Don't pull the pet towards a seam beside an inside corner.
+      const fitted = fit(anchor, a, w, h);
+      const dx = (w / 2 + PAD) * scale, dy = (h / 2 + PAD) * scale;
+      if (fitted.x < shared.x + dx || fitted.x > shared.x + shared.width - dx ||
+          fitted.y < shared.y + dy || fitted.y > shared.y + shared.height - dy) continue;
+      const different = (b.scale ?? 1) !== scale;
+      if (different && (anchor.y < work.y || anchor.y >= work.y + work.height)) continue;
+      box = shared;
+      mixed = different;
+      break;
     }
   }
-  return { left, top, x: center.x - left, y: center.y - top - h / 2 };
+  const center = fit(anchor, { ...box, scale }, w, h);
+  // Keep most of the window on the pet's display. Round the size before
+  // clamping, just as Rust does at fractional DPI.
+  const x = mixed ? clamp(center.x, work.x + 1, work.x + work.width - 1) : center.x;
+  const y = mixed ? clamp(center.y, work.y + 1, work.y + work.height - 1) : center.y;
+  const left = Math.round(clamp(x - width / 2, box.x, box.x + Math.max(0, box.width - width)));
+  const top = Math.round(clamp(y - shift - height / 2, box.y, box.y + Math.max(0, box.height - height)));
+  return { left, top, scale, box, x: (center.x - left) / scale, y: (center.y - top) / scale - h / 2 };
 }
 
 export class FloatingIsland {
+  readonly size: Size;
+
+  constructor(size: Size) {
+    this.size = size;
+  }
+
   areas: Area[] = [];
   spot: Point = { x: 0, y: 0 };
   private press: { id: number; start: Point; spot: Point; last: Point; at: number; v: Point } | null = null;
   private flight: { from: Point; to: Point; at: number; duration: number; rebound: number; lift: number; hit: boolean } | null = null;
-  private drift: { path: Point[]; from: Point; elapsed: number; last: number; phase: number; first: boolean } | null = null;
+  private path: Point[] = [];
+  private drift: { from: Point; to: Point; elapsed: number; last: number | null; phase: number; duration: number } | null = null;
+  private timer: number | null = null;
+  private ready = false;
   dragging = false;
+  pinned = false;
+  private pinBounds?: { y: number; height: number; scale: number };
   velocity: Point = { x: 0, y: 0 };
 
   get flying() { return !!this.flight && !this.flight.hit; }
 
   get active() { return !!this.press || !!this.flight; }
 
-  screens(areas: Area[], home: Area, reset: boolean) {
+  stopMotion() {
     this.stopDrift();
     this.flight = null;
+    this.press = null;
+    this.dragging = false;
     this.velocity = { x: 0, y: 0 };
+    this.path = [];
+  }
+
+  private save({ x, y }: Point) {
+    try { localStorage.setItem(STORAGE, JSON.stringify({ x, y, pinned: this.pinned })); } catch { /* Keep the in-memory spot. */ }
+  }
+
+  togglePin() {
+    this.stopMotion();
+    this.pinned = !this.pinned;
+    if (this.pinned) this.keepVisible();
+    this.save(this.spot);
+  }
+
+  private keepVisible() {
+    const { w, h } = this.size;
+    if (!this.pinned) {
+      this.spot = fit(this.spot, nearest(this.spot, this.areas), w, h);
+      return;
+    }
+    // Keep a pin on a shared edge unless the display is gone.
+    const pos = placement(this.spot, this.areas, w, h, PANEL_H, true);
+    this.spot = { x: pos.left + pos.x * pos.scale, y: pos.top + (pos.y + h / 2) * pos.scale };
+    this.pinBounds = { y: pos.box.y, height: pos.box.height, scale: pos.scale };
+  }
+
+  // A shared edge may be much shorter than either screen at the pet's scale.
+  get pinRoom() {
+    const box = this.pinBounds;
+    if (!this.pinned || !box) return Infinity;
+    const room = Math.max(this.spot.y - box.y, box.y + box.height - this.spot.y);
+    // Leave the edge padding and the 8px added by panelHeightFor.
+    return Math.max(0, Math.floor(room / box.scale - this.size.h / 2 - PAD - 8));
+  }
+
+  cardBelow(extra: number) {
+    const a = nearest(this.spot, this.areas);
+    const top = Math.max((a.work ?? a).y, this.pinned && this.pinBounds ? this.pinBounds.y : a.y);
+    return this.spot.y - (this.size.h / 2 + extra + PAD) * (a.scale ?? 1) < top;
+  }
+
+  screens(areas: Area[], home: Area, reset: boolean) {
+    this.stopMotion();
     this.areas = areas;
     if (reset) {
-      this.spot = { x: home.x + home.width / 2, y: home.y + CLOUD_H / 2 + PAD };
+      this.pinned = false;
+      this.spot = { x: home.x + home.width / 2, y: home.y + (this.size.h / 2 + PAD) * (home.scale ?? 1) };
       try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE) ?? "null");
-        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) this.spot = saved;
+        const physical = localStorage.getItem(STORAGE);
+        const saved = JSON.parse(physical ?? localStorage.getItem("floating-island-center") ?? "null");
+        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+          this.spot = { x: saved.x, y: saved.y };
+          this.pinned = saved.pinned === true;
+          if (!physical) {
+            // Old logical screens could overlap. Prefer the selected one in a tie.
+            for (const a of [home, ...areas]) {
+              const scale = a.scale ?? 1;
+              const x = saved.x * scale, y = saved.y * scale;
+              if (x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height) {
+                this.spot = { x, y };
+                break;
+              }
+            }
+            this.save(this.spot);
+          }
+        }
       } catch { /* Storage may be unavailable. */ }
     }
-    this.spot = fit(this.spot, nearest(this.spot, areas), CLOUD_W, CLOUD_H);
+    this.keepVisible();
   }
 
   private stopDrift() {
+    if (this.timer !== null) window.clearTimeout(this.timer);
+    this.timer = null;
+    this.ready = false;
     if (this.drift) this.velocity = { x: 0, y: 0 };
     this.drift = null;
   }
 
-  get drifting() { return this.drift !== null; }
+  get drifting() { return this.drift?.last != null; }
 
-  private breeze(now: number) {
-    const d = this.drift ??= {
-      first: true, path: [] as Point[], from: this.spot, elapsed: 0, last: now, phase: Math.random() * 2 * Math.PI,
-    };
-    if (!d.path.length) d.path = tour(nearest(this.spot, this.areas), this.areas);
-    const to = d.path[0];
+  private schedule(wake: () => void) {
+    if (this.timer !== null) return;
+    this.timer = window.setTimeout(() => {
+      this.timer = null;
+      this.ready = true;
+      wake();
+    }, 20_000 + Math.random() * 40_000);
+  }
+
+  private breeze(now: number, wake: () => void, blocked: boolean) {
+    if (!this.drift && !this.ready) return this.schedule(wake);
+    // A temporary obstruction keeps the deadline or the current leg. The
+    // event that clears it wakes the frame loop, even if the timer has fired.
+    if (blocked) {
+      if (this.drift && this.drift.last !== null) {
+        this.drift.last = null;
+        this.velocity = { x: 0, y: 0 };
+      }
+      return;
+    }
+    if (!this.drift) {
+      this.ready = false;
+      const area = nearest(this.spot, this.areas);
+      if (!this.path.length) this.path = tour(area, this.areas, this.size);
+      const to = this.path[0];
+      const speed = DRIFT_SPEED * (area.scale ?? 1);
+      const distance = Math.hypot(to.x - this.spot.x, to.y - this.spot.y);
+      this.drift = { from: this.spot, to, elapsed: 0, last: now, phase: Math.random() * 2 * Math.PI,
+        duration: clamp(distance * 1000 / speed, 1, 30_000) };
+    }
+    const d = this.drift;
+    const to = d.to;
     const dx = to.x - d.from.x, dy = to.y - d.from.y;
     const distance = Math.hypot(dx, dy);
     // Do not fast-forward after screen lock or sleep.
-    const dt = clamp(now - d.last, 0, 100);
+    const dt = clamp(now - (d.last ?? now), 0, 100);
     d.elapsed += dt;
     d.last = now;
-    const t = Math.min(1, d.elapsed * DRIFT_SPEED / (1000 * Math.max(1, distance)));
-    // Set off at cruising speed, then ease through subsequent turns.
-    const u = d.first ? t + t * t * (1 - t) : t * t * (3 - 2 * t);
+    const t = Math.min(1, d.elapsed / d.duration);
+    const u = t * t * (3 - 2 * t);
     // Crosswinds fade at either end so a turn never overshoots the edge.
     const wind = Math.sin(d.phase + d.elapsed / 3800) + .32 * Math.sin(d.elapsed / 1800);
     const sway = Math.sin(Math.PI * u) * wind * Math.min(.09, 24 / Math.max(1, distance));
@@ -209,35 +354,35 @@ export class FloatingIsland {
     this.spot = { x: d.from.x + dx * u - dy * sway, y: d.from.y + dy * u + dx * sway };
     if (dt) this.velocity = { x: (this.spot.x - prev.x) * 1000 / dt, y: (this.spot.y - prev.y) * 1000 / dt };
     if (t === 1) {
-      d.first = false;
-      d.from = to;
-      d.elapsed = 0;
-      d.path.shift();
-      d.phase = Math.random() * 2 * Math.PI;
+      this.spot = to;
+      this.path.shift();
+      this.stopDrift();
+      this.schedule(wake);
     }
   }
 
-  start(e: PointerEvent, expanded = false) {
-    this.stopDrift();
-    this.flight = null;
-    this.velocity = { x: 0, y: 0 };
-    const start = { x: e.screenX, y: e.screenY };
+  start(e: PointerEvent, expanded = false, start = { x: e.screenX, y: e.screenY }) {
+    this.stopMotion();
     this.press = { id: e.pointerId, start, last: start, spot: expanded ? start : this.spot, at: e.timeStamp, v: { x: 0, y: 0 } };
   }
 
-  move(e: PointerEvent) {
+  move(e: PointerEvent, point = { x: e.screenX, y: e.screenY }) {
     const p = this.press;
     if (!p || e.pointerId !== p.id) return;
-    const dx = e.screenX - p.start.x, dy = e.screenY - p.start.y;
-    if (!this.dragging && Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+    const dx = point.x - p.start.x, dy = point.y - p.start.y;
+    if (!this.dragging && Math.hypot(dx, dy) <= DRAG_THRESHOLD * (nearest(p.start, this.areas).scale ?? 1)) return;
+    if (this.pinned) {
+      this.press = null;
+      return;
+    }
     this.dragging = true;
     this.spot = { x: p.spot.x + dx, y: p.spot.y + dy };
     const dt = Math.max(8, e.timeStamp - p.at);
     const weight = Math.min(1, dt / 48);
-    p.v.x = lerp(p.v.x, (e.screenX - p.last.x) * 1000 / dt, weight);
-    p.v.y = lerp(p.v.y, (e.screenY - p.last.y) * 1000 / dt, weight);
+    p.v.x = lerp(p.v.x, (point.x - p.last.x) * 1000 / dt, weight);
+    p.v.y = lerp(p.v.y, (point.y - p.last.y) * 1000 / dt, weight);
     this.velocity = p.v;
-    p.last = { x: e.screenX, y: e.screenY };
+    p.last = point;
     p.at = e.timeStamp;
   }
 
@@ -249,7 +394,7 @@ export class FloatingIsland {
     this.dragging = false;
     const fade = cancelled ? 0 : clamp((95 - (e.timeStamp - p.at)) / 65, 0, 1);
     const v = { x: p.v.x * fade, y: p.v.y * fade };
-    const { to, hit } = destination(this.spot, v, this.areas);
+    const { to, hit } = destination(this.spot, v, this.areas, this.size);
     const distance = Math.hypot(to.x - this.spot.x, to.y - this.spot.y);
     const speed = Math.hypot(v.x, v.y);
     const rebound = hit && distance > 12 ? Math.min(0.21, (12 + Math.min(16, speed / 160)) / distance) : 0;
@@ -262,13 +407,13 @@ export class FloatingIsland {
       const lift = Math.min(62, Math.abs(to.x - this.spot.x) * 0.12);
       this.flight = { from: this.spot, to, at: performance.now(), duration, rebound, lift, hit: false };
     }
-    try { localStorage.setItem(STORAGE, JSON.stringify(to)); } catch { /* Keep the in-memory spot. */ }
+    this.save(to);
     return false;
   }
 
-  step(now: number, standby = false) {
-    if (!standby || this.active || !this.areas.length) this.stopDrift();
-    else this.breeze(now);
+  step(now: number, wake?: () => void, blocked = false) {
+    if (!wake || this.pinned || this.active || !this.areas.length) this.stopDrift();
+    else this.breeze(now, wake, blocked);
     const f = this.flight;
     if (!f) {
       // Stop leaning when the pointer rests, even while still held.

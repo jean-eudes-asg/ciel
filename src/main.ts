@@ -5,7 +5,8 @@ import "./style.css";
 import { receivePreferences, Bridge, IS_TAURI, onEvent } from "./core/bridge";
 import { Sound } from "./core/sound";
 import { State, type Settings } from "./core/state";
-import { Island } from "./island/island";
+import { Island, type PetCue } from "./island/island";
+import { registerPet } from "./island/pet";
 import { registerHookHandlers } from "./island/hooks";
 import { registerCanvas } from "./island/canvas";
 import { registerIntegrationHandlers, refreshConfigured } from "./island/integrations";
@@ -48,6 +49,8 @@ async function main() {
 
   const boot = await Bridge.boot();
   if (boot) {
+    island.floatingSupported = boot.floatingSupported;
+    State.petVisible = boot.petVisible;
     State.settings = receivePreferences({ ...State.settings, ...boot.settings });
   }
   // A language change redraws the island in place: the texts given as tl(…)
@@ -74,6 +77,8 @@ async function main() {
     State.paused = on;
     void Bridge.setPaused(on);
   };
+
+  await onEvent<PetCue>("pet-cue", (cue) => island.petCue(cue));
 
   await onEvent<string>("tray", (what) => {
     switch (what) {
@@ -145,6 +150,7 @@ async function main() {
   // « OK Ciel » answers out loud (src-tauri/src/voice say_piece): Ciel's mouth moves with it.
   await onEvent<boolean>("voice-speaking", (on) => island.setTalking(on));
 
+  await registerPet(island);
   registerHookHandlers(island);
   registerCanvas(island);
   registerIntegrationHandlers(island);

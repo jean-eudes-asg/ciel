@@ -5,7 +5,8 @@
 // do not disturb, VPN, every microphone at once, keeping the computer awake,
 // Ciel's eyes wide open meanwhile); and the user's own apps, from GNOME's dock
 // or the taskbar. A tile with an arrow opens its list in place. Read when the
-// panel comes on screen (src-tauri/src/controls.rs, quick.rs); nothing polls.
+// panel comes on screen (src-tauri/src/controls.rs, quick.rs). Only the
+// Bluetooth picker and the status icons poll while visible.
 
 import { Bridge } from "../core/bridge";
 import { State } from "../core/state";
@@ -72,7 +73,7 @@ const POWER: { id: string; icon: string; label: string; sure: boolean }[] = [
   { id: "logOut", icon: ICONS.arrowUpRight, label: N_("Log out"), sure: true },
 ];
 
-export function buildControls(actions: ViewActions, statusbar = false): ToolPanel {
+export function buildControls(actions: ViewActions): ToolPanel {
   const apply = (c: Controls | null) => {
     if (c) {
       Tools.controls = c;
@@ -99,9 +100,12 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   const button = (icon: string, title: Msg, onClick: () => void, filled = false) =>
     h("button", { class: "ctl-round", title, onclick: onClick }, svg(icon, 14, filled ? {} : { stroke: 2 }));
   const powerButton = button(ICONS.power, tl("Power"), () => open("power"));
-  const tray = statusbar ? buildStatusbar(actions) : null;
+  // ── The user's own apps, then the tray icons ──
+  const apps = h("div", { class: "ctl-apps" });
+  let appsKey = "";
+  const tray = buildStatusbar(actions, apps);
   const top = h("div", { class: "ctl-top" },
-    tray?.header,
+    tray.header,
     battery, h("span", { class: "grow" }),
     button(ICONS.camera, tl("Screenshot"), () => system("screenshot")),
     button(ICONS.gear, tl("Settings"), () => system("settings"), true),
@@ -192,10 +196,6 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   const tiles = h("div", { class: "ctl-tiles" },
     network.el, wifi.el, bt.el, powerMode.el, night.el, dark.el, dnd.el, vpn.el, mic.el, awake.el);
 
-  // ── The user's own apps ──
-  const apps = h("div", { class: "ctl-apps" });
-  let appsKey = "";
-
   // ── A list, in place of the tiles ──
   const listTitle = h("span", { class: "ctl-list-title" });
   const listRows = h("div", { class: "ctl-list-rows" });
@@ -208,7 +208,7 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
     listRows,
     listFoot,
   );
-  const main = h("div", { class: "ctl-main" }, tray?.el, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles, !tray && apps);
+  const main = h("div", { class: "ctl-main" }, tray.el, h("div", { class: "ctl-sliders" }, volumeRow, brightRow), tiles);
   const el = h("div", { class: "tool tool-controls" }, top, main, list);
 
   function row(icon: string, label: string, sub: string, on: boolean, onClick: () => void, cls = ""): HTMLElement {
@@ -224,6 +224,7 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   }
 
   const bluetooth = buildBluetooth(actions);
+  let visible = false;
   let listKey = "";
   function paintList(c: Controls | null) {
     if (menu !== "bluetooth" && listRows.firstChild === bluetooth.el) {
@@ -314,19 +315,27 @@ export function buildControls(actions: ViewActions, statusbar = false): ToolPane
   return {
     el,
     shown() {
+      visible = true;
       menu = null;
       armed = null;
       void Tools.refreshControls();
-      if (tray) tray.shown();
-      else void Tools.refreshApps();
+      void Tools.refreshApps();
+    },
+    hidden() {
+      visible = false;
+      bluetooth.close();
+      tray.hidden();
     },
     sync() {
+      if (!visible) return;
       const c = Tools.controls;
       el.classList.toggle("listing", menu != null);
       powerButton.classList.toggle("on", menu === "power");
       paintList(c);
-      if (tray) tray.sync();
-      else paintApps();
+      if (menu) tray.hidden();
+      else tray.shown();
+      tray.sync();
+      paintApps();
 
       const b = c?.battery;
       battery.style.display = b ? "" : "none";

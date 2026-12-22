@@ -7,46 +7,53 @@ import { ICONS } from "../views/icons";
 import type { ViewActions } from "../views/views";
 import { Tools } from "./store";
 
-export function buildStatusbar(actions: ViewActions) {
+/** `apps`: the user's own apps, which share the row with the tray icons. */
+export function buildStatusbar(actions: ViewActions, apps: HTMLElement) {
   const date = h("button", { class: "os-date", title: tl("Calendar"), onclick: () => {
     Tools.want("calendar");
     actions.setView("tools");
   } });
   const count = h("span");
   const header = h("div", { class: "os-head" },
-    h("strong", { text: tl("OS Statusbar") }), date,
+    date,
     h("button", { class: "os-bell", title: tl("Notifications"), onclick: () => actions.setView("notifications") },
       svg(ICONS.bell, 13), count));
-  const icons = h("div", { class: "ctl-apps" });
+  const icons = h("div", { class: "ctl-apps os-icons" });
   const refresh = h("button", { class: "ctl-round small", title: tl("Refresh"), onclick: () => {
     void Tools.refreshControls();
     void load();
   } }, svg(ICONS.arrowClockwise, 13, { stroke: 2 }));
-  const strip = h("div", { class: "os-strip" }, icons, refresh);
+  const strip = h("div", { class: "os-strip" }, apps, icons, refresh);
   const el = h("div", { class: "os-tray" }, strip);
   let revision = 0;
   let timer = 0;
   let lastItems = "";
+  let visible = false;
 
   function sync() {
-    date.textContent = new Date().toLocaleString(language(), {
+    const now = new Date().toLocaleString(language(), {
       weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
     });
-    count.textContent = String(State.notifications.length);
+    const total = String(State.notifications.length);
+    if (date.textContent !== now) date.textContent = now;
+    if (count.textContent !== total) count.textContent = total;
   }
 
   async function load() {
+    if (!visible) return;
     const rev = ++revision;
     window.clearTimeout(timer);
-    el.classList.remove("expanded");
-    if (el.firstChild !== strip) el.replaceChildren(strip);
+    if (el.firstChild !== strip) {
+      el.classList.remove("expanded");
+      el.replaceChildren(strip);
+    }
     sync();
-    if (State.os !== "linux") { strip.hidden = true; return; }
-    if (!icons.childElementCount) icons.textContent = t("Loading…");
+    if (State.os !== "linux") { icons.hidden = refresh.hidden = true; return; }
+    if (!lastItems) icons.textContent = t("Loading…");
     const items = await Bridge.statusItems();
     if (rev !== revision) return;
-    const key = JSON.stringify(items);
-    if (key !== lastItems || !items?.length) {
+    const key = JSON.stringify([language(), items]);
+    if (key !== lastItems) {
       lastItems = key;
       icons.replaceChildren(...(items ?? []).map(item => {
         return h("button", {
@@ -56,15 +63,13 @@ export function buildStatusbar(actions: ViewActions) {
       }));
       if (!items?.length) icons.textContent = items ? t("No tray icons") : t("Not available");
     }
-    timer = window.setTimeout(() => {
-      if (State.mode === "expanded" && State.view === "tools" && Tools.tab === "statusbar") {
-        void load();
-      }
-    }, 8000);
+    timer = window.setTimeout(load, 8000);
   }
 
   async function activate(item: StatusItem, action: number | null) {
+    if (!visible) return;
     actions.blip();
+    window.clearTimeout(timer);
     const rev = ++revision;
     const ok = await Bridge.statusClick(item.id, action);
     if (rev !== revision) return;
@@ -78,6 +83,7 @@ export function buildStatusbar(actions: ViewActions) {
   }
 
   async function showMenu(item: StatusItem, parents: number[]) {
+    if (!visible) return;
     actions.blip();
     window.clearTimeout(timer);
     const rev = ++revision;
@@ -101,5 +107,18 @@ export function buildStatusbar(actions: ViewActions) {
     entry.submenu && svg(ICONS.chevronRight, 12, { stroke: 2 }))));
   }
 
-  return { header, el, sync, shown: () => void load() };
+  return {
+    header, el, sync,
+    shown() {
+      if (visible) return;
+      visible = true;
+      void load();
+    },
+    hidden() {
+      if (!visible) return;
+      visible = false;
+      ++revision;
+      window.clearTimeout(timer);
+    },
+  };
 }

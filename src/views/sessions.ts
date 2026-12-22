@@ -6,7 +6,7 @@
 // again" is. A press on any other row brings its pill to the overview, and the
 // ↗ brings that session's own terminal window to the front.
 
-import { Bridge } from "../core/bridge";
+import { CLICK_GUARD_MS } from "../core/approval";
 import { agentsHeight } from "../core/layout";
 import { State, type AgentTask } from "../core/state";
 import { Sessions, ageText, countSessions, type SessionPhase, type SessionRow } from "../core/sessions";
@@ -16,11 +16,6 @@ import { language, t, tl, tn } from "../i18n/i18n";
 import { h, svg } from "./dom";
 import { ICONS } from "./icons";
 import type { ViewActions, ViewHost } from "./views";
-
-const CLAUDE_DESKTOP_ID = "agent_claude-desktop";
-
-/** How long a row that has just begun to ask ignores clicks on its buttons. */
-const CLICK_GUARD_MS = 600;
 
 /** The mood of a row's little cloud. */
 const MOOD: Record<SessionPhase, BotStateName> = {
@@ -136,8 +131,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
     jump.addEventListener("click", (e) => {
       e.stopPropagation();
       actions.blip();
-      if (row.pillId === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
-      else void Bridge.openSession(row.sessionId || null, row.cwd || null);
+      actions.openTerminal({ id: row.pillId, sessionId: row.sessionId, sessionCwd: row.cwd });
     });
 
     const side = h("div", { class: "session-side" });

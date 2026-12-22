@@ -1,6 +1,6 @@
 import { N_ } from "../i18n/i18n";
 import { BASE, PUFFS } from "./shape";
-import { hexToRGB } from "./engine";
+import { hexToRGB } from "../core/pill-colors";
 import { clamp } from "../core/anim";
 import { h } from "../views/dom";
 
@@ -27,10 +27,11 @@ export function renderCloud(yaw: number, shape: CloudShape, color: string, scale
   function puff(cx: number, cy: number, rx: number, ry: number, rz: number) {
     const x0 = width / 2 + cx * cos * sx, y0 = height / 2 + cy * sy;
     const dx = rx * sx, dy = ry * sy;
+    const invX = 1 / dx, invY = 1 / dy;
     for (let y = Math.ceil(y0 - dy); y < y0 + dy; y++) {
-      const chord = 1 - ((y - y0) / dy) ** 2;
+      const chord = 1 - ((y - y0) * invY) ** 2;
       for (let x = Math.ceil(x0 - dx); x < x0 + dx; x++) {
-        const d = chord - ((x - x0) / dx) ** 2;
+        const d = chord - ((x - x0) * invX) ** 2;
         if (d <= 0) continue;
         const z = (rz * Math.sqrt(d) - cx * sin) * sy;
         const i = y * width + x, prev = depth[i];
@@ -145,7 +146,7 @@ export function renderCloud(yaw: number, shape: CloudShape, color: string, scale
     const nz = 1 / Math.sqrt(1 + nx * nx + ny * ny);
     const diffuse = (-0.43 * nx - 0.72 * ny + 0.54) * nz;
     const rim = 1 - nz;
-    const light = clamp(0.43 + diffuse * 0.51 + rim ** 3 * 0.54, 0, 1);
+    const light = clamp(0.43 + diffuse * 0.51 + rim * rim * rim * 0.54, 0, 1);
     const k = 4 * i;
     const tint = 162 - 85 * light;
     pixels.data[k] = 134 + 130 * light - tint * (1 - red);

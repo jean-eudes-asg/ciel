@@ -53,7 +53,7 @@ pub struct CursorPayload {
     pub screen_top: f64,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ScreenInfo {
     pub x: f64,
     pub y: f64,
@@ -79,6 +79,7 @@ pub struct PollGate {
     active: Mutex<bool>,
     cv: Condvar,
     pub collapsed: AtomicBool,
+    pub detached: AtomicBool,
     pub rect: Mutex<IslandRect>,
     /// Mirrors the window flag so we only call into the OS when it changes.
     ignoring: AtomicBool,
@@ -90,6 +91,7 @@ impl PollGate {
             active: Mutex::new(false),
             cv: Condvar::new(),
             collapsed: AtomicBool::new(true),
+            detached: AtomicBool::new(false),
             rect: Mutex::new(IslandRect::default()),
             ignoring: AtomicBool::new(false),
         }
@@ -150,30 +152,38 @@ fn logical_origin(m: &Monitor) -> (i32, i32) {
 pub struct MonitorChoice {
     pub key: String,
     pub label: String,
+    pub current: bool,
     pub work: ScreenInfo,
     pub bounds: ScreenInfo,
 }
 
+// Keep logical origins for saved display keys. Across displays, only the
+// physical rectangles share the same coordinate system.
+fn physical_area(p: PhysicalPosition<i32>, s: PhysicalSize<u32>, scale: f64) -> ScreenInfo {
+    ScreenInfo { x: p.x as f64, y: p.y as f64, width: s.width as f64, height: s.height as f64, scale }
+}
+
+fn bounds(m: &Monitor) -> ScreenInfo {
+    physical_area(*m.position(), *m.size(), m.scale_factor())
+}
+
+fn work(m: &Monitor) -> ScreenInfo {
+    let area = m.work_area();
+    physical_area(area.position, area.size, m.scale_factor())
+}
+
 pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
     let Ok(monitors) = app.available_monitors() else { return Vec::new() };
+    let pref = app.state::<crate::Shared>().settings.lock().unwrap().screen.clone();
+    let current = select_monitor(app, &pref, &monitors).map(|m| *m.position());
     monitors
         .iter()
         .map(|m| {
             let d = describe(m);
-            let area = m.work_area();
-            let scale = m.scale_factor();
             MonitorChoice {
-                bounds: ScreenInfo {
-                    x: d.x as f64, y: d.y as f64,
-                    width: d.w as f64, height: d.h as f64, scale,
-                },
-                work: ScreenInfo {
-                    x: area.position.x as f64 / scale,
-                    y: area.position.y as f64 / scale,
-                    width: area.size.width as f64 / scale,
-                    height: area.size.height as f64 / scale,
-                    scale,
-                },
+                current: current == Some(*m.position()),
+                bounds: bounds(m),
+                work: work(m),
                 key: d.key(),
                 label: crate::i18n::tf(
                     "{name} — {width}×{height} at {x},{y}",
@@ -195,7 +205,7 @@ pub fn monitor_choices(app: &AppHandle) -> Vec<MonitorChoice> {
 /// resolution changes (the Mac keeps the display's UUID for the same reason;
 /// Tauri has no stable ID).
 #[derive(Debug, Clone, PartialEq)]
-struct DisplayId {
+pub(crate) struct DisplayId {
     name: String,
     x: i32,
     y: i32,
@@ -205,12 +215,12 @@ struct DisplayId {
 
 impl DisplayId {
     /// `at:<x>,<y>` stays first, so a preference saved before still matches.
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("at:{},{}|{}|{}x{}", self.x, self.y, self.name.replace('|', " "), self.w, self.h)
     }
 }
 
-fn describe(m: &Monitor) -> DisplayId {
+pub(crate) fn describe(m: &Monitor) -> DisplayId {
     let (x, y) = logical_origin(m);
     let scale = m.scale_factor();
     let s = m.size();
@@ -227,7 +237,7 @@ fn describe(m: &Monitor) -> DisplayId {
 /// place and name; the same name and size elsewhere (layout rearranged); the
 /// same name alone when unique (resolution changed); the same place. None
 /// means unplugged, and the caller falls back to the primary display.
-fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
+pub(crate) fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
     let rest = pref.strip_prefix("at:")?;
     let mut parts = rest.split('|');
     let (x, y) = parts.next()?.split_once(',')?;
@@ -259,6 +269,10 @@ fn pick_display(pref: &str, displays: &[DisplayId]) -> Option<usize> {
 /// under the cursor.
 fn target_monitor(app: &AppHandle, pref: &str) -> Option<Monitor> {
     let monitors = app.available_monitors().ok()?;
+    select_monitor(app, pref, &monitors)
+}
+
+fn select_monitor(app: &AppHandle, pref: &str, monitors: &[Monitor]) -> Option<Monitor> {
     let ids: Vec<DisplayId> = monitors.iter().map(describe).collect();
     if let Some(i) = pick_display(pref, &ids) {
         return Some(monitors[i].clone());
@@ -273,14 +287,70 @@ fn target_monitor(app: &AppHandle, pref: &str) -> Option<Monitor> {
     app.primary_monitor()
         .ok()
         .flatten()
-        .or_else(|| monitors.into_iter().next())
+        .or_else(|| monitors.first().cloned())
 }
 
 #[cfg(test)]
-mod display_tests {
+pub(crate) mod display_tests {
     use super::*;
 
-    fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
+    #[test]
+    fn physical_displays_share_a_seam_and_removing_a_secondary_changes_the_layout() {
+        let selected = PhysicalPosition::new(0, 0);
+        let a = physical_area(selected, PhysicalSize::new(1920, 1080), 1.0);
+        let b = physical_area(PhysicalPosition::new(1920, 0), PhysicalSize::new(3840, 2160), 2.0);
+        assert_eq!(a.x + a.width, b.x);
+        assert_eq!(b.width / b.scale, a.width);
+        let mut layout = ScreenLayout { selected, displays: vec![(a.clone(), a.clone()), (b.clone(), b)] };
+        let single = ScreenLayout { selected, displays: vec![(a.clone(), a)] };
+        assert!(layout != single);
+        layout.displays.pop();
+        assert!(layout == single);
+    }
+
+    #[test]
+    fn floating_origins_can_cross_seams_but_not_leave_the_work_areas() {
+        let areas = [
+            physical_area(PhysicalPosition::new(-1920, 30), PhysicalSize::new(1920, 1050), 1.0),
+            physical_area(PhysicalPosition::new(0, 0), PhysicalSize::new(3840, 2160), 2.0),
+        ];
+        let place = |origin| clamp_origin(origin, &areas, None, PANEL_H).map(|(pos, _)| pos);
+        assert_eq!(place([-200, 250]), Some(PhysicalPosition::new(-200, 250)));
+        assert_eq!(place([-3000, -100]), Some(PhysicalPosition::new(-1920, 30)));
+        assert_eq!(place([5000, 0]), Some(PhysicalPosition::new(2400, 0)));
+        assert_eq!(place([-1800, 1800]), Some(PhysicalPosition::new(-1800, 760)));
+        assert_eq!(clamp_origin([0, 0], &[], None, PANEL_H), None);
+
+        // The top left still lies on the 200% screen, but the cloud has crossed to 100%.
+        let reversed = [
+            physical_area(PhysicalPosition::new(0, 0), PhysicalSize::new(3840, 2160), 2.0),
+            physical_area(PhysicalPosition::new(3840, 0), PhysicalSize::new(1920, 1080), 1.0),
+        ];
+        assert_eq!(clamp_origin([3752, 760], &reversed, Some(1.0), PANEL_H),
+            Some((PhysicalPosition::new(3752, 760), 1.0)));
+    }
+
+    #[test]
+    fn page_origins_at_offset_seams_and_taskbars_are_checked_at_the_destination_scale() {
+        let mut pair = [
+            physical_area(PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1040), 1.25),
+            physical_area(PhysicalPosition::new(1920, 160), PhysicalSize::new(3840, 2160), 2.0),
+        ];
+        // The same placements as floating.test.mjs, from both sides of the seam.
+        for (x, y, scale, height) in [(1469, 160, 1.25, 321.0), (1201, 400, 2.0, 320.0)] {
+            assert_eq!(clamp_origin([x, y], &pair, Some(scale), height),
+                Some((PhysicalPosition::new(x, y), scale)));
+        }
+        // A scale from another monitor must not let the panel overhang the far edge.
+        assert_eq!(clamp_origin([4800, 300], &pair, Some(1.25), PANEL_H),
+            Some((PhysicalPosition::new(4320, 300), 2.0)));
+        // Neither the corners nor the centre touch this taskbar.
+        pair[0].width -= 56.0;
+        assert_eq!(clamp_origin([1700, 300], &pair, Some(2.0), PANEL_H),
+            Some((PhysicalPosition::new(1920, 300), 2.0)));
+    }
+
+    pub(crate) fn d(name: &str, x: i32, y: i32, w: i32, h: i32) -> DisplayId {
         DisplayId { name: name.into(), x, y, w, h }
     }
 
@@ -450,12 +520,86 @@ pub fn screen_info(app: &AppHandle, pref: &str) -> ScreenInfo {
     }
 }
 
+pub fn floating_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    return !platform::is_layer_surface();
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+// The page can span two adjoining work areas. Checking only the corners
+// would also accept a panel over a taskbar or a gap between monitors.
+fn clamp_origin(
+    [x, y]: [i32; 2], areas: &[ScreenInfo], scale: Option<f64>, height: f64,
+) -> Option<(PhysicalPosition<i32>, f64)> {
+    let (x, y) = (x as f64, y as f64);
+    let mut nearest = None;
+    let mut distance = f64::INFINITY;
+    for a in areas {
+        let w = (PANEL_W * a.scale).round();
+        let h = (height * a.scale).round();
+        let left = x.clamp(a.x, a.x + (a.width - w).max(0.0));
+        let top = y.clamp(a.y, a.y + (a.height - h).max(0.0));
+        let d = (left - x).hypot(top - y);
+        if d < distance {
+            distance = d;
+            nearest = Some((PhysicalPosition::new(left as i32, top as i32), a.scale));
+        }
+
+        // The scale hint only disambiguates a seam. Size against the
+        // display that actually contains the proposed window's centre.
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        if scale.is_some_and(|s| s != a.scale) || cx < a.x || cx >= a.x + a.width
+            || cy < a.y || cy >= a.y + a.height {
+            continue;
+        }
+        let covered = |r: &ScreenInfo| {
+            let width = (x + w).min(r.x + r.width) - x.max(r.x);
+            let height = (y + h).min(r.y + r.height) - y.max(r.y);
+            width.max(0.0) * height.max(0.0)
+        };
+        let remaining = w * h - covered(a);
+        if remaining == 0.0 || areas.iter().any(|b| {
+            let adjacent = a.x + a.width == b.x || b.x + b.width == a.x
+                || a.y + a.height == b.y || b.y + b.height == a.y;
+            adjacent && covered(b) == remaining
+        }) {
+            return Some((PhysicalPosition::new(x as i32, y as i32), a.scale));
+        }
+    }
+    nearest
+}
+
+// Where the pet's window was last put. GTK's own position on XWayland lags a
+// move and reads 0,0 while the window is unmapped: it is asked only before
+// the first move.
+static FLOATING_AT: Mutex<Option<PhysicalPosition<i32>>> = Mutex::new(None);
+
+pub fn move_floating(win: &WebviewWindow, origin: [i32; 2], scale: Option<f64>) {
+    let Ok(monitors) = win.available_monitors() else { return };
+    let areas: Vec<_> = monitors.iter().map(work).collect();
+    let height = open_height();
+    let Some((pos, scale)) = clamp_origin(origin, &areas, scale, height) else { return };
+    *FLOATING_AT.lock().unwrap() = Some(pos);
+    // Resize before crossing the seam so Windows picks the destination DPI.
+    if win.scale_factor().ok() != Some(scale) {
+        let size = PhysicalSize::new((PANEL_W * scale).round() as u32, (height * scale).round() as u32);
+        let _ = win.set_size(size);
+        let _ = win.set_position(pos);
+        let _ = win.set_size(size);
+    } else {
+        let _ = win.set_position(pos);
+    }
+}
+
 /// Keep the current window shape across display and work area changes.
 pub fn apply_geometry(app: &AppHandle, pref: &str, gate: &PollGate) {
     let Some(win) = window(app) else { return };
     let Some(m) = target_monitor(app, pref) else { return };
 
-    let scale = m.scale_factor();
+    let floating = !gate.uses_strip() && !gate.detached.load(Ordering::Relaxed)
+        && app.state::<crate::Shared>().settings.lock().unwrap().pet_enabled();
+    let scale = if floating { win.scale_factor().unwrap_or(m.scale_factor()) } else { m.scale_factor() };
     let mp = *m.position();
     let ms = *m.size();
 
@@ -470,9 +614,10 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, gate: &PollGate) {
     let y = if platform::is_layer_surface() { y } else { m.work_area().position.y.max(y) };
 
     // Preserve the floating window's origin across panel height changes.
-    let floating = !gate.uses_strip() && app.state::<crate::Shared>().settings.lock().unwrap().island_shape == "floating";
     let (x, y) = if floating {
-        win.outer_position().map(|p| (p.x, p.y)).unwrap_or((x, y))
+        FLOATING_AT.lock().unwrap().map(|p| (p.x, p.y))
+            .or_else(|| win.outer_position().ok().map(|p| (p.x, p.y)))
+            .unwrap_or((x, y))
     } else {
         (x, y)
     };
@@ -510,17 +655,24 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, gate: &PollGate) {
     }
 }
 
-/// Position, size and scale of the monitor the island lives on. Any change here
-/// means the island has to be placed again.
-fn current_screen_key(app: &AppHandle) -> Option<(i32, i32, u32, u32, u64)> {
+// The pet may be on a different monitor from the one picked in Settings.
+#[derive(PartialEq)]
+struct ScreenLayout {
+    selected: PhysicalPosition<i32>,
+    displays: Vec<(ScreenInfo, ScreenInfo)>,
+}
+
+fn current_screen_key(app: &AppHandle) -> Option<ScreenLayout> {
     let pref = app
         .try_state::<crate::Shared>()
         .map(|s| s.settings.lock().unwrap().screen.clone())
         .unwrap_or_else(|| "primary".into());
-    let m = target_monitor(app, &pref)?;
-    let p = m.position();
-    let size = m.size();
-    Some((p.x, p.y, size.width, size.height, m.scale_factor().to_bits()))
+    let monitors = app.available_monitors().ok()?;
+    let m = select_monitor(app, &pref, &monitors)?;
+    Some(ScreenLayout {
+        selected: *m.position(),
+        displays: monitors.iter().map(|m| (bounds(m), work(m))).collect(),
+    })
 }
 
 /// Click-through: the window only takes the mouse over the island shape. A
@@ -557,7 +709,7 @@ pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
         let mut was_down = false;
         // Remembered across wakes so a display change while hidden is noticed the
         // moment the island comes back.
-        let mut last_screen: Option<(i32, i32, u32, u32, u64)> = None;
+        let mut last_screen = current_screen_key(&app);
         // Without a cursor to read (Linux) the loop only watches the display
         // layout, and twice a second is plenty for that: waking at 60 Hz just to
         // find no cursor costs CPU for nothing.
@@ -583,12 +735,9 @@ pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
                 if ticks % screen_every == 0 {
                     let now = current_screen_key(&app);
                     if now.is_some() && now != last_screen {
-                        let first = last_screen.is_none();
                         last_screen = now;
-                        if !first {
-                            crate::log::line("display layout changed — repositioning".to_string());
-                            let _ = app.emit_to(WINDOW_LABEL, "screen-changed", ());
-                        }
+                        crate::log::line("display layout changed, repositioning".to_string());
+                        let _ = app.emit_to(WINDOW_LABEL, "screen-changed", ());
                     }
                 }
 

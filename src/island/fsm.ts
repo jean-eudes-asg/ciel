@@ -31,10 +31,7 @@ export class IslandStateMachine {
   pinned = false;
   /** Dictation shows in the compact island: it stays on screen meanwhile (hold()). */
   held = false;
-  /**
-   * Hovering opens the island all the way instead of peeking (Settings →
-   * General → Open on hover, off by default), as IslandStateMachine.openOnHover.
-   */
+  /** The hover preference for the current island shape or pet. */
   openOnHover = false;
   /** Grace period after the pointer leaves a hover-opened island, seconds. */
   hoverCloseDelay = 0.6;
