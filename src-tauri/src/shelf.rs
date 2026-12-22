@@ -137,11 +137,8 @@ pub fn shelf_reveal(path: String) -> bool {
 /// The files on the clipboard, to paste in a folder or a mail.
 #[tauri::command]
 pub fn shelf_copy(paths: Vec<String>) -> bool {
-    let files: Vec<PathBuf> = paths.iter().filter_map(|p| in_inbox(p)).collect();
-    if files.is_empty() {
-        return false;
-    }
-    arboard::Clipboard::new().and_then(|mut b| b.set().file_list(&files)).is_ok()
+    let files: Option<Vec<PathBuf>> = paths.iter().map(|p| in_inbox(p)).collect();
+    files.is_some_and(|files| crate::clipboard::copy_files(&files))
 }
 
 /// Drags the files out of the calling window, while the button that started it is down.

@@ -430,13 +430,18 @@ fn with_board<T>(f: impl FnOnce(&mut arboard::Clipboard) -> T) -> Option<T> {
     slot.as_mut().map(f)
 }
 
+/// On X11 the owner has to stay alive until the destination asks for the files.
+pub fn copy_files(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && with_board(|b| b.set().file_list(paths).is_ok()).unwrap_or(false)
+}
+
 /// Puts `item` back on the clipboard.
 fn copy_back(item: &Clip, image: Option<&Vec<u8>>) -> bool {
     match item.kind {
         Kind::Text => with_board(|b| b.set_text(item.text.clone()).is_ok()).unwrap_or(false),
         Kind::Files => {
             let paths: Vec<PathBuf> = item.text.lines().map(PathBuf::from).collect();
-            with_board(|b| b.set().file_list(&paths).is_ok()).unwrap_or(false)
+            copy_files(&paths)
         }
         Kind::Image => {
             let Some(bytes) = image else { return false };
