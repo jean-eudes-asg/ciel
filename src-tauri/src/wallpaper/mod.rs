@@ -352,6 +352,26 @@ pub async fn wallpaper_photo_bytes(path: String) -> Result<Response, String> {
     blocking(move || photos::bytes(&path)).await.map(Response::new)
 }
 
+#[tauri::command]
+pub async fn wallpaper_desktop_images() -> Result<Vec<String>, String> {
+    blocking(photos::desktop_images).await
+}
+
+#[tauri::command]
+pub async fn wallpaper_import_image(request: Request<'_>) -> Result<String, String> {
+    let name = text_arg(&request, "name").unwrap_or_default();
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(t("That file isn't one of Ciel's photos."));
+    };
+    let data = bytes.clone();
+    blocking(move || photos::import(name, &data)).await
+}
+
+#[tauri::command]
+pub async fn wallpaper_roman(id: String) -> Result<String, String> {
+    photos::roman(&id).await
+}
+
 // ── Live ──────────────────────────────────────────────────────────────────────
 
 #[tauri::command]

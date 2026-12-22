@@ -1187,6 +1187,9 @@ pub fn run() {
             wallpaper::wallpaper_photos,
             wallpaper::wallpaper_photos_fetch,
             wallpaper::wallpaper_photo_bytes,
+            wallpaper::wallpaper_desktop_images,
+            wallpaper::wallpaper_import_image,
+            wallpaper::wallpaper_roman,
             wallpaper::wallpaper_live,
             wallpaper::wallpaper_status,
         ])

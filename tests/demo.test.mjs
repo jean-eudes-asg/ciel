@@ -589,6 +589,8 @@ test("nothing the demo does reaches a command that writes", async () => {
   await assert.rejects(Bridge.statusLineApply(true, "f"), /demo/);
   await assert.rejects(Bridge.ingestFile("/x.txt"), /demo/);
   await assert.rejects(Bridge.wallpaperSetDesktop("m", new Uint8Array(4)), /demo/);
+  await assert.rejects(Bridge.importDesktopImage({}), /demo/);
+  await assert.rejects(Bridge.romanImage("orion"), /demo/);
   // An expense is added in memory, and shows on the card.
   const poll = await Bridge.financeAddExpense({ amount: 10, currency: "USD", category: "Groceries", note: "", date: State.integrations[FINANCE_ID].data.today });
   assert.equal(poll.summary.spentMonth, 1250);

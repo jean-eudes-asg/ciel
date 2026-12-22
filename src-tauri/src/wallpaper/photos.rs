@@ -125,6 +125,14 @@ pub fn cached(theme: &str) -> Result<Vec<Photo>, String> {
 
 /// A cached photo's bytes; anything outside the photo cache is refused.
 pub fn bytes(path: &str) -> Result<Vec<u8>, String> {
+    if let Some(id) = path.strip_prefix("desktop:") {
+        let file = desktop_file(id)?;
+        // A preset may refer to a photo the user has not downloaded yet.
+        if !file.exists() {
+            return Ok(Vec::new());
+        }
+        return bytes_in(&root(), &file.to_string_lossy());
+    }
     bytes_in(&root(), path)
 }
 
@@ -572,9 +580,123 @@ pub async fn fetch(theme: &str, count: u32) -> Result<u32, String> {
     }
 }
 
+// Only the six downloadable Roman images, at wallpaper resolution. Never
+// accept a URL or an original local file path from the webview.
+const ROMAN: [(&str, &str); 6] = [
+    ("orion", "01M912197P56F57W76FA1F75HH"),
+    ("carina", "01M9127D0NP9VQR3GVYXKY7AYM"),
+    ("fornax", "01M90ZZTSTZEH4SZN6SVCJZVN4"),
+    ("milky", "01M91239P2E7R443PXVB8R7Y3H"),
+    ("abell", "01M8YEM6DKGDVYNZAXYC0F3DBX"),
+    ("lmc", "01M912A0QA0JKBN3A99GAVHWZQ"),
+];
+
+fn invalid_photo() -> String {
+    t("That file isn't one of Ciel's photos.")
+}
+
+fn desktop_file(id: &str) -> Result<PathBuf, String> {
+    let (name, ext) = id.rsplit_once('.').ok_or_else(invalid_photo)?;
+    if !matches!(ext, "jpg" | "png") || name.is_empty() || name.len() > 100
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(invalid_photo());
+    }
+    Ok(root().join("desktop").join(id))
+}
+
+pub fn desktop_images() -> Result<Vec<String>, String> {
+    let folder = root().join("desktop");
+    if !folder.exists() {
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<_> = folder.read_dir().map_err(super::not_written)?
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|id| desktop_file(id).is_ok())
+        .collect();
+    ids.sort();
+    Ok(ids)
+}
+
+fn checked_extension(data: &[u8]) -> Result<&'static str, String> {
+    let (w, h, ext) = image_size(data).ok_or_else(invalid_photo)?;
+    if data.len() > MAX_PICTURE || w == 0 || h == 0 || u64::from(w) * u64::from(h) > 64_000_000 {
+        return Err(invalid_photo());
+    }
+    Ok(ext)
+}
+
+pub fn import(name: String, data: &[u8]) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hasher};
+    let ext = checked_extension(data)?;
+    let mut hash = DefaultHasher::new();
+    hash.write(data);
+    let stem: String = name.chars().take(50)
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let id = format!("user-{:016x}-{stem}.{ext}", hash.finish());
+    let file = desktop_file(&id)?;
+    if !file.exists() {
+        super::write_atomic(&file, data).map_err(super::not_written)?;
+    }
+    Ok(id)
+}
+
+pub async fn roman(id: &str) -> Result<String, String> {
+    let (_, asset) = ROMAN.iter().find(|(name, _)| *name == id).ok_or_else(invalid_photo)?;
+    let key = format!("{id}.jpg");
+    let file = desktop_file(&key)?;
+    if file.is_file() {
+        return Ok(key);
+    }
+    if FETCHING.swap(true, Ordering::SeqCst) {
+        return Err(t("Ciel is already getting photos."));
+    }
+    let _busy = Busy;
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| tf("Network error: {error}", &[("error", &e.to_string())]))?;
+    let url = format!("https://assets.science.nasa.gov/content/dam/science/missions/rst/releases/2026/12/STScI-{asset}.jpg");
+    let data = get(&client, &mut Throttle(None), &url, MAX_PICTURE).await.map_err(|err| match err {
+        Miss::Net(message) => message,
+        Miss::Skip => invalid_photo(),
+    })?;
+    if checked_extension(&data)? != "jpg" {
+        return Err(invalid_photo());
+    }
+    super::blocking(move || super::write_atomic(&file, &data).map_err(super::not_written)).await?;
+    Ok(key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_images_are_scoped_and_bounded() {
+        for id in ["../x.jpg", "/tmp/a.jpg", "a.b.jpg", "file.exe", "C:\\a.jpg", ".png"] {
+            assert!(desktop_file(id).is_err(), "{id}");
+        }
+        assert!(desktop_file("user-005-image.png").is_ok());
+        assert!(checked_extension(b"not an image").is_err());
+        let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        header.extend(6000_u32.to_be_bytes());
+        header.extend(4000_u32.to_be_bytes());
+        assert_eq!(checked_extension(&header).unwrap(), "png");
+        header[20..].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(checked_extension(&header).is_err());
+    }
+
+    #[tokio::test]
+    async fn roman_catalog_rejects_urls_and_unknown_keys_before_network_access() {
+        assert!(roman("https://example.org").await.is_err());
+        assert!(roman("../orion").await.is_err());
+    }
 
     fn fixture(name: &str) -> Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/wallpaper/fixtures").join(name);

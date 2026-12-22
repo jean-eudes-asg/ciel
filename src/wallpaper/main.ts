@@ -4,6 +4,10 @@
 // breathes and blinks in his mood. Paused (a fullscreen app, the battery, a
 // locked session) or hidden, it draws nothing and keeps no timer.
 
+import "@fontsource-variable/nunito/wght.css";
+import { setLanguage } from "../i18n/i18n";
+import { refreshPeriod } from "../desktop/layout";
+import { drawBackground, drawWidgets } from "../desktop/paint";
 import { IS_TAURI, emitToWindow, onEvent } from "../core/bridge";
 import { wallpaperPrefs } from "../sky/prefs";
 import { chooseScene, sceneSpec, secondsOfDay, type SceneSpec } from "../sky/scenes";
@@ -27,6 +31,10 @@ class LiveWallpaper {
   private specAt = 0;
   private photo: ImageBitmap | null = null;
   private photoPath: string | null = null;
+  private pendingPhoto: string | null = null;
+  private photoVersion = 0;
+  private backgroundDirty = true;
+  private overlay: HTMLCanvasElement | null = null;
   private paused = false;
   private timer: number | null = null;
   private frame: number | null = null;
@@ -72,22 +80,46 @@ class LiveWallpaper {
     this.canvas.height = h;
     this.fade = null;
     this.lastDraw = 0;
+    this.backgroundDirty = true;
     this.schedule();
   }
 
   private async onScene(scene: LiveScene) {
     const before = this.scene;
     this.scene = scene;
-    if (scene.photoPath !== this.photoPath) {
-      this.photoPath = scene.photoPath;
-      const next = scene.photoPath ? await decodePhoto(scene.photoPath) : null;
-      if (this.scene !== scene) {
-        next?.close();
-        return;
-      }
-      this.photo?.close();
-      this.photo = next;
+    if (scene.language) {
+      void setLanguage(scene.language).then(changed => {
+        if (changed) { this.stop(); this.schedule(); }
+      });
     }
+    if (this.pendingPhoto !== scene.photoPath) {
+      this.pendingPhoto = scene.photoPath;
+      const version = ++this.photoVersion;
+      this.photo?.close();
+      this.photo = null;
+      this.photoPath = null;
+      if (scene.photoPath) {
+        const next = await decodePhoto(scene.photoPath);
+        if (this.photoVersion !== version) {
+          next?.close();
+          return;
+        }
+        this.photo = next;
+        if (!next) this.pendingPhoto = null;
+        this.photoPath = scene.photoPath;
+        scene = this.scene;
+      }
+    }
+    this.stop();
+    this.backgroundDirty = true;
+    if (scene.desktop) {
+      this.fade = null;
+      this.spec = null;
+      this.schedule();
+      return;
+    }
+    this.overlay?.remove();
+    this.overlay = null;
     const sky = !before || before.theme !== scene.theme || before.phase !== scene.phase ||
       before.photoPath !== scene.photoPath || JSON.stringify(before.ciel) !== JSON.stringify(scene.ciel) ||
       before.lat !== scene.lat || before.lon !== scene.lon;
@@ -125,7 +157,12 @@ class LiveWallpaper {
 
   private schedule() {
     if (!this.running || this.timer != null || this.frame != null) return;
-    const wait = Math.max(0, this.lastDraw + FRAME_MS - performance.now());
+    const desktop = this.scene?.desktop;
+    const now = Date.now();
+    const period = desktop ? refreshPeriod(desktop.layout, desktop.timer, now) : 0;
+    if (desktop && !period && this.lastDraw && !this.backgroundDirty) return;
+    const wait = desktop ? (this.lastDraw && !this.backgroundDirty ? period - now % period + 20 : 0)
+      : Math.max(0, this.lastDraw + FRAME_MS - performance.now());
     this.timer = window.setTimeout(() => {
       this.timer = null;
       this.frame = requestAnimationFrame((now) => {
@@ -142,11 +179,32 @@ class LiveWallpaper {
     if (this.frame != null) cancelAnimationFrame(this.frame);
     this.timer = null;
     this.frame = null;
+    if (this.scene?.desktop) this.lastDraw = 0;
   }
 
   private draw(now: number) {
-    if (!this.running || !this.spec) return;
+    if (!this.running) return;
     this.lastDraw = now;
+    const desktop = this.scene?.desktop;
+    if (desktop) {
+      if (this.backgroundDirty) {
+        drawBackground(this.ctx, desktop.layout, this.photoPath === this.scene?.photoPath ? this.photo : null);
+        this.backgroundDirty = false;
+      }
+      if (!this.overlay) {
+        this.overlay = document.createElement("canvas");
+        this.overlay.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+        this.canvas.after(this.overlay);
+      }
+      const overlay = this.overlay;
+      if (overlay.width !== this.canvas.width) overlay.width = this.canvas.width;
+      if (overlay.height !== this.canvas.height) overlay.height = this.canvas.height;
+      const ctx = context(overlay);
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      drawWidgets(ctx, desktop, new Date());
+      return;
+    }
+    if (!this.spec) return;
     if (now - this.specAt > SKY_REFRESH_MS) this.rebuild(true);
     const t = secondsOfDay(new Date());
     this.renderer.render(this.ctx, this.spec!, t, { photo: this.photo });

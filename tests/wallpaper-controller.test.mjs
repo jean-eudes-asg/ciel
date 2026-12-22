@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defaults, widget } from "../src/desktop/layout.ts";
 import { TIMING, WallpaperController } from "../src/island/wallpaper.ts";
 import { Bridge } from "../src/core/bridge.ts";
 import { calls as ipc } from "./tauri.mjs";
@@ -339,4 +340,71 @@ test("a PNG goes to Rust as the raw body, the display's id percent-encoded in a 
   await Bridge.wallpaperSetLockScreen(png);
   assert.equal(ipc.at(-1)[0], "wallpaper_set_lock_screen");
   assert.equal(ipc.at(-1)[1], png);
+});
+
+test("a custom desktop keeps its photo and notes off the lock screen and only updates visible clocks", async () => {
+  const h = harness(), frames = [];
+  h.deps.render = async (s, w, height, time, path, frame) => {
+    frames.push({ lock: s.lockScreen, path, note: frame?.note });
+    return new Uint8Array(8);
+  };
+  const c = new WallpaperController(h.deps);
+  const studio = defaults();
+  studio.enabled = true;
+  studio.note = "Private";
+  studio.layouts[0].items = [widget("note"), widget("clock")];
+  const prefs = { desktop: true, lockScreen: true, live: false, studio, ...HERE };
+  c.update(prefs, "idle");
+  await h.advance(1_000);
+  const desk = { lock: false, path: "desktop:orion.jpg", note: "Private" };
+  assert.deepEqual(frames.filter(f => !f.lock), [desk, desk]);
+  assert.deepEqual(frames.filter(f => f.lock), [{ lock: true, path: null, note: undefined }]);
+  frames.length = 0;
+  await h.advance(MIN);
+  assert.deepEqual(frames, [desk, desk]);
+  c.session(true);
+  await h.advance(MIN);
+  assert.equal(frames.length, 2);
+  c.session(false);
+  await h.settle();
+  assert.equal(frames.length, 4);
+  studio.layouts[0].items = [widget("note")];
+  c.update({ ...prefs, lockScreen: false }, "idle");
+  await h.advance(1_000);
+  frames.length = 0;
+  await h.advance(2 * MIN);
+  assert.deepEqual(frames, []);
+  c.stop();
+  assert.equal(h.timers.size, 0);
+});
+
+test("live layouts send one active frame and no stills, then return to the original sky", async () => {
+  const h = harness(), scenes = [];
+  h.deps.emitScene = scene => scenes.push(scene);
+  const c = new WallpaperController(h.deps);
+  const studio = { ...defaults(), enabled: true, active: 1, note: "Private" };
+  c.update({ desktop: true, live: true, studio }, "idle");
+  await h.advance(1_000);
+  assert.equal(scenes[0].photoPath, "desktop:fornax.jpg");
+  assert.deepEqual(scenes[0].desktop.layout, studio.layouts[1]);
+  assert.equal(scenes[0].desktop.note, "");
+  assert.deepEqual(renders(h.take()), []);
+  c.update({ desktop: true, live: true }, "idle");
+  await h.advance(1_000);
+  assert.equal(scenes[1].desktop, undefined);
+  assert.equal(scenes[1].photoPath, null);
+  c.stop();
+});
+
+test("a layout falls back to still snapshots when native live mode is unavailable", async () => {
+  const h = harness();
+  h.deps.live = async () => false;
+  const c = new WallpaperController(h.deps);
+  c.update({ desktop: true, live: true, studio: { ...defaults(), enabled: true } }, "idle");
+  await h.advance(1_000);
+  assert.equal(c.isLive, false);
+  assert.ok(renders(h.take()).some(r => r[6] === "desktop:orion.jpg"));
+  await h.advance(MIN);
+  assert.equal(renders(h.take()).length, 2);
+  c.stop();
 });

@@ -486,6 +486,15 @@ export const Bridge = {
   /** Puts back the wallpapers and lock screen saved before Ciel's first change; stops live mode. */
   wallpaperRestore: () => call<void>("wallpaper_restore"),
   /** The photos already downloaded for a theme. */
+  desktopImages: () => call<string[]>("wallpaper_desktop_images"),
+  romanImage: (id: string) => callOrThrow<string>("wallpaper_roman", { id }),
+  importDesktopImage: async (file: File): Promise<string> => {
+    const routed = gate?.command("wallpaper_import_image");
+    if (routed) return await routed.value as string;
+    if (!IS_TAURI) throw new Error("not running inside Ciel");
+    const name = file.name.replace(/\.[^.]+$/, "");
+    return invoke<string>("wallpaper_import_image", await file.arrayBuffer(), { headers: { name: encodeURIComponent(name) } });
+  },
   wallpaperPhotos: (theme: string) => call<WallpaperPhoto[]>("wallpaper_photos", { theme }),
   /** Downloads free photos for a theme (only ever from a click); how many are new. */
   wallpaperPhotosFetch: (theme: string, count: number) => callOrThrow<number>("wallpaper_photos_fetch", { theme, count }),

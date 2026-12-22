@@ -32,7 +32,7 @@ export const WINDOW_COMMANDS: ReadonlySet<string> = new Set([
 const REFUSED: ReadonlySet<string> = new Set([
   "ingest_file", "recap_save_png", "secret_set", "secret_clear", "hooks_preview", "hooks_apply",
   "agent_hooks_preview", "agent_hooks_apply", "status_line_preview", "status_line_apply", "local_connect",
-  "wallpaper_set_desktop", "wallpaper_set_lock_screen", "wallpaper_photos_fetch",
+  "wallpaper_set_desktop", "wallpaper_set_lock_screen", "wallpaper_photos_fetch", "wallpaper_import_image", "wallpaper_roman",
 ]);
 
 /** Events from Rust that would put real data on the demo's screen. */
