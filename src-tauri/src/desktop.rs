@@ -357,6 +357,7 @@ pub(crate) fn floating_window(app: &AppHandle, label: &str, w: f64, h: f64) -> O
         // island::apply_geometry). Windows would grow resize borders instead.
         .resizable(cfg!(target_os = "linux"))
         .decorations(false)
+        .transparent(true)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -367,12 +368,6 @@ pub(crate) fn floating_window(app: &AppHandle, label: &str, w: f64, h: f64) -> O
         .closable(false)
         .focusable(false)
         .visible(PARK);
-    // A transparent window on macOS needs Tauri's macos-private-api feature,
-    // which comes with the macOS window work; Off mode never builds it there.
-    #[cfg(not(target_os = "macos"))]
-    {
-        builder = builder.transparent(true);
-    }
     // WebView2 takes native drops itself. Linux gives pet drops to Tauri.
     if cfg!(windows) || label != crate::pet::LABEL {
         builder = builder.disable_drag_drop_handler();
@@ -508,6 +503,9 @@ fn show(app: &AppHandle, d: &Desktop, at: (f64, f64)) {
         if !PARK {
             let _ = win.show();
         }
+        // macOS: the panel keeps its own level, above the floating one this
+        // would set (platform/macos.rs).
+        #[cfg(not(target_os = "macos"))]
         let _ = win.set_always_on_top(true);
     }
     refresh(app, d);

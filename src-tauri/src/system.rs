@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::json;
-use sysinfo::{Components, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Components, DiskRefreshKind, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::{AppHandle, Manager};
 
 use crate::integrations::{IntegrationEvent, IntegrationUpdate};
@@ -181,8 +181,8 @@ struct Watch {
 fn run(app: &AppHandle) {
     let mut w = Watch {
         sys: System::new(),
-        disks: Disks::new_with_refreshed_list(),
-        components: Components::new_with_refreshed_list(),
+        disks: Disks::new(),
+        components: Components::new(),
         history: VecDeque::new(),
         levels: [Level::Ok; 4],
         warned: [None; 4],
@@ -241,7 +241,7 @@ fn look(w: &mut Watch) -> Sample {
     }
     w.sys.refresh_cpu_usage();
     w.sys.refresh_memory();
-    w.disks.refresh(true);
+    w.disks.refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
     w.components.refresh(true);
     let ram_total = w.sys.total_memory();
     let ram_used = w.sys.used_memory();
@@ -305,10 +305,21 @@ fn top(sys: &mut System) -> Vec<Top> {
     );
     let cores = sys.cpus().len().max(1) as f32;
     let me = sysinfo::get_current_pid().ok().and_then(|p| sys.process(p)).and_then(|p| p.user_id()).cloned();
-    let mut list: Vec<Top> = sys
-        .processes()
-        .values()
-        .filter(|p| p.thread_kind().is_none())
+    let mut leaders: Vec<&sysinfo::Process> = Vec::with_capacity(TOP + 1);
+    let rank = |p: &sysinfo::Process| (p.cpu_usage() / cores, p.memory());
+    for process in sys.processes().values().filter(|p| p.thread_kind().is_none()) {
+        let (cpu, memory) = rank(process);
+        let index = leaders.partition_point(|p| {
+            let (other_cpu, other_memory) = rank(p);
+            other_cpu.total_cmp(&cpu).then(other_memory.cmp(&memory)).is_ge()
+        });
+        if index < TOP {
+            leaders.insert(index, process);
+            leaders.truncate(TOP);
+        }
+    }
+    leaders
+        .into_iter()
         .map(|p| Top {
             pid: p.pid().as_u32(),
             name: p.name().to_string_lossy().into_owned(),
@@ -317,10 +328,7 @@ fn top(sys: &mut System) -> Vec<Top> {
             memory: p.memory(),
             own: me.is_some() && p.user_id() == me.as_ref(),
         })
-        .collect();
-    list.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
-    list.truncate(TOP);
-    list
+        .collect()
 }
 
 /// A measure that went up a level warns, once an hour at most; one back down clears.
@@ -454,8 +462,8 @@ mod tests {
     fn a_look_at_this_computer_reads_something() {
         let mut w = Watch {
             sys: System::new(),
-            disks: Disks::new_with_refreshed_list(),
-            components: Components::new_with_refreshed_list(),
+            disks: Disks::new(),
+            components: Components::new(),
             history: VecDeque::new(),
             levels: [Level::Ok; 4],
             warned: [None; 4],

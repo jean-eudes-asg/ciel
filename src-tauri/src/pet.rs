@@ -1153,10 +1153,9 @@ impl Visit {
     fn place(&mut self, win: &WebviewWindow, mode: DesktopMode) {
         let frame = self.frame(mode);
         let (centre, size, scale) = (frame.centre, frame.size, frame.scale);
+        // Only the Windows and Linux windows below take the body's size.
+        #[cfg_attr(target_os = "macos", allow(unused_variables))]
         let [w, h] = size;
-        // Only Linux and Windows give the pet an input region so far.
-        #[cfg(target_os = "macos")]
-        let _ = (w, h);
         let origin = frame.offset.map(|v| v + PAD);
         let [x, y]: Point = std::array::from_fn(|i| centre[i] - (size[i] / 2.0 + origin[i]) * scale);
         let card = frame.bubble.map(|[a, b, w, h]| [origin[0] + a, origin[1] + b, w, h]);
