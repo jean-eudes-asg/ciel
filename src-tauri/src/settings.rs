@@ -16,14 +16,14 @@ pub struct Settings {
     pub sound_enabled: bool,
     pub sound_volume: f64,
     pub auto_close_interval: f64,
-    /// Hovering the island opens it all the way, and it folds again shortly
-    /// after the pointer leaves (the Mac's "Open on hover"). Off by default.
+    /// Hovering the notch or sky island opens it all the way.
     pub open_on_hover: bool,
     /// A press anywhere outside the open island folds it, as a popover does; a
     /// card waiting for an answer stays. On by default. Wayland shows no app
     /// the clicks in other windows: there the island folds once the pointer
     /// has left it for a moment.
     pub close_on_click_outside: bool,
+    pub step_aside: bool,
     /// Once a day, Ciel asks its latest release whether a newer version is out
     /// (updates.rs). Off by default: the network only reaches what the user
     /// turned on.
@@ -110,6 +110,7 @@ pub struct Settings {
     /// Ciel on the desktop: whether he lives there, and his spot. Owned by
     /// the Rust side (desktop.rs) — what a webview sends back is ignored.
     pub desktop_cloud: DesktopCloudPref,
+    pub pet_spot: Option<PetSpot>,
     /// The Finance pill's folder (expenses.csv and settings.json). Empty means
     /// `<config dir>/finance`; see finance.rs.
     pub finance_folder: String,
@@ -154,8 +155,16 @@ pub struct Settings {
     pub window_theme: String,
     /// The island's colours, the same three (src/core/theme.ts).
     pub island_theme: String,
-    /// "notch" (hung from the screen's edge) or "sky" (floating under it).
+    /// "notch" or "sky", used when no pet is active.
     pub island_shape: String,
+    pub pet: String,
+    pub pet_options: BTreeMap<String, BTreeMap<String, Value>>,
+    pub cloud_shape: String,
+    pub cloud_opacity: u8,
+    pub pet_open_on_hover: bool,
+    pub pet_wander: bool,
+    pub pet_follows_pointer: bool,
+    pub pet_music_meter: bool,
     /// In the sky island: "bubble" (a reply shows under it) or "open" (it opens on the reply).
     pub reply_style: String,
     /// The steps of the window's setup the user went through (src/settings/setup.ts),
@@ -186,6 +195,7 @@ pub struct DockPrefs {
     /// GNOME: each screen's dock stays out of sight until the pointer reaches
     /// the bottom of that screen. No room is kept for it then.
     pub auto_hide: bool,
+    pub window_animations: bool,
     /// The dock's own pins, shortcuts (.lnk) and programs (.exe) in their
     /// order. None until the user pins, unpins or moves one: the taskbar's.
     /// Windows only: on GNOME the pins are GNOME's favourites.
@@ -202,6 +212,7 @@ impl Default for DockPrefs {
             widgets: false,
             music: true,
             auto_hide: false,
+            window_animations: false,
             pins: None,
         }
     }
@@ -446,6 +457,15 @@ pub struct DesktopSpot {
     pub space: String,
 }
 
+/// The panel's centre, in logical pixels from its display's work area.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PetSpot {
+    pub display: String,
+    pub space: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 fn default_model() -> String {
     crate::claude::DEFAULT_MODEL.to_string()
 }
@@ -458,6 +478,7 @@ impl Default for Settings {
             auto_close_interval: 15.0,
             open_on_hover: false,
             close_on_click_outside: true,
+            step_aside: true,
             check_updates: false,
             absence_interval: 180.0,
             active_integrations: vec![
@@ -499,6 +520,7 @@ impl Default for Settings {
             pill_colors: BTreeMap::new(),
             language: String::new(),
             desktop_cloud: DesktopCloudPref::default(),
+            pet_spot: None,
             finance_folder: String::new(),
             company_folder: String::new(),
             work_folders: Vec::new(),
@@ -515,9 +537,28 @@ impl Default for Settings {
             window_theme: "black".into(),
             island_theme: "black".into(),
             island_shape: "notch".into(),
+            pet: String::new(),
+            pet_options: BTreeMap::new(),
+            cloud_shape: "classic".into(),
+            cloud_opacity: 88,
+            pet_open_on_hover: false,
+            pet_wander: true,
+            pet_follows_pointer: true,
+            pet_music_meter: true,
             reply_style: "bubble".into(),
             setup_steps: Vec::new(),
         }
+    }
+}
+
+// Keep in sync with the definitions in src/pets/index.ts.
+const PET_IDS: &[&str] = &[
+    "cloud", "blob", "noir", "lumi", "boo", "ember", "pico", "yuki", "sprout", "orbit", "inky", "byte", "pip",
+];
+
+impl Settings {
+    pub fn pet_enabled(&self) -> bool {
+        (self.pet == "daily" || PET_IDS.contains(&self.pet.as_str())) && crate::island::floating_supported()
     }
 }
 
@@ -533,6 +574,37 @@ fn settings_path() -> PathBuf {
 
 pub fn load() -> Settings {
     load_from(&settings_path())
+}
+
+#[derive(Deserialize)]
+pub struct PreferenceChange {
+    path: Vec<String>,
+    #[serde(default)]
+    value: Option<Value>,
+    #[serde(default)]
+    remove: bool,
+}
+
+pub fn apply_changes(current: &Settings, changes: Vec<PreferenceChange>) -> Result<Settings, String> {
+    let mut snapshot = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    for change in changes {
+        let Some((key, parents)) = change.path.split_last() else { return Err("Empty preference path".into()) };
+        if matches!(change.path[0].as_str(), "desktopCloud" | "petSpot" | "hooksInstalled" | "planRelayInstalled") {
+            continue;
+        }
+        let mut target = &mut snapshot;
+        for part in parents {
+            let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+            target = fields.entry(part).or_insert_with(|| Value::Object(Map::new()));
+        }
+        let fields = target.as_object_mut().ok_or("Invalid preference path")?;
+        if change.remove {
+            fields.remove(key);
+        } else {
+            fields.insert(key.clone(), change.value.unwrap_or(Value::Null));
+        }
+    }
+    serde_json::from_value(snapshot).map_err(|e| e.to_string())
 }
 
 pub fn save(settings: &Settings) -> std::io::Result<()> {
@@ -575,7 +647,12 @@ fn parse(bytes: &[u8]) -> Option<Settings> {
         return None;
     };
     let whole = serde_json::from_value(Value::Object(fields.clone()));
-    Some(whole.unwrap_or_else(|_| salvage(fields)))
+    let mut settings = whole.unwrap_or_else(|_| salvage(fields));
+    if settings.island_shape == "floating" {
+        settings.pet = "cloud".into();
+        settings.island_shape = "notch".into();
+    }
+    Some(settings)
 }
 
 /// Settings from the fields of a settings.json that does not load as a whole.
@@ -767,6 +844,26 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
+    #[test]
+    fn edits_from_separate_windows_merge_without_changing_native_state() {
+        let patch = |v: Value| serde_json::from_value::<Vec<PreferenceChange>>(v).unwrap();
+        let mut original = Settings::default();
+        original.hooks_installed = true;
+        let first = apply_changes(&original, patch(json!([
+            {"path": ["tools", "clipboard"], "value": true}
+        ]))).unwrap();
+        let second = apply_changes(&first, patch(json!([
+            {"path": ["language"], "value": "tr"},
+            {"path": ["petSpot"], "value": {"display": "", "space": "screen", "x": 30, "y": 40}},
+            {"path": ["hooksInstalled"], "value": false}
+        ]))).unwrap();
+        assert!(second.tools.clipboard);
+        assert!(second.hooks_installed);
+        assert!(second.pet_spot.is_none());
+        assert_eq!(second.language, "tr");
+        assert!(apply_changes(&second, patch(json!([{"path": ["language"], "value": 12}]))).is_err());
+    }
+
     /// A settings.json in which no value is the default one.
     // Two #: the colours in it are written "#RRGGBB".
     const CUSTOM: &str = r##"{
@@ -775,6 +872,7 @@ mod tests {
   "autoCloseInterval": 30.0,
   "openOnHover": true,
   "closeOnClickOutside": false,
+  "stepAside": false,
   "checkUpdates": true,
   "absenceInterval": 60.0,
   "activeIntegrations": ["integration_notion"],
@@ -811,6 +909,7 @@ mod tests {
   "pillColors": { "integration_claude": "#2DD4BF" },
   "language": "pt-BR",
   "desktopCloud": { "onDesktop": true, "spot": { "x": 1500.5, "y": -300.0, "space": "screen" } },
+  "petSpot": { "display": "at:0,0|Display|1920x1080", "space": "screen", "x": 840.0, "y": 490.0 },
   "financeFolder": "/srv/dashboard/data",
   "companyFolder": "/srv/company",
   "workFolders": ["/srv/work", "/home/me/Drive"],
@@ -833,12 +932,20 @@ mod tests {
     "worldClocks": [{ "name": "Cotonou", "tz": "Africa/Porto-Novo" }]
   },
   "dock": {
-    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true,
+    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true, "windowAnimations": true,
     "pins": ["C:\\Users\\me\\Pinned\\Files.lnk", "C:\\Tools\\editor.exe"]
   },
   "windowTheme": "white",
   "islandTheme": "white",
   "islandShape": "sky",
+  "pet": "cloud",
+  "petOptions": { "other": { "color": "#ABCDEF", "spots": true, "size": 4 } },
+  "cloudShape": "puffy",
+  "cloudOpacity": 75,
+  "petOpenOnHover": true,
+  "petWander": false,
+  "petFollowsPointer": false,
+  "petMusicMeter": false,
   "replyStyle": "open",
   "setupSteps": ["hello", "work", "later"]
 }"##;
@@ -977,6 +1084,36 @@ mod tests {
         // "" (follow the system) when absent, as it comes otherwise.
         assert_eq!(parse(&custom_with("language", None)).unwrap().language, "");
         assert_eq!(parse(&custom_with("language", Some(json!("xx")))).unwrap().language, "xx");
+    }
+
+    #[test]
+    fn an_unknown_pet_is_preserved_but_never_enables_floating() {
+        let loaded = parse(&custom_with("pet", Some(json!("future-pet")))).unwrap();
+        assert!(!loaded.pet_enabled());
+        assert_eq!(shown(&loaded)["pet"], "future-pet");
+        assert!(!Settings::default().pet_enabled());
+    }
+
+    #[test]
+    fn the_old_floating_shape_becomes_a_pet_even_when_other_fields_need_salvage() {
+        let default = Settings::default();
+        assert!(default.pet.is_empty() && default.pet_options.is_empty());
+        assert!(!default.pet_open_on_hover);
+        assert!(default.pet_wander && default.pet_music_meter && default.pet_follows_pointer);
+        for volume in [json!(0.1), json!("bad")] {
+            let old = json!({
+                "islandShape": "floating", "soundVolume": volume, "cloudShape": "oval", "openOnHover": true,
+                "cloudOpacity": 63, "pillColors": { "floating_cloud": "#ABCDEF" }
+            });
+            let loaded = parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+            assert_eq!(loaded.island_shape, "notch");
+            assert!(loaded.open_on_hover && !loaded.pet_open_on_hover);
+            assert_eq!(loaded.pet, "cloud");
+            assert_eq!(loaded.cloud_shape, "oval");
+            assert_eq!(loaded.cloud_opacity, 63);
+            assert_eq!(loaded.pill_colors["floating_cloud"], "#ABCDEF");
+            assert_eq!(shown(&parse(&serde_json::to_vec(&loaded).unwrap()).unwrap()), shown(&loaded));
+        }
     }
 
     #[test]
@@ -1269,6 +1406,7 @@ mod tests {
                 "autoCloseInterval",
                 "openOnHover",
                 "closeOnClickOutside",
+                "stepAside",
                 "checkUpdates",
                 "absenceInterval",
                 "activeIntegrations",
@@ -1305,6 +1443,7 @@ mod tests {
                 "pillColors",
                 "language",
                 "desktopCloud",
+                "petSpot",
                 "financeFolder",
                 "companyFolder",
                 "workFolders",
@@ -1321,6 +1460,14 @@ mod tests {
                 "windowTheme",
                 "islandTheme",
                 "islandShape",
+                "pet",
+                "petOptions",
+                "cloudShape",
+                "cloudOpacity",
+                "petOpenOnHover",
+                "petWander",
+                "petFollowsPointer",
+                "petMusicMeter",
                 "replyStyle",
                 "setupSteps",
             ]

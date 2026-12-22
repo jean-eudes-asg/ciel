@@ -39,9 +39,14 @@
 //
 // Nothing else is exposed: these calls, on the session bus.
 
+import Cogl from 'gi://Cogl';
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
@@ -53,7 +58,7 @@ import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import St from 'gi://St';
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const PATH = '/io/github/jeaneudesasg/Ciel/Shell';
 const IFACE = `<node>
@@ -71,9 +76,12 @@ const IFACE = `<node>
     <method name="DockShell"><arg type="s" name="what" direction="in"/><arg type="b" direction="out"/></method>
     <method name="DockMenu"><arg type="s" name="app" direction="in"/><arg type="b" direction="out"/></method>
     <method name="DockArea"><arg type="s" name="areas" direction="in"/><arg type="b" direction="out"/></method>
+    <method name="DockAnimations"><arg type="b" name="on" direction="in"/><arg type="b" direction="out"/></method>
+    <method name="DockIcons"><arg type="s" name="layout" direction="in"/><arg type="b" direction="out"/></method>
     <method name="PointerWatch"><arg type="b" name="on" direction="in"/><arg type="b" direction="out"/></method>
     <signal name="DockChanged"><arg type="s" name="what"/></signal>
     <signal name="Pointer"><arg type="i" name="x"/><arg type="i" name="y"/></signal>
+    <signal name="Alt"><arg type="b" name="down"/></signal>
     <property name="Version" type="u" access="read"/>
   </interface>
 </node>`;
@@ -139,7 +147,7 @@ class PanelHider {
         const box = layout.panelBox;
         // As layout.js adds it, but without the room kept for it when hidden.
         layout.removeChrome(box);
-        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: true});
+        layout.addChrome(box, {affectsStruts: !hidden, trackFullscreen: !hidden});
         if (hidden) {
             this._overview = [
                 Main.overview.connect('showing', () => box.show()),
@@ -170,10 +178,306 @@ const PRESSURE_MS = 1000;
 /** Windows a dock shows: not Ciel's island and the like, which skip the taskbar. */
 const shownWindows = app => app.get_windows().filter(w => !w.skip_taskbar);
 
+const windowEffects = new Set(['map', 'destroy', 'minimize', 'unminimize']);
+const motionTuning = {
+    frequency: 18, damping: 0.78, restDistance: 0.001, restSpeed: 0.018,
+    inPlaceScale: 0.85, corner: 0.24, crossfadeStart: 0.52,
+    funnelLead: 0.85, funnelRows: 24,
+};
+const unit = value => Math.max(0, Math.min(1, value));
+
+// Exact damped spring step. A dropped frame takes the same path as several short ones.
+function stepSpring(spring, target, seconds) {
+    const {frequency, damping, restDistance, restSpeed} = motionTuning;
+    const decay = frequency * damping;
+    const wave = frequency * Math.sqrt(1 - damping * damping);
+    const offset = spring.x - target;
+    const phase = (spring.v + decay * offset) / wave;
+    const sin = Math.sin(wave * seconds);
+    const cos = Math.cos(wave * seconds);
+    const envelope = Math.exp(-decay * seconds);
+    spring.x = target + envelope * (offset * cos + phase * sin);
+    spring.v = envelope * (spring.v * cos - (decay * phase + wave * offset) * sin);
+    return Math.abs(spring.x - target) < restDistance && Math.abs(spring.v) < restSpeed;
+}
+
+let cornerType;
+function cornerMask() {
+    cornerType ??= GObject.registerClass(class CielMorphCorners extends Shell.GLSLEffect {
+        vfunc_build_pipeline() {
+            this.add_glsl_snippet((Shell.SnippetHook ?? Cogl.SnippetHook).FRAGMENT,
+                'uniform vec3 bounds;', `
+                vec2 p = (abs(cogl_tex_coord_in[0].st - 0.5) - 0.5) * bounds.xy + bounds.z;
+                float edge = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - bounds.z;
+                cogl_color_out *= 1.0 - smoothstep(-0.75, 0.75, edge);
+                `, false);
+        }
+    });
+    return new cornerType();
+}
+
+let funnelType;
+function funnelMesh() {
+    funnelType ??= GObject.registerClass(class CielWindowFunnel extends Clutter.DeformEffect {
+        vfunc_deform_vertex(w, h, vertex) {
+            const row = vertex.ty;
+            const bend = this.bend * (2 * row * row * (3 - 2 * row) - 1);
+            vertex.x += w * bend * (this.shiftX - (vertex.tx - 0.5) * this.taperX);
+            vertex.y += h * bend * (this.shiftY - (row - 0.5) * this.taperY);
+        }
+
+        // The leading rows can paint outside the actor on the way to the dock.
+        vfunc_modify_paint_volume() {
+            return false;
+        }
+    });
+    return new funnelType({x_tiles: 2, y_tiles: motionTuning.funnelRows});
+}
+
+// Shell 45 through 50 binds its signal handlers at startup. Each asks
+// _shouldAnimateActor, then calls completed_* immediately if it gets false.
+// Keep that handler's window setup and defer just its completion.
+class Condense {
+    constructor(dock) {
+        this._dock = dock;
+        this._hooks = new InjectionManager();
+        this._pending = new Map();
+        this._running = new Map();
+        this._signals = [];
+        this._launches = new Map();
+    }
+
+    set(on) {
+        if (!on) {
+            this._hooks.clear();
+            for (const [object, id] of this._signals)
+                object.disconnect(id);
+            this._signals = [];
+            this._pending.clear();
+            this._launches.clear();
+            this._finishAll();
+            return;
+        }
+        const major = parseInt(Config.PACKAGE_VERSION, 10);
+        if (this._signals.length || !(major >= 45 && major <= 50))
+            return;
+
+        const wm = global.window_manager;
+        const motion = St.Settings.get();
+        const desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        const enabled = () => motion.enable_animations && motion.slow_down_factor > 0 && desktop.get_boolean('enable-animations');
+        const motionChanged = () => {
+            if (!enabled()) {
+                this._launches.clear();
+                this._finishAll();
+            }
+        };
+        this._signals = [
+            [wm, wm.connect('kill-window-effects', (_wm, actor) => this._running.get(actor)?.finish())],
+            [motion, motion.connect('notify::enable-animations', motionChanged)],
+            [motion, motion.connect('notify::slow-down-factor', motionChanged)],
+            [desktop, desktop.connect('changed::enable-animations', motionChanged)],
+        ];
+        for (const kind of windowEffects) {
+            this._hooks.overrideMethod(wm, 'completed_' + kind, original => actor => {
+                const pending = this._pending.get(actor);
+                if (pending?.kind !== kind)
+                    return original.call(wm, actor);
+                this._pending.delete(actor);
+                let completed = false;
+                const complete = () => {
+                    if (completed) return;
+                    completed = true;
+                    original.call(wm, actor);
+                };
+                try {
+                    this._play(actor, kind, pending, complete);
+                } catch (error) {
+                    console.warn(`Ciel: ending ${kind} effect: ${error}`);
+                    const run = this._running.get(actor);
+                    if (run) run.finish();
+                    else complete();
+                }
+            });
+        }
+        this._hooks.overrideMethod(Main.wm, '_shouldAnimateActor', original => (actor, types) => {
+            const hint = GObject.signal_get_invocation_hint(wm);
+            const kind = hint && GObject.signal_name(hint.signal_id);
+            const previous = this._running.get(actor);
+            previous?.finish();
+            const stock = original.call(Main.wm, actor, types);
+            if (!stock || !windowEffects.has(kind) || !enabled() || Main.sessionMode.isLocked)
+                return stock;
+            const win = actor.meta_window;
+            if (!this._dock._layout || win.get_pid() === this._dock._layout.pid ||
+                win.get_window_type() !== Meta.WindowType.NORMAL || win.skip_taskbar ||
+                win.is_override_redirect() || win.is_monitor_sized() || win.get_transient_for() ||
+                (Main.wm._getAnimationWindowType && Main.wm._getAnimationWindowType(actor) !== Meta.WindowType.NORMAL))
+                return stock;
+            const app = Shell.WindowTracker.get_default().get_window_app(win);
+            if (!app || !actor.width || !actor.height)
+                return stock;
+            const id = app.get_id();
+            const monitor = win.get_monitor();
+            let icon = this._dock.iconRect(id, monitor);
+            if (kind === 'map') {
+                const launch = this._launches.get(id);
+                this._launches.delete(id);
+                if (!launch || launch.monitor !== monitor || launch.until < GLib.get_monotonic_time())
+                    icon = null;
+            } else if ((kind === 'minimize' || kind === 'unminimize') && !icon) {
+                return stock;
+            }
+            this._pending.set(actor, {kind, icon, app, previous, label: this._dock._screens.get(monitor)?.bar.label});
+            return false;
+        });
+    }
+
+    launch(id) {
+        if (!this._signals.length)
+            return;
+        const now = GLib.get_monotonic_time();
+        for (const [app, hint] of this._launches) {
+            if (hint.until <= now)
+                this._launches.delete(app);
+        }
+        this._launches.set(id, {monitor: global.display.get_current_monitor(), until: now + 2500000});
+    }
+
+    _finishAll() {
+        for (const run of [...this._running.values()])
+            run.finish();
+    }
+
+    _play(actor, kind, {icon, app, previous, label}, complete) {
+        const opening = kind === 'map' || kind === 'unminimize';
+        const closed = opening ? 0 : 1;
+        const docked = icon ? closed : 0;
+        const pouring = kind === 'minimize' || kind === 'unminimize' ? 1 : 0;
+        const base = actor.meta_window.get_buffer_rect();
+        const pivot = actor.get_pivot_point();
+        const [tx, ty, sx, sy, opacity] = [actor.translation_x, actor.translation_y,
+            actor.scale_x, actor.scale_y, actor.opacity];
+        const anchor = icon ?? previous?.anchor;
+        const iconSize = anchor ? 2 * Math.max(anchor.width, anchor.height) : 0;
+        const w = actor.width, h = actor.height;
+        const dx = anchor ? anchor.x + anchor.width / 2 - base.x - w / 2 : 0;
+        const dy = anchor ? anchor.y + anchor.height / 2 - base.y - h / 2 : 0;
+        const springs = previous?.springs ?? {
+            shape: {x: pouring, v: 0}, size: {x: 1 - closed, v: 0}, pull: {x: icon ? 1 - closed : 0, v: 0},
+        };
+        const slow = St.Settings.get().slow_down_factor;
+        const timeline = new Clutter.Timeline({actor, duration: Math.max(1, Math.ceil(2000 * slow))});
+        let mesh, mask, bounds, face, destroyed = 0;
+        const finish = (landed = false) => {
+            if (this._running.get(actor)?.finish !== finish)
+                return;
+            this._running.delete(actor);
+            try {
+                if (destroyed)
+                    actor.disconnect(destroyed);
+                timeline.stop();
+                if (mesh) actor.remove_effect(mesh);
+                if (mask) actor.remove_effect(mask);
+                face?.destroy();
+                actor.set_scale(sx, sy);
+                actor.set_pivot_point(...pivot);
+                actor.translation_x = tx;
+                actor.translation_y = ty;
+                actor.opacity = opacity;
+            } finally {
+                complete();
+            }
+            if (landed === true && icon && closed && label)
+                this._dock._emit(`landed ${label} ${app.get_id()}`);
+        };
+        this._running.set(actor, {finish, springs, anchor});
+        destroyed = actor.connect('destroy', () => finish());
+        actor.set_pivot_point(0.5, 0.5);
+        if (opening) {
+            actor.set_position(base.x, base.y);
+            actor.show();
+        }
+        if (anchor) {
+            face = app.create_icon_texture(iconSize);
+            face.set_size(iconSize, iconSize);
+            face.set_pivot_point(0, 0);
+            actor.get_parent().insert_child_above(face, actor);
+            try {
+                mask = cornerMask();
+                actor.add_effect(mask);
+                bounds = mask.get_uniform_location('bounds');
+            } catch (error) {
+                if (mask?.get_actor()) actor.remove_effect(mask);
+                mask = null;
+                console.warn(`Ciel: corner mask unavailable: ${error}`);
+            }
+        }
+        if (anchor && (pouring || springs.shape.x || springs.shape.v)) {
+            try {
+                mesh = funnelMesh();
+                actor.add_effect(mesh);
+            } catch (error) {
+                if (mesh?.get_actor()) actor.remove_effect(mesh);
+                mesh = null;
+                console.warn(`Ciel: window funnel unavailable: ${error}`);
+            }
+        }
+        const draw = () => {
+            const size = Math.min(1, springs.size.x);
+            const pull = Math.min(1, springs.pull.x);
+            const rest = motionTuning.inPlaceScale;
+            const scale = 1 - (1 - rest) * size;
+            const width = Math.max(1, w * scale + pull * ((anchor?.width ?? w) - rest * w));
+            const height = Math.max(1, h * scale + pull * ((anchor?.height ?? h) - rest * h));
+            actor.set_scale(width / w, height / h);
+            actor.translation_x = tx + dx * pull;
+            actor.translation_y = ty + dy * pull;
+            if (mesh) {
+                // Each row follows the same path to its place inside the icon.
+                // The lower rows arrive first, drawing the sides into a soft neck.
+                mesh.bend = unit(springs.shape.x) * unit(pull) * (1 - unit(pull)) * motionTuning.funnelLead;
+                mesh.shiftX = dx / width;
+                mesh.shiftY = dy / height;
+                mesh.taperX = (w - anchor.width) / width;
+                mesh.taperY = (h - anchor.height) / height;
+                mesh.invalidate();
+            }
+            const fade = motionTuning.crossfadeStart;
+            const mix = unit((pull - fade) / (1 - fade));
+            actor.opacity = Math.round(opacity * unit(1 - size + pull) * (1 - mix));
+            if (face) {
+                const side = Math.min(width, height);
+                face.set_scale(side / iconSize, side / iconSize);
+                face.set_position(base.x + (w - side) / 2 + actor.translation_x,
+                    base.y + (h - side) / 2 + actor.translation_y);
+                face.opacity = Math.round(opacity * mix);
+            }
+            if (mask)
+                mask.set_uniform_float(bounds, 3, [width, height, Math.min(width, height) * motionTuning.corner * unit(pull)]);
+        };
+        let elapsed = 0;
+        draw();
+        timeline.connect('new-frame', (_timeline, now) => {
+            if (this._running.get(actor)?.finish !== finish) return;
+            const dt = (now - elapsed) / (1000 * slow);
+            elapsed = now;
+            const sizeDone = stepSpring(springs.size, closed, dt);
+            const pullDone = stepSpring(springs.pull, docked, dt);
+            const shapeDone = stepSpring(springs.shape, pouring, dt);
+            draw();
+            if (sizeDone && pullDone && shapeDone) finish(true);
+        });
+        timeline.connect('completed', () => finish(true));
+        timeline.start();
+    }
+}
+
 /** Ciel's dock: what is open, and what its clicks ask. */
 class Dock {
     constructor(emit) {
         this._emit = emit;
+        this._owner = 0;
         this._signals = [];
         this._sink = null;
         this._menu = null;
@@ -183,25 +487,52 @@ class Dock {
         this._areas = [];
         this._pressure = null;
         this._barriers = [];
+        this._layout = null;
+        this._screens = new Map();
+        this.animations = new Condense(this);
+        this._iconIdle = 0;
+        this._applied = new Map();
     }
 
     ready() {
         this._emit('ready');
     }
 
-    watch(on) {
+    watch(on, sender = null) {
+        if (this._owner) {
+            Gio.DBus.session.unwatch_name(this._owner);
+            this._owner = 0;
+        }
         this._signals.forEach(([obj, id]) => obj.disconnect(id));
         this._signals = [];
         this._watchSink(false);
         if (!on) {
+            this.animations.set(false);
+            this._layout = null;
+            if (this._iconIdle) {
+                GLib.source_remove(this._iconIdle);
+                this._iconIdle = 0;
+            }
+            this._applyIcons();
             this._closeMenu();
             this.area('[]');
             return;
         }
+        // Give GNOME its window animations back if Ciel goes away.
+        this._owner = Gio.DBus.session.watch_name(sender, Gio.BusNameWatcherFlags.NONE, null, () => this.watch(false));
         const apps = () => this._emit('apps');
         const listen = (obj, name, fn) => this._signals.push([obj, obj.connect(name, fn)]);
         listen(Shell.AppSystem.get_default(), 'app-state-changed', apps);
-        listen(Shell.WindowTracker.get_default(), 'tracked-windows-changed', apps);
+        listen(Shell.WindowTracker.get_default(), 'tracked-windows-changed', () => {
+            apps();
+            this._queueIcons();
+        });
+        const update = () => this._queueIcons();
+        listen(global.display, 'window-created', update);
+        listen(global.display, 'window-entered-monitor', update);
+        listen(global.display, 'window-left-monitor', update);
+        listen(global.window_manager, 'map', update);
+        listen(global.window_manager, 'destroy', update);
         listen(global.display, 'notify::focus-window', apps);
         listen(global.display, 'window-demands-attention', apps);
         listen(global.display, 'window-marked-urgent', apps);
@@ -213,6 +544,78 @@ class Dock {
             this._emit('system');
         });
         this._watchSink(true);
+    }
+
+    icons(json) {
+        if (!this._signals.length)
+            return false;
+        this._layout = JSON.parse(json);
+        this._applyIcons();
+        return true;
+    }
+
+    _queueIcons() {
+        if (!this._layout || this._iconIdle)
+            return;
+        this._iconIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._iconIdle = 0;
+            this._applyIcons();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _applyIcons() {
+        const windows = new Set(global.get_window_actors().map(actor => actor.meta_window));
+        for (const win of this._applied.keys()) {
+            if (!windows.has(win))
+                this._applied.delete(win);
+        }
+        this._screens.clear();
+        for (const dock of windows) {
+            if (!this._layout || dock.get_pid() !== this._layout.pid)
+                continue;
+            const bar = this._layout.bars[dock.get_title()];
+            if (!bar?.frame)
+                continue;
+            this._screens.set(dock.get_monitor(), {bar, stage: dock.get_frame_rect()});
+        }
+        const tracker = Shell.WindowTracker.get_default();
+        for (const win of windows) {
+            const id = !win.skip_taskbar && tracker.get_window_app(win)?.get_id();
+            const rect = this.iconRect(id, win.get_monitor());
+            const previous = this._applied.get(win);
+            if (!rect) {
+                if (previous) {
+                    const [set, current] = win.get_icon_geometry();
+                    if (set && previous.equal(current))
+                        win.set_icon_geometry(null);
+                    this._applied.delete(win);
+                }
+                continue;
+            }
+            if (!previous || !previous.equal(rect)) {
+                win.set_icon_geometry(rect);
+                this._applied.set(win, rect);
+            }
+        }
+    }
+
+    iconRect(id, monitor) {
+        const screen = this._screens.get(monitor);
+        const icon = id && screen?.bar.icons[id];
+        if (!Array.isArray(icon))
+            return null;
+        // XWayland pixels and Shell stage coordinates can have different scales.
+        const {bar, stage} = screen;
+        const [x, y, w, h] = bar.frame;
+        const sx = stage.width / w;
+        const sy = stage.height / h;
+        return new Mtk.Rectangle({
+            x: stage.x + Math.round((icon[0] - x) * sx),
+            y: stage.y + Math.round((icon[1] - y) * sy),
+            width: Math.max(1, Math.round(icon[2] * sx)),
+            height: Math.max(1, Math.round(icon[3] * sy)),
+        });
     }
 
     /** The speakers' volume and mute, as the Shell's own slider hears them. */
@@ -328,6 +731,8 @@ class Dock {
         const app = lookupApp(id);
         if (!app)
             return false;
+        if (!app.get_windows().length || (newWindow && app.can_open_new_window()))
+            this.animations.launch(id);
         if (newWindow && app.can_open_new_window())
             app.open_new_window(-1);
         else
@@ -414,8 +819,9 @@ const POINTER_MS = 33;
 
 /** Where the pointer is, told to Ciel each time it moved. */
 class Pointer {
-    constructor(emit) {
+    constructor(emit, emitAlt) {
         this._emit = emit;
+        this._emitAlt = emitAlt;
         this._timer = 0;
         this._owner = 0;
         this._sender = null;
@@ -437,12 +843,29 @@ class Pointer {
         // Ciel gone without saying so: nothing goes on running here.
         this._owner = Gio.DBus.session.watch_name(sender, Gio.BusNameWatcherFlags.NONE, null, () => this.watch(false));
         let last = null;
+        const m = Clutter.ModifierType;
+        const others = m.SHIFT_MASK | m.CONTROL_MASK | m.MOD3_MASK | m.MOD4_MASK | m.MOD5_MASK |
+            m.SUPER_MASK | m.HYPER_MASK | m.META_MASK;
+        let altWasDown = true;
+        let alone = false;
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, POINTER_MS, () => {
-            const [x, y] = global.get_pointer();
-            if (!Main.sessionMode.isLocked && (x !== last?.[0] || y !== last?.[1])) {
+            const [x, y, mask] = global.get_pointer();
+            const alt = !!(mask & m.MOD1_MASK);
+            if (Main.sessionMode.isLocked) {
+                altWasDown = alt;
+                alone = false;
+                last = null;
+                return GLib.SOURCE_CONTINUE;
+            }
+            if (x !== last?.[0] || y !== last?.[1]) {
                 last = [x, y];
                 this._emit(x, y);
             }
+            const pressedAlone = alt && !(mask & others) && (!altWasDown || alone);
+            if (pressedAlone !== alone)
+                this._emitAlt(pressedAlone);
+            alone = pressedAlone;
+            altWasDown = alt;
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -487,9 +910,9 @@ export default class CielExtension extends Extension {
                 Main.screenshotUI.open();
                 return true;
             },
-            DockWatch: on => {
-                this._dock.watch(on);
-                return true;
+            DockWatchAsync: ([on], invocation) => {
+                this._dock.watch(on, invocation.get_sender());
+                invocation.return_value(new GLib.Variant('(b)', [true]));
             },
             DockApps: () => this._dock.apps(),
             DockWindow: (id, action) => this._dock.window(id, action),
@@ -497,14 +920,20 @@ export default class CielExtension extends Extension {
             DockShell: what => this._dock.shell(what),
             DockMenu: app => this._dock.menu(app),
             DockArea: areas => this._dock.area(areas),
+            DockAnimations: on => {
+                this._dock.animations.set(on && this._dock._signals.length > 0);
+                return true;
+            },
+            DockIcons: layout => this._dock.icons(layout),
             PointerWatchAsync: ([on], invocation) => {
                 this._pointer.watch(on, invocation.get_sender());
                 invocation.return_value(new GLib.Variant('(b)', [true]));
             },
-            Version: 7,
+            Version: 10,
         });
-        this._pointer = new Pointer((x, y) =>
-            this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])));
+        this._pointer = new Pointer(
+            (x, y) => this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])),
+            down => this._dbus?.emit_signal('Alt', new GLib.Variant('(b)', [down])));
         this._dock = new Dock(what =>
             this._dbus?.emit_signal('DockChanged', new GLib.Variant('(s)', [what])));
         this._dbus.export(Gio.DBus.session, PATH);

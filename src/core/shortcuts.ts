@@ -31,6 +31,7 @@ export const SHORTCUT_TEXT = {
   micToggle: N_("Mute or unmute every microphone"),
   clipboardOpen: N_("Open the clipboard history"),
   meetingAnswer: N_("Answer the last question in the call"),
+  petToggle: N_("Show or hide the pet"),
   island: {
     nextPrev: N_("Next or previous pill"),
     byNumber: N_("Go to pill 1 to 9"),
@@ -63,7 +64,8 @@ export type ShortcutId =
   | "desktopToggle"
   | "micToggle"
   | "clipboardOpen"
-  | "meetingAnswer";
+  | "meetingAnswer"
+  | "petToggle";
 
 export interface ShortcutDef {
   id: ShortcutId;
@@ -93,6 +95,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   def("clipboardOpen", "Ctrl+Alt+V", false, true),
   // During a call the Notetaker records: Ciel answers the last question put to you.
   def("meetingAnswer", "Ctrl+Alt+K", true, true),
+  def("petToggle", "Ctrl+Alt+P", true, true),
 ];
 
 /**

@@ -22,6 +22,7 @@ export interface DockPrefs {
   music: boolean;
   /** GNOME: each screen's dock stays out of sight until the pointer reaches the bottom of that screen. */
   autoHide: boolean;
+  windowAnimations: boolean;
   /** Windows: the dock's own pins (paths, in order); null while they are the taskbar's. GNOME's are its favourites. */
   pins: string[] | null;
 }
@@ -139,6 +140,7 @@ export const DOCK_EVENTS = {
   system: "dock-system",
   /** Rust → one dock (GNOME): its bar goes out of sight (true, auto-hide), or comes up. */
   away: "dock-away",
+  landed: "dock-landed",
   /** Island → dock: its agents and what plays. */
   island: "dock-island",
   /** Island → dock: the cover of what plays (a data: URL), or null. */
@@ -275,6 +277,12 @@ export function untilNextMinute(now: number): number {
 /** How large an icon grows at most, and how far from the pointer (CSS pixels) it still does. */
 export const MAGNIFY = { max: 1.7, reach: 100 } as const;
 
+// CSS pixels per millisecond. Slow motion gets the full lens.
+export function sweepMagnifyAmount(speed: number): number {
+  const sweep = Math.max(0, Math.min(1, (speed - 0.25) / 1.25));
+  return 1 - 0.65 * sweep;
+}
+
 /** An icon's size, `distance` from the pointer: full at it, back to 1 at `reach`, smoothly. */
 export function magnifyScale(distance: number, max: number = MAGNIFY.max, reach: number = MAGNIFY.reach): number {
   const d = Math.abs(distance) / reach;
@@ -332,6 +340,19 @@ export function magnifyLayout(items: readonly MagnifyItem[], pointer: number): {
 export function dropIndex(centres: readonly number[], pointer: number): number {
   const at = centres.findIndex((c) => pointer < c);
   return at === -1 ? centres.length : at;
+}
+
+// Centres are in app order, measured before any drag transforms.
+export function pinDropIndex(centres: number[], from: number, pinned: number, x: number, width: number): number {
+  const direction = centres[0] > centres[centres.length - 1] ? -1 : 1;
+  const pointer = direction * x;
+  const pins = centres.slice(0, pinned).map(c => direction * c);
+  if (from >= pinned) {
+    const first = direction * centres[0];
+    const end = pins.length ? pins[pins.length - 1] + width : first + width / 2;
+    if (pointer < first - width || pointer > end) return -1;
+  }
+  return dropIndex(pins.filter((_, i) => i !== from), pointer);
 }
 
 /** The sound icon for a volume: off, then three steps. */

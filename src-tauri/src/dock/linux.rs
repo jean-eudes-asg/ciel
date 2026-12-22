@@ -22,7 +22,7 @@
 // DockChanged, the system bus for NetworkManager and UPower. Off, nothing
 // runs and its window is gone.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -56,16 +56,114 @@ static FULLSCREEN: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 /// The Shell's window in front.
 static FOCUS: AtomicU64 = AtomicU64::new(0);
 
+type IconRects = BTreeMap<String, [i32; 4]>;
+static ICON_LAYOUTS: Mutex<BTreeMap<String, IconRects>> = Mutex::new(BTreeMap::new());
+static ICONS_SUPPORTED: AtomicBool = AtomicBool::new(false);
+static ICONS_EPOCH: AtomicU64 = AtomicU64::new(0);
+
 /// Auto-hide is on and the extension running can say when the pointer reaches the edge.
 static AUTO_HIDE: AtomicBool = AtomicBool::new(false);
 /// An app's menu from the dock is open: the bar under it stays.
 static MENU: AtomicBool = AtomicBool::new(false);
-/// The dock the pointer at the edge brought up, until it leaves it.
-static REVEALED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The seat is independent of hover and of the latest reveal/leave timer.
+struct BarHolds {
+    pet: Option<String>,
+    hovering: Option<String>,
+    pending: BTreeMap<String, u64>,
+    generation: u64,
+}
+
+impl BarHolds {
+    fn revealed(&self, label: &str) -> bool {
+        self.pending.contains_key(label) || self.pet.as_deref() == Some(label)
+    }
+
+    fn hold(&mut self, label: &str) -> u64 {
+        self.generation += 1;
+        self.pending.insert(label.to_string(), self.generation);
+        self.generation
+    }
+
+    fn release(&mut self, label: &str, generation: u64) -> bool {
+        if self.hovering.as_deref() == Some(label) || self.pending.get(label) != Some(&generation) {
+            return false;
+        }
+        self.pending.remove(label);
+        true
+    }
+}
+
+static HOLDS: Mutex<BarHolds> = Mutex::new(BarHolds {
+    pet: None,
+    hovering: None,
+    pending: BTreeMap::new(),
+    generation: 0,
+});
+static BARS: Mutex<Vec<super::Bar>> = Mutex::new(Vec::new());
+
+pub fn pet_auto_hide() -> bool {
+    AUTO_HIDE.load(Ordering::SeqCst)
+}
+
+/// A one-shot read on the worker that prepares a stroll. With the dock
+/// turned off there is no DockChanged listener keeping the cache fresh.
+pub fn pet_fullscreen(displays: &[crate::desktop::logic::Display]) -> Vec<crate::desktop::logic::Rect> {
+    if gnome_ext::gnome() {
+        let corners = if ON.load(Ordering::SeqCst) {
+            Some(FULLSCREEN.lock().unwrap().clone())
+        } else {
+            gnome_ext::dock_apps().and_then(|s| serde_json::from_str::<ShellApps>(&s).ok()).map(|s| s.fullscreen)
+        };
+        if let Some(corners) = corners {
+            return displays.iter().filter(|d| {
+                corners.contains(&(d.frame.x as i32, d.frame.y as i32))
+                    || corners.contains(&((d.frame.x / d.scale) as i32, (d.frame.y / d.scale) as i32))
+            }).map(|d| d.frame).collect();
+        }
+    }
+    if platform::global_shortcuts_blocked() == Some("wayland") {
+        // XWayland cannot tell us which native window is in front.
+        return displays.iter().map(|d| d.frame).collect();
+    }
+    let Some((x, y)) = fullscreen_x11() else { return Vec::new() };
+    displays.iter().filter(|d| d.frame.contains((x, y))).map(|d| d.frame).collect()
+}
+
+fn fullscreen_x11() -> Option<(f64, f64)> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let atom = |name: &[u8]| conn.intern_atom(true, name).ok()?.reply().ok().map(|a| a.atom);
+    let active = conn.get_property(false, root, atom(b"_NET_ACTIVE_WINDOW")?, AtomEnum::WINDOW, 0, 1)
+        .ok()?.reply().ok()?.value32()?.next()?;
+    let fullscreen = atom(b"_NET_WM_STATE_FULLSCREEN")?;
+    let state = conn.get_property(false, active, atom(b"_NET_WM_STATE")?, AtomEnum::ATOM, 0, 128).ok()?.reply().ok()?;
+    if !state.value32()?.any(|a| a == fullscreen) { return None; }
+    let at = conn.translate_coordinates(active, root, 0, 0).ok()?.reply().ok()?;
+    Some((at.dst_x.into(), at.dst_y.into()))
+}
+
+pub fn pet_bars() -> Vec<super::Bar> {
+    let away = AWAY.lock().unwrap();
+    BARS.lock().unwrap().iter().filter(|b| !away.contains(&b.label)).cloned().collect()
+}
+
+pub fn pet_hold(label: Option<&str>) {
+    HOLDS.lock().unwrap().pet = label.map(str::to_owned);
+    if AUTO_HIDE.load(Ordering::SeqCst) { settle(); }
+}
+
+fn publish_bars(app: &AppHandle, bars: Vec<super::Bar>) {
+    let mut kept = BARS.lock().unwrap();
+    if *kept == bars { return; }
+    *kept = bars;
+    drop(kept);
+    crate::pet::dock_changed(app);
+}
+
 /// The docks slid away now.
 static AWAY: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// The dock whose bar the pointer is on.
-static HOVERING: Mutex<Option<String>> = Mutex::new(None);
 /// The screens with a bar as the extension was last told ("" to tell it again).
 static AREAS: Mutex<String> = Mutex::new(String::new());
 /// To a dock's page: its bar slides away (true) or back.
@@ -174,17 +272,28 @@ fn apply(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
     if ready && prefs.auto_hide && !auto_hide {
         crate::log::line("dock: auto-hide waits for Ciel's GNOME extension, version 6 or later");
     }
-    AUTO_HIDE.store(auto_hide, Ordering::SeqCst);
+    let was_hidden = AUTO_HIDE.swap(auto_hide, Ordering::SeqCst);
+    if !was_hidden && auto_hide {
+        // The painted rectangles can stay identical when auto-hide starts.
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::pet::dock_changed(&handle));
+    }
     // The extension may have started again: it is told the places anew.
     AREAS.lock().unwrap().clear();
+    ICONS_SUPPORTED.store(ready && version.is_some_and(|v| v >= gnome_ext::ICON_GEOMETRY_VERSION), Ordering::SeqCst);
+    ICONS_EPOCH.fetch_add(1, Ordering::SeqCst);
+    if !ready {
+        ICON_LAYOUTS.lock().unwrap().clear();
+    }
     if !auto_hide {
-        REVEALED.lock().unwrap().clear();
+        HOLDS.lock().unwrap().pending.clear();
     }
     let on = prefs.on && ready;
     ON.store(on, Ordering::SeqCst);
     let handle = app.clone();
     if !on {
         let _ = app.run_on_main_thread(move || {
+            publish_bars(&handle, Vec::new());
             for win in docks(&handle) {
                 let _ = win.destroy();
             }
@@ -201,6 +310,9 @@ fn apply(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
     if on {
         apply_system_dock();
         gnome_ext::dock_watch(true);
+        if version.is_some_and(|v| v >= gnome_ext::ICON_GEOMETRY_VERSION) {
+            gnome_ext::dock_animations(prefs.window_animations);
+        }
         read_system();
         refresh();
         place();
@@ -209,7 +321,7 @@ fn apply(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
         SHOWN.store(false, Ordering::SeqCst);
         *PUBLISHED.lock().unwrap() = None;
         AWAY.lock().unwrap().clear();
-        *HOVERING.lock().unwrap() = None;
+        HOLDS.lock().unwrap().hovering = None;
     }
 }
 
@@ -243,7 +355,7 @@ fn emit_docks<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload
 
 fn create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     let built = WebviewWindowBuilder::new(app, label, page_url(app, "dock.html"))
-        .title("Ciel")
+        .title(format!("Ciel {label}"))
         .inner_size(600.0 + 2.0 * SIDE, BAR_H + HEAD)
         // GTK won't size a non-resizable window below its natural size, 200 px
         // (see island::apply_geometry): the bar would hang off the screen.
@@ -263,6 +375,12 @@ fn create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
     match built {
         Ok(win) => {
             platform::prepare_dock_window(&win);
+            let handle = app.clone();
+            win.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                    send_icons(&handle);
+                }
+            });
             Some(win)
         }
         Err(err) => {
@@ -284,6 +402,63 @@ pub fn fit(width: f64) {
     if (before - width).abs() >= 0.5 {
         place();
     }
+}
+
+pub fn icon_layout(win: &WebviewWindow, icons: IconRects) {
+    if !is_dock(win.label()) { return; }
+    ICON_LAYOUTS.lock().unwrap().insert(win.label().into(), icons);
+    send_icons(win.app_handle());
+}
+
+// The page measures CSS pixels. The Shell gets screen pixels and the frame
+// they came from, so it can match each XWayland dock to its stage rectangle.
+fn send_icons(app: &AppHandle) {
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+    if !ICONS_SUPPORTED.load(Ordering::SeqCst) || QUEUED.swap(true, Ordering::SeqCst) { return; }
+    let app = app.clone();
+    gtk::glib::idle_add_once(move || {
+        QUEUED.store(false, Ordering::SeqCst);
+        publish_icons(&app);
+    });
+}
+
+fn publish_icons(app: &AppHandle) {
+    if !ICONS_SUPPORTED.load(Ordering::SeqCst) || !ON.load(Ordering::SeqCst) { return; }
+    let mut bars = BTreeMap::new();
+    let away = AWAY.lock().unwrap().clone();
+    for win in docks(app) {
+        if away.iter().any(|l| l == win.label()) || !win.is_visible().unwrap_or(false) { continue; }
+        let (Ok(pos), Ok(size), Ok(scale)) = (win.inner_position(), win.inner_size(), win.scale_factor()) else { continue };
+        if size.width == 0 || size.height == 0 { continue; }
+        let layouts = ICON_LAYOUTS.lock().unwrap();
+        let Some(row) = layouts.get(win.label()) else { continue };
+        let px = |n: i32| (f64::from(n) * scale).round() as i32;
+        let icons: IconRects = row.iter().map(|(id, &[x, y, w, h])|
+            (id.clone(), [pos.x + px(x), pos.y + px(y), px(w), px(h)])).collect();
+        bars.insert(format!("Ciel {}", win.label()), serde_json::json!({
+            "label": win.label(), "frame": [pos.x, pos.y, size.width as i32, size.height as i32], "icons": icons
+        }));
+    }
+    // One writer keeps a delayed reveal from overtaking a hide. It sleeps
+    // between changes and sends the map again after a Shell restart.
+    use std::sync::mpsc::{channel, Sender};
+    static WRITER: OnceLock<Sender<(u64, String)>> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (tx, rx) = channel::<(u64, String)>();
+        std::thread::spawn(move || {
+            let mut sent = None;
+            while let Ok(mut update) = rx.recv() {
+                for newer in rx.try_iter() { update = newer; }
+                if Some(&update) != sent.as_ref() && ICONS_SUPPORTED.load(Ordering::SeqCst)
+                    && update.0 == ICONS_EPOCH.load(Ordering::SeqCst) && gnome_ext::dock_icons(&update.1) {
+                    sent = Some(update);
+                }
+            }
+        });
+        tx
+    });
+    let json = serde_json::json!({ "pid": std::process::id(), "bars": bars });
+    let _ = writer.send((ICONS_EPOCH.load(Ordering::SeqCst), json.to_string()));
 }
 
 // ── The watch ─────────────────────────────────────────────────────────────────
@@ -323,6 +498,15 @@ fn listen_shell(generation: u64) {
             "ready" => resync(),
             "monitors" => place(),
             edge if edge.starts_with("reveal ") => reveal(edge),
+            landed if landed.starts_with("landed ") => {
+                if let Some((label, id)) = landed[7..].split_once(' ') {
+                    if is_dock(label) {
+                        if let Some(app) = APP.get() {
+                            let _ = app.emit_to(label, "dock-landed", id);
+                        }
+                    }
+                }
+            }
             "menu-open" => MENU.store(true, Ordering::SeqCst),
             "menu-closed" => {
                 MENU.store(false, Ordering::SeqCst);
@@ -418,6 +602,7 @@ fn place_now(app: &AppHandle) {
     let fullscreen = FULLSCREEN.lock().unwrap().clone();
     let mut shown = false;
     let mut areas = Vec::new();
+    let mut bars = Vec::new();
     for (i, screen) in screens.iter().enumerate() {
         let label = dock_label(i);
         let Some(win) = app.get_webview_window(&label).or_else(|| create(app, &label)) else { continue };
@@ -426,22 +611,25 @@ fn place_now(app: &AppHandle) {
             let _ = win.hide();
             close_panel(app, false);
         } else {
-            place_on(&win, screen);
+            bars.push(place_on(&win, screen));
             areas.push(corner);
             set_away(app, &win, away_now(&label));
             shown = true;
         }
     }
+    publish_bars(app, bars);
     tell_areas(if AUTO_HIDE.load(Ordering::SeqCst) { areas } else { Vec::new() });
     for win in docks(app) {
         if !(0..screens.len()).any(|i| dock_label(i) == win.label()) {
+            ICON_LAYOUTS.lock().unwrap().remove(win.label());
             let _ = win.destroy();
         }
     }
+    send_icons(app);
     show(shown);
 }
 
-fn place_on(win: &WebviewWindow, screen: &Monitor) {
+fn place_on(win: &WebviewWindow, screen: &Monitor) -> super::Bar {
     let scale = screen.scale_factor();
     let (sx, sy) = (screen.position().x, screen.position().y);
     let (sw, sh) = (screen.size().width as i32, screen.size().height as i32);
@@ -462,6 +650,7 @@ fn place_on(win: &WebviewWindow, screen: &Monitor) {
     // With auto-hide, windows take the whole screen.
     let room = if AUTO_HIDE.load(Ordering::SeqCst) { 0 } else { px(BAR_H + 2.0 * GAP) };
     platform::set_dock_strut(win, sx, sw, sy + sh, room);
+    super::Bar { label: win.label().to_owned(), left: x.into(), right: (x + bar_w).into(), top: y.into() }
 }
 
 // ── Auto-hide ─────────────────────────────────────────────────────────────────
@@ -472,10 +661,11 @@ fn stays_away(auto_hide: bool, revealed: bool, pointer_on: bool, held: bool) -> 
 }
 
 fn away_now(label: &str) -> bool {
+    let holds = HOLDS.lock().unwrap();
     stays_away(
         AUTO_HIDE.load(Ordering::SeqCst),
-        REVEALED.lock().unwrap().iter().any(|l| l == label),
-        HOVERING.lock().unwrap().as_deref() == Some(label),
+        holds.revealed(label),
+        holds.hovering.as_deref() == Some(label),
         // The panel a click opened, the window over Ciel's tile, an app's menu.
         !PANEL_KIND.lock().unwrap().is_empty() || *HOVER_ON.lock().unwrap() || MENU.load(Ordering::SeqCst),
     )
@@ -498,7 +688,7 @@ fn set_away(app: &AppHandle, win: &WebviewWindow, away: bool) {
         return;
     }
     let _ = app.emit_to(&label, AWAY_EVENT, away);
-    let pointer_on = HOVERING.lock().unwrap().as_deref() == Some(label.as_str());
+    let pointer_on = HOLDS.lock().unwrap().hovering.as_deref() == Some(label.as_str());
     clickable(win, away, pointer_on);
     if !away {
         nudge(win);
@@ -539,6 +729,7 @@ fn settle() {
                 set_away(&handle, &win, away_now(&label));
             }
         }
+        send_icons(&handle);
     });
 }
 
@@ -560,20 +751,22 @@ fn reveal(signal: &str) {
     let label = dock_label(i);
     // That screen's alone: one brought up on the way there (the pointer
     // sliding along the bottom across screens) goes at once.
-    *REVEALED.lock().unwrap() = vec![label.clone()];
+    let generation = {
+        let mut holds = HOLDS.lock().unwrap();
+        holds.pending.clear();
+        holds.hold(&label)
+    };
     settle();
-    let_go_later(label, REVEAL_MS);
+    let_go_later(label, generation, REVEAL_MS);
 }
 
 /// Once the pointer isn't on that bar, the edge no longer holds it up.
-fn let_go_later(label: String, ms: u64) {
+fn let_go_later(label: String, generation: u64, ms: u64) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(ms));
-        if HOVERING.lock().unwrap().as_deref() == Some(label.as_str()) {
-            return;
+        if HOLDS.lock().unwrap().release(&label, generation) {
+            settle();
         }
-        REVEALED.lock().unwrap().retain(|l| *l != label);
-        settle();
     });
 }
 
@@ -605,20 +798,20 @@ fn show(visible: bool) {
 /// the bar (the icons grown into the room above), else the bar alone.
 pub fn region(win: &WebviewWindow, hover: bool) {
     let label = win.label().to_string();
-    {
-        let mut on = HOVERING.lock().unwrap();
-        if hover {
-            *on = Some(label.clone());
-        } else if on.as_deref() == Some(label.as_str()) {
-            *on = None;
+    let away = AWAY.lock().unwrap().contains(&label);
+    let mut holds = HOLDS.lock().unwrap();
+    if hover {
+        holds.hovering = Some(label.clone());
+    } else if holds.hovering.as_deref() == Some(&label) {
+        holds.hovering = None;
+        if !away && AUTO_HIDE.load(Ordering::SeqCst) {
+            let_go_later(label.clone(), holds.hold(&label), LEAVE_MS);
         }
     }
-    let away = AWAY.lock().unwrap().contains(&label);
+    drop(holds);
     if away {
         // A page that loads after it was sent away asks for this first: it hears it again.
         let _ = win.emit_to(label.as_str(), AWAY_EVENT, true);
-    } else if !hover && AUTO_HIDE.load(Ordering::SeqCst) {
-        let_go_later(label, LEAVE_MS);
     }
     clickable(win, away, hover);
 }
@@ -631,7 +824,7 @@ fn clickable(win: &WebviewWindow, away: bool, hover: bool) {
     }
     let (Ok(size), Ok(scale)) = (win.inner_size(), win.scale_factor()) else { return };
     let (w, h) = (size.width as f64 / scale, size.height as f64 / scale);
-    let rects = if hover { vec![(0.0, 0.0, w, h)] } else { vec![(SIDE, HEAD, (w - 2.0 * SIDE).max(0.0), (h - HEAD - GAP).max(0.0))] };
+    let rects = if hover { vec![(0.0, 0.0, w, h)] } else { vec![(SIDE, HEAD, (w - 2.0 * SIDE).max(0.0), (h - HEAD).max(0.0))] };
     platform::set_dock_input(win, rects);
 }
 
@@ -1156,6 +1349,32 @@ mod tests {
         assert!(!stays_away(true, true, false, false));
         assert!(!stays_away(true, false, true, false));
         assert!(!stays_away(true, false, false, true));
+    }
+
+    #[test]
+    fn a_seat_survives_the_leave_timer_on_its_own_screen_only() {
+        let mut holds = BarHolds { pet: Some("dock-1".into()), hovering: None, pending: BTreeMap::new(), generation: 0 };
+        let timer = holds.hold("dock-1");
+        assert!(holds.release("dock-1", timer));
+        assert!(holds.revealed("dock-1"));
+        assert!(!holds.revealed("dock"));
+        let other = holds.hold("dock");
+        holds.pet = None;
+        assert!(!holds.revealed("dock-1"));
+        assert!(holds.revealed("dock"));
+        assert!(holds.release("dock", other));
+    }
+
+    #[test]
+    fn only_the_latest_timer_can_release_a_bar_after_the_pointer_leaves() {
+        let mut holds = BarHolds { pet: None, hovering: None, pending: BTreeMap::new(), generation: 0 };
+        let old = holds.hold("dock");
+        let latest = holds.hold("dock");
+        assert!(!holds.release("dock", old));
+        holds.hovering = Some("dock".into());
+        assert!(!holds.release("dock", latest));
+        holds.hovering = None;
+        assert!(holds.release("dock", latest));
     }
 
     #[test]

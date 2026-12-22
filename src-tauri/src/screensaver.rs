@@ -31,8 +31,11 @@ enum Phase {
     Off(Instant),
 }
 
+/// The thread that decides, parked while the screensaver is off.
 static WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
 
+/// Something changed (the settings, a preview, a dismissal): the thread looks
+/// again now instead of at its next tick, or at all if it was parked.
 pub fn wake() {
     if let Some(worker) = WORKER.get() {
         worker.unpark();
@@ -96,9 +99,13 @@ pub fn start(app: &AppHandle) {
         let _ = WORKER.set(std::thread::current());
         let mut system: Option<os::System> = None;
         let shared = app.state::<crate::Shared>();
+        // Turned off and nothing on screen: nothing to watch.
+        let idle_off = || {
+            *PHASE.lock().unwrap() == Phase::Away && shared.settings.lock().unwrap().screensaver_minutes == 0
+        };
         loop {
-            let before = *PHASE.lock().unwrap();
-            if before == Phase::Away && shared.settings.lock().unwrap().screensaver_minutes == 0 {
+            if idle_off() {
+                // No tick at all until the settings or a preview wake us.
                 if let Some(mut sys) = system.take() {
                     sys.keep_awake(false);
                 }
@@ -106,10 +113,10 @@ pub fn start(app: &AppHandle) {
                 continue;
             }
             std::thread::park_timeout(TICK);
-            let before = *PHASE.lock().unwrap();
-            if before == Phase::Away && shared.settings.lock().unwrap().screensaver_minutes == 0 {
+            if idle_off() {
                 continue;
             }
+            let before = *PHASE.lock().unwrap();
             let sys = system.get_or_insert_with(os::System::new);
             let after = match sys.idle_ms() {
                 Some(idle) => next(before, &shared.settings.lock().unwrap(), idle, now_minutes()),
@@ -230,6 +237,23 @@ pub async fn screensaver_preview(app: AppHandle) {
 }
 
 // ── The system: idle time, staying awake, the screens' power ──────────────────
+
+/// macOS: no idle time yet, so the screen saver never starts on its own.
+#[cfg(target_os = "macos")]
+mod os {
+    pub struct System;
+
+    impl System {
+        pub fn new() -> System {
+            System
+        }
+        pub fn idle_ms(&mut self) -> Option<u64> {
+            None
+        }
+        pub fn keep_awake(&mut self, _on: bool) {}
+        pub fn screens(&mut self, _on: bool) {}
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod os {

@@ -63,6 +63,20 @@ pub async fn launcher_open(id: String) -> bool {
         .unwrap_or(false)
 }
 
+/// macOS: no launcher yet.
+#[cfg(target_os = "macos")]
+mod platform {
+    pub fn act(_what: &str) -> bool {
+        false
+    }
+    pub fn apps() -> Vec<super::App> {
+        Vec::new()
+    }
+    pub fn open(_id: &str) -> bool {
+        false
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod platform {
     use std::path::{Path, PathBuf};
@@ -112,6 +126,7 @@ mod platform {
             "settings" => settings(""),
             "soundSettings" => settings("sound"),
             "networkSettings" => settings("network"),
+            "bluetoothSettings" => settings("bluetooth"),
             "powerSettings" => settings("power"),
             "lock" => ok("loginctl", &["lock-session"]),
             "suspend" => ok("systemctl", &["suspend"]),

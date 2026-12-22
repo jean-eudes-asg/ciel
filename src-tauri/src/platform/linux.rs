@@ -430,15 +430,19 @@ static LAYER_SURFACE: AtomicBool = AtomicBool::new(false);
 /// sits at its top: `on_change` places it again. Waits on the X server, so it
 /// costs nothing between changes. Nothing to do on Wayland's layer shell.
 pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
+    use tauri::Manager;
     use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt, EventMask};
+    use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask};
     use x11rb::protocol::Event;
 
+    let x11 = sees_whole_screen();
     let watch = move || -> Result<(), Box<dyn std::error::Error>> {
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots.get(screen).ok_or("no screen")?.root;
         let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
         let watched: Vec<u32> = ["_NET_WORKAREA", "_GTK_WORKAREAS_D0"].iter().filter_map(|n| atom(n)).collect();
+        let stacking = atom("_NET_CLIENT_LIST_STACKING");
+        let mut last_top = None;
         conn.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE))?;
         conn.flush()?;
         loop {
@@ -448,6 +452,29 @@ pub fn watch_workarea(on_change: impl Fn() + Send + 'static) {
                     std::thread::sleep(std::time::Duration::from_millis(250));
                     while conn.poll_for_event()?.is_some() {}
                     on_change();
+                } else if x11 && Some(e.atom) == stacking {
+                    // Another above-window (e.g. video PiP) can overtake a dock.
+                    // Raise without activating, once per change at the top.
+                    let Some(win) = POINTER_WIN.get() else { continue };
+                    let shared = win.state::<crate::Shared>();
+                    if shared.gate.collapsed.load(Ordering::Relaxed)
+                        || shared.gate.detached.load(Ordering::Relaxed)
+                        || !shared.settings.lock().unwrap().pet_enabled() {
+                        continue;
+                    }
+                    let reply = conn.get_property(false, root, e.atom, AtomEnum::WINDOW, 0, u32::MAX)?.reply()?;
+                    let top = reply.value32().and_then(|ids| ids.last());
+                    if top == last_top { continue; }
+                    last_top = top;
+                    let Some(top) = top else { continue };
+                    let _ = win.run_on_main_thread(move || ISLAND_GTK.with(|cell| {
+                        let Some(ours) = cell.borrow().as_ref().and_then(|gw| gw.window()) else { return };
+                        let xid = unsafe { gdk_x11_window_get_xid(ours.to_glib_none().0) } as u32;
+                        if xid != top && ours.is_viewable() {
+                            ours.set_keep_above(true);
+                            ours.raise();
+                        }
+                    }));
                 }
             }
         }
@@ -479,6 +506,7 @@ pub fn is_layer_surface() -> bool {
 /// GTK resets it to the whole window on map. Until the page reports the island
 /// shape it is empty, so nothing takes the mouse.
 type Region = Option<(f64, f64, f64, f64)>;
+static PET_REGION: Mutex<([f64; 4], Option<[f64; 4]>)> = Mutex::new(([0.0; 4], None));
 static INPUT_REGION: Mutex<Region> = Mutex::new(Some((0.0, 0.0, 0.0, 0.0)));
 
 fn gtk_window_ptr(win: &gtk::ApplicationWindow) -> *mut gtk::ffi::GtkWindow {
@@ -572,186 +600,297 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Reports the pointer leaving the island, which the page cannot see by itself.
-///
-/// On a layer surface WebKitGTK does not send `mouseout` when the pointer leaves
-/// for good, and GTK's leave-notify fires spuriously while the pointer is still
-/// over the island (each followed by a re-enter), so neither tells "really
-/// gone". GDK's pointer focus does: it follows the compositor's wl_pointer
-/// enter/leave. It is read every 100 ms (33 on X11) while the island is shown; both edges go
-/// to the page as `pointer-inside`, and leaving also emits the far-away cursor
-/// the page uses. While the island is hidden the timer is removed altogether
-/// (set_pointer_watch), so a hidden island costs nothing.
+/// GDK knows when the compositor takes the pointer away from our input region.
+/// Only X11 and the GNOME extension can also tell us where it went.
 static POINTER_WIN: std::sync::OnceLock<WebviewWindow> = std::sync::OnceLock::new();
 static WATCH_WANTED: AtomicBool = AtomicBool::new(true);
-static WATCH_RUNNING: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    static POINTER_TIMER: std::cell::RefCell<Option<gtk::glib::SourceId>> = const { std::cell::RefCell::new(None) };
+}
 
 fn watch_pointer_leave(win: &WebviewWindow) {
     let _ = POINTER_WIN.set(win.clone());
     start_pointer_watch();
 }
 
-/// Starts or parks the pointer watch. Called with the island's collapsed state;
-/// safe from any thread (the timer itself lives on the GTK main loop).
 pub fn set_pointer_watch(active: bool) {
     WATCH_WANTED.store(active, Ordering::Relaxed);
-    if active {
-        gtk::glib::MainContext::default().invoke(start_pointer_watch);
-        // The watch may still be running: its listener may have gone to sleep.
-        if let Some(thread) = SHELL_LISTENER.get() {
-            thread.unpark();
+    gtk::glib::MainContext::default().invoke(|| {
+        if WATCH_WANTED.load(Ordering::Relaxed) {
+            start_pointer_watch();
+        } else if let Some(timer) = POINTER_TIMER.with(|t| t.borrow_mut().take()) {
+            // Dropping the source also ends the Shell watch on its own connection.
+            timer.remove();
         }
-    }
+    });
 }
 
 /// Main thread only.
 fn start_pointer_watch() {
-    if !WATCH_WANTED.load(Ordering::Relaxed) || WATCH_RUNNING.swap(true, Ordering::Relaxed) {
+    if !WATCH_WANTED.load(Ordering::Relaxed) || POINTER_TIMER.with(|t| t.borrow().is_some()) {
         return;
     }
+    use gtk::gdk::ModifierType as M;
     use tauri::Emitter;
-    let Some(win) = POINTER_WIN.get().cloned() else {
-        WATCH_RUNNING.store(false, Ordering::Relaxed);
-        return;
-    };
-    let inside = std::cell::Cell::new(false);
-    // X11 tells any client where the pointer is, so there Ciel's eyes follow it
-    // across the screen, as on Windows. Wayland only tells us over the island.
+    let Some(win) = POINTER_WIN.get().cloned() else { return };
     let x11 = sees_whole_screen();
-    // On GNOME's Wayland the Shell says where it is (Ciel's extension).
     let shell = !x11 && crate::gnome_ext::gnome();
-    if shell {
-        listen_shell_pointer();
-    }
-    let last_outside = std::cell::Cell::new(None);
-    let held_before = std::cell::Cell::new(false);
+    let shell_pointer = if shell { listen_shell_pointer(&win) } else { None };
+    let mut inside = false;
+    let mut held_before = false;
+    let mut alt_was_down = true;
+    let mut last_position = None;
     let period = if x11 || shell { 33 } else { 100 };
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(period), move || {
+    let timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(period), move || {
         if !WATCH_WANTED.load(Ordering::Relaxed) {
-            WATCH_RUNNING.store(false, Ordering::Relaxed);
-            return gtk::glib::ControlFlow::Break;
+            return gtk::glib::ControlFlow::Continue;
         }
-        let (now_inside, held) = ISLAND_GTK
-            .with(|cell| {
-                let gw = cell.borrow().clone()?;
-                let ours = gw.window()?;
-                let pointer = gtk::gdk::Display::default()?.default_seat()?.pointer()?;
-                let (under, _, _) = pointer.window_at_position();
-                let inside = under.is_some_and(|u| u.toplevel() == ours.toplevel());
-                // X11 gives the buttons wherever the pointer is; Wayland doesn't.
-                let held = x11 && {
-                    use gtk::gdk::ModifierType as M;
-                    ours.device_position(&pointer).3.intersects(M::BUTTON1_MASK | M::BUTTON2_MASK | M::BUTTON3_MASK)
-                };
-                Some((inside, held))
-            })
-            .unwrap_or((false, false));
-        // A press that starts outside the island: the page folds it if the
-        // user wants that (Settings → General → Close when I click outside).
-        let pressed = held && !held_before.get();
-        held_before.set(held);
-        if pressed && !now_inside {
+        if let Some(shell) = &shell_pointer {
+            shell.refresh();
+        }
+        let sample = ISLAND_GTK.with(|cell| {
+            let ours = cell.borrow().as_ref()?.window()?;
+            let pointer = ours.display().default_seat()?.pointer()?;
+            let (under, _, _) = pointer.window_at_position();
+            let now_inside = under.is_some_and(|u| u.toplevel() == ours.toplevel());
+            let (pos, mask) = if x11 || now_inside {
+                let (_, x, y, mask) = ours.device_position(&pointer);
+                (Some((x, y)), mask)
+            } else {
+                (None, M::empty())
+            };
+            Some((now_inside, pos, mask, ours.width()))
+        });
+        let Some((now_inside, local, mask, width)) = sample else { return gtk::glib::ControlFlow::Continue };
+        let held = x11 && mask.intersects(M::BUTTON1_MASK | M::BUTTON2_MASK | M::BUTTON3_MASK);
+        if held && !held_before && !now_inside {
             let _ = win.emit("pressed-outside", ());
         }
-        if inside.replace(now_inside) != now_inside {
-            // The page gates its own (late, sometimes stale) mouse events on
-            // this state, so a mousemove queued before the pointer left cannot
-            // pull the island back to "inside".
-            let _ = win.emit("pointer-inside", now_inside);
-            if !now_inside {
-                let _ = win.emit("cursor", crate::island::CursorPayload { x: -10_000.0, y: -10_000.0 });
+        held_before = held;
+        let alt = x11 && mask.contains(M::MOD1_MASK);
+        let alt_pressed = alt && !alt_was_down && now_inside && !mask.intersects(
+            M::SHIFT_MASK | M::CONTROL_MASK | M::MOD3_MASK | M::MOD4_MASK | M::MOD5_MASK |
+            M::SUPER_MASK | M::HYPER_MASK | M::META_MASK);
+        alt_was_down = alt;
+        let entered = now_inside && !inside;
+        if now_inside != inside {
+            inside = now_inside;
+            let _ = win.emit("pointer-inside", inside);
+        }
+        let pos = local.or_else(|| shell_pointer.as_ref()?.local_position());
+        // WebKit drives motion inside the panel. On the strip, keep using
+        // native samples even after entry so the page never needs strip coordinates.
+        let track = !inside || width == crate::island::STRIP_W as i32;
+        if let Some(pos) = pos {
+            if entered || alt_pressed || (track && last_position != Some((pos, width))) {
+                emit_pointer(&win, pos, alt_pressed);
             }
         }
-        let outside = if now_inside {
-            None
-        } else if x11 {
-            pointer_from_island()
-        } else {
-            shell_pointer_from_island()
-        };
-        if outside.is_none() {
-            last_outside.set(None);
-        } else if let Some(pos) = outside {
-            if last_outside.replace(Some(pos)) != Some(pos) {
-                let _ = win.emit("cursor", crate::island::CursorPayload { x: pos.0, y: pos.1 });
-            }
-        }
+        last_position = pos.map(|p| (p, width));
         gtk::glib::ControlFlow::Continue
     });
+    POINTER_TIMER.with(|t| *t.borrow_mut() = Some(timer));
 }
 
-/// The pointer relative to the island window, in logical pixels (X11 only:
-/// Wayland reports nothing outside our own surfaces). Main thread only.
-fn pointer_from_island() -> Option<(f64, f64)> {
-    let ours = ISLAND_GTK.with(|cell| cell.borrow().clone())?.window()?;
-    let (_, ox, oy) = ours.origin();
-    let (_, px, py) = gtk::gdk::Display::default()?.default_seat()?.pointer()?.position();
-    Some(((px - ox) as f64, (py - oy) as f64))
+// GDK and ShellPointer both give us window-local logical pixels. The strip
+// and panel share a top edge and centre. Use the actual width because GTK
+// can still be applying a resize in either direction.
+fn panel_pointer((x, y): (i32, i32), width: i32) -> (i32, i32) {
+    (x + (crate::island::PANEL_W as i32 - width) / 2, y)
 }
 
-/// Where Ciel's GNOME extension last said the pointer is, on the whole desktop.
-static SHELL_POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
-static SHELL_LISTENER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
-
-/// The same as `pointer_from_island`, from what the Shell said. Main thread only.
-fn shell_pointer_from_island() -> Option<(f64, f64)> {
-    let (px, py) = (*SHELL_POINTER.lock().unwrap())?;
-    let ours = ISLAND_GTK.with(|cell| cell.borrow().clone())?.window()?;
-    let (_, ox, oy) = ours.origin();
-    Some(((px - ox) as f64, (py - oy) as f64))
-}
-
-/// One thread hears the Shell's Pointer signal while the pointer watch runs,
-/// and sleeps while it doesn't. It asks again every few seconds: the extension
-/// may start after Ciel, or again, and an older one never answers.
-fn listen_shell_pointer() {
-    use dbus::blocking::Connection;
-    use dbus::message::MatchRule;
-    use std::time::{Duration, Instant};
-    if let Some(thread) = SHELL_LISTENER.get() {
-        thread.unpark();
+fn emit_pointer(win: &WebviewWindow, (x, y): (i32, i32), alt_pressed: bool) {
+    use tauri::Emitter;
+    if alt_pressed && !INPUT_REGION.lock().unwrap().is_some_and(|(left, top, w, h)| {
+        (left..left + w).contains(&f64::from(x)) && (top..top + h).contains(&f64::from(y))
+    }) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("ciel-shell-pointer".into()).spawn(|| {
-        let Ok(conn) = Connection::new_session() else { return };
-        let (path, iface) = crate::gnome_ext::SHELL;
-        let rule = MatchRule::new_signal(iface, "Pointer").with_path(path);
-        let heard = conn.add_match(rule, |(x, y): (i32, i32), _, _| {
-            *SHELL_POINTER.lock().unwrap() = Some((x, y));
-            true
-        });
-        if heard.is_err() {
-            return;
-        }
-        // Asked on this very connection: the extension stops once whoever
-        // asked has left the bus.
-        let watch = |on: bool| {
-            let proxy = conn.with_proxy("org.gnome.Shell", path, Duration::from_secs(2));
-            proxy.method_call::<(bool,), _, _, _>(iface, "PointerWatch", (on,)).is_ok_and(|(done,)| done)
-        };
-        let mut asked: Option<Instant> = None;
-        loop {
-            if !WATCH_WANTED.load(Ordering::Relaxed) {
-                if asked.take().is_some() {
-                    watch(false);
-                }
-                *SHELL_POINTER.lock().unwrap() = None;
-                std::thread::park();
-                continue;
-            }
-            if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) {
-                if !watch(true) {
-                    *SHELL_POINTER.lock().unwrap() = None;
-                }
-                asked = Some(Instant::now());
-            }
-            let _ = conn.process(Duration::from_secs(5));
-        }
+    let Some(ours) = ISLAND_GTK.with(|cell| cell.borrow().as_ref()?.window()) else { return };
+    let (x, y) = panel_pointer((x, y), ours.width());
+    let screen_top = if y < 0 {
+        ours.display().monitor_at_window(&ours).map_or(0, |m| m.geometry().y() - ours.origin().2)
+    } else { 0 };
+    let _ = win.emit("cursor", crate::island::CursorPayload {
+        x: f64::from(x), y: f64::from(y), alt_pressed, screen_top: f64::from(screen_top),
     });
-    if let Ok(handle) = spawned {
-        let _ = SHELL_LISTENER.set(handle.thread().clone());
+}
+
+struct ShellPointer {
+    bus: gtk::gio::DBusConnection,
+    subscriptions: Vec<gtk::gio::SignalSubscriptionId>,
+    position: std::rc::Rc<std::cell::Cell<Option<(i32, i32)>>>,
+    supports_alt: std::rc::Rc<std::cell::Cell<bool>>,
+    alt_down: std::rc::Rc<std::cell::Cell<bool>>,
+    asked: std::cell::Cell<Option<std::time::Instant>>,
+}
+
+fn shell_to_island((x, y): (i32, i32)) -> Option<(i32, i32)> {
+    let (_, ox, oy) = ISLAND_GTK.with(|cell| cell.borrow().as_ref()?.window())?.origin();
+    Some((x - ox, y - oy))
+}
+
+impl ShellPointer {
+    fn local_position(&self) -> Option<(i32, i32)> {
+        self.position.get().and_then(shell_to_island)
+    }
+
+    fn watch(&self, on: bool) {
+        use gtk::gio::{Cancellable, DBusCallFlags};
+        let (path, iface) = crate::gnome_ext::SHELL;
+        let position = self.position.clone();
+        self.bus.call(Some("org.gnome.Shell"), path, iface, "PointerWatch", Some(&(on,).to_variant()),
+            None, DBusCallFlags::NONE, 2000, Cancellable::NONE, move |reply| {
+                if reply.is_err() { position.set(None); }
+            });
+    }
+
+    // The Shell can reload the extension while the island stays open.
+    fn refresh(&self) {
+        use gtk::gio::{Cancellable, DBusCallFlags};
+        use std::time::{Duration, Instant};
+        if self.asked.get().is_some_and(|at| at.elapsed() < Duration::from_secs(5)) { return; }
+        self.asked.set(Some(Instant::now()));
+        let (path, iface) = crate::gnome_ext::SHELL;
+        let supported = self.supports_alt.clone();
+        self.bus.call(Some("org.gnome.Shell"), path, "org.freedesktop.DBus.Properties", "Get",
+            Some(&(iface, "Version").to_variant()), None, DBusCallFlags::NONE, 800, Cancellable::NONE, move |reply| {
+                let version = reply.ok().and_then(|v| v.child_value(0).as_variant()?.get::<u32>());
+                supported.set(version.is_some_and(|v| v >= crate::gnome_ext::POINTER_ALT_VERSION));
+            });
+        self.watch(true);
     }
 }
+
+impl Drop for ShellPointer {
+    fn drop(&mut self) {
+        for id in self.subscriptions.drain(..) { self.bus.signal_unsubscribe(id); }
+        self.watch(false);
+    }
+}
+
+// The extension has a single PointerWatch per sender and emits only changes.
+// Share its last signal and subscription. Only the last user sends "off".
+thread_local! {
+    static SHELL_POINTER: std::cell::RefCell<std::rc::Weak<ShellPointer>> = std::cell::RefCell::default();
+    static PET_SHELL: std::cell::RefCell<Option<std::rc::Rc<ShellPointer>>> = const { std::cell::RefCell::new(None) };
+    static PET_TIMER: std::cell::RefCell<Option<gtk::glib::SourceId>> = const { std::cell::RefCell::new(None) };
+    static PET_RELEASE: std::cell::RefCell<Option<(gtk::gdk::Keymap, gtk::glib::SignalHandlerId)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn listen_shell_pointer(win: &WebviewWindow) -> Option<std::rc::Rc<ShellPointer>> {
+    if let Some(active) = SHELL_POINTER.with(|s| s.borrow().upgrade()) { return Some(active); }
+    use gtk::gio::{self, BusType, Cancellable, DBusSignalFlags};
+    use std::{cell::Cell, rc::Rc};
+    let bus = gio::bus_get_sync(BusType::Session, Cancellable::NONE).ok()?;
+    let (path, iface) = crate::gnome_ext::SHELL;
+    let position = Rc::new(Cell::new(None));
+    let supports_alt = Rc::new(Cell::new(false));
+    let point = position.clone();
+    let pointer = bus.signal_subscribe(Some("org.gnome.Shell"), Some(iface), Some("Pointer"), Some(path), None,
+        DBusSignalFlags::NONE, move |_, _, _, _, _, args| point.set(args.get::<(i32, i32)>()));
+    let point = position.clone();
+    let supported = supports_alt.clone();
+    let alt_down = Rc::new(Cell::new(false));
+    let down = alt_down.clone();
+    let win = win.clone();
+    let alt = bus.signal_subscribe(Some("org.gnome.Shell"), Some(iface), Some("Alt"), Some(path), None,
+        DBusSignalFlags::NONE, move |_, _, _, _, _, args| {
+            down.set(args.get() == Some((true,)));
+            if supported.get() && PET_SHELL.with(|s| s.borrow().is_some()) {
+                use tauri::Manager;
+                crate::pet::alt_sample(win.app_handle(), down.get());
+            }
+            if WATCH_WANTED.load(Ordering::Relaxed) && supported.get() && down.get() {
+                if let Some(pos) = point.get().and_then(shell_to_island) {
+                    emit_pointer(&win, pos, true);
+                }
+            }
+        });
+    let shell = Rc::new(ShellPointer {
+        bus, subscriptions: vec![pointer, alt], position, supports_alt, alt_down, asked: Cell::new(None),
+    });
+    SHELL_POINTER.with(|s| *s.borrow_mut() = Rc::downgrade(&shell));
+    shell.refresh();
+    Some(shell)
+}
+
+fn pet_shell() -> Option<std::rc::Rc<ShellPointer>> {
+    if !crate::gnome_ext::gnome() { return None; }
+    listen_shell_pointer(POINTER_WIN.get()?)
+}
+
+// XWayland and GDK put the island's origin in Shell coordinates. Tauri's
+// monitor work areas and the pet centre are in physical pixels.
+fn pet_pixels((x, y): (i32, i32)) -> [f64; 2] {
+    let scale = ISLAND_GTK.with(|g| g.borrow().as_ref().map_or(1, |w| w.scale_factor()));
+    [f64::from(x * scale), f64::from(y * scale)]
+}
+
+pub fn pet_pointer_once(app: AppHandle, request: u64) {
+    if sees_whole_screen() {
+        let point = gtk::gdk::Display::default().and_then(|d| d.default_seat()?.pointer()).map(|p| {
+            let (_, x, y) = p.position();
+            pet_pixels((x, y))
+        });
+        return crate::pet::called(&app, request, point);
+    }
+    let Some(shell) = pet_shell() else { return crate::pet::called(&app, request, None) };
+    if let Some(point) = shell.position.get() {
+        return crate::pet::called(&app, request, Some(pet_pixels(point)));
+    }
+    // A newly started watch emits on its first unlocked 33 ms tick. Bound
+    // the wait if the extension is absent, reloading or the screen locked.
+    let start = std::time::Instant::now();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+        let point = shell.position.get();
+        if point.is_none() && start.elapsed().as_millis() < 500 { return gtk::glib::ControlFlow::Continue; }
+        crate::pet::called(&app, request, point.map(pet_pixels));
+        gtk::glib::ControlFlow::Break
+    });
+}
+
+pub fn stop_pet_alt(waiting: bool) {
+    if let Some(timer) = PET_TIMER.take() { timer.remove(); }
+    if !waiting {
+        PET_SHELL.take();
+        if let Some((keys, id)) = PET_RELEASE.take() { keys.disconnect(id); }
+    }
+}
+
+pub fn watch_pet_alt(app: AppHandle) {
+    use gtk::gdk::ModifierType as M;
+    if !sees_whole_screen() {
+        let Some(shell) = pet_shell() else { return crate::pet::no_alt(&app) };
+        let held = shell.supports_alt.get() && shell.alt_down.get();
+        PET_SHELL.set(Some(shell));
+        if held { crate::pet::alt_sample(&app, true); }
+        return;
+    }
+    stop_pet_alt(false);
+    // A sidestep moves the pet out from under the pointer. Hear Alt up
+    // even after leaving has stopped the X11 pointer samples.
+    if let Some(keys) = gtk::gdk::Display::default().and_then(|d| gtk::gdk::Keymap::for_display(&d)) {
+        let handle = app.clone();
+        let id = keys.connect_state_changed(move |keys| {
+            if keys.modifier_state() & M::MOD1_MASK.bits() == 0 { crate::pet::alt_sample(&handle, false); }
+        });
+        PET_RELEASE.set(Some((keys, id)));
+    }
+    let timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+        let down = ISLAND_GTK.with(|g| {
+            let window = g.borrow().as_ref()?.window()?;
+            let pointer = window.display().default_seat()?.pointer()?;
+            let (_, _, _, mask) = window.device_position(&pointer);
+            Some(mask.contains(M::MOD1_MASK) && !mask.intersects(M::SHIFT_MASK | M::CONTROL_MASK |
+                M::MOD3_MASK | M::MOD4_MASK | M::MOD5_MASK | M::SUPER_MASK | M::HYPER_MASK | M::META_MASK))
+        }).unwrap_or(false);
+        crate::pet::alt_sample(&app, down);
+        gtk::glib::ControlFlow::Continue
+    });
+    PET_TIMER.set(Some(timer));
+}
+
 
 /// Puts the layer surface on the display whose logical origin is (`x`, `y`).
 ///
@@ -802,6 +941,23 @@ pub fn set_input_region(win: &WebviewWindow, rect: Region) {
     *INPUT_REGION.lock().unwrap() = rect;
     let Ok(gw) = win.gtk_window() else { return };
     apply_input_region(&gw, rect);
+}
+
+pub fn set_pet_input_region(win: &WebviewWindow, body: [f64; 4], card: Option<[f64; 4]>) {
+    *PET_REGION.lock().unwrap() = (body, card);
+    let Ok(gw) = win.gtk_window() else { return };
+    apply_pet_region(&gw, (body, card));
+}
+
+fn apply_pet_region(gw: &gtk::ApplicationWindow, (body, card): ([f64; 4], Option<[f64; 4]>)) {
+    let Some(window) = gw.window() else { return };
+    let region = gtk::cairo::Region::create();
+    for [x, y, w, h] in std::iter::once(body).chain(card) {
+        let _ = region.union_rectangle(&gtk::cairo::RectangleInt::new(
+            x.round() as i32, y.round() as i32, w.round() as i32, h.round() as i32,
+        ));
+    }
+    window.input_shape_combine_region(&region, 0, 0);
 }
 
 fn apply_input_region(gw: &impl IsA<gtk::Widget>, rect: Region) {
@@ -882,6 +1038,14 @@ static CLOUD_SHAPE: Mutex<super::MouseShape> = Mutex::new(super::MouseShape::Emp
 pub fn prepare_desktop_window(win: &WebviewWindow, mode: super::DesktopMode) -> bool {
     let Ok(gw) = win.gtk_window() else { return false };
     gw.set_accept_focus(false);
+    let pet = win.label() == crate::pet::LABEL;
+    let reapply = move |w: &gtk::ApplicationWindow| {
+        if pet {
+            apply_pet_region(w, *PET_REGION.lock().unwrap());
+        } else {
+            apply_mouse_shape(w, *CLOUD_SHAPE.lock().unwrap());
+        }
+    };
     match mode {
         super::DesktopMode::Layer => {
             if gw.is_realized() {
@@ -892,9 +1056,10 @@ pub fn prepare_desktop_window(win: &WebviewWindow, mode: super::DesktopMode) -> 
             let ptr = gtk_window_ptr(&gw);
             unsafe {
                 layer::gtk_layer_init_for_window(ptr);
-                layer::gtk_layer_set_namespace(ptr, c"ciel-cloud".as_ptr());
-                // Above windows, below fullscreen video — like a floating panel.
-                layer::gtk_layer_set_layer(ptr, layer::LAYER_TOP);
+                let namespace = if pet { c"ciel-pet" } else { c"ciel-cloud" };
+                layer::gtk_layer_set_namespace(ptr, namespace.as_ptr());
+                // The cloud sits below fullscreen video. The pet stays on top.
+                layer::gtk_layer_set_layer(ptr, if pet { layer::LAYER_OVERLAY } else { layer::LAYER_TOP });
                 layer::gtk_layer_set_anchor(ptr, layer::EDGE_TOP, 1);
                 layer::gtk_layer_set_anchor(ptr, layer::EDGE_LEFT, 1);
                 // -1: margins count from the display's corner, panels or not,
@@ -905,13 +1070,13 @@ pub fn prepare_desktop_window(win: &WebviewWindow, mode: super::DesktopMode) -> 
             // Same first-frame problem as the island (see make_non_activating).
             let remapped = std::cell::Cell::new(false);
             gw.connect_map_event(move |w, _| {
-                apply_mouse_shape(w, *CLOUD_SHAPE.lock().unwrap());
+                reapply(w);
                 if !remapped.replace(true) {
                     let w = w.clone();
                     gtk::glib::idle_add_local_once(move || {
                         w.hide();
                         w.show_all();
-                        apply_mouse_shape(&w, *CLOUD_SHAPE.lock().unwrap());
+                        reapply(&w);
                     });
                 }
                 gtk::glib::Propagation::Proceed
@@ -919,8 +1084,12 @@ pub fn prepare_desktop_window(win: &WebviewWindow, mode: super::DesktopMode) -> 
             true
         }
         super::DesktopMode::Window => {
-            gw.connect_map_event(|w, _| {
-                apply_mouse_shape(w, *CLOUD_SHAPE.lock().unwrap());
+            if pet && !gw.is_realized() {
+                gw.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
+                gw.set_keep_above(true);
+            }
+            gw.connect_map_event(move |w, _| {
+                reapply(w);
                 gtk::glib::Propagation::Proceed
             });
             true
@@ -1001,6 +1170,26 @@ pub fn set_layer_overlay(win: &WebviewWindow, on: bool) {
 /// Layer surface only: puts the desktop Ciel on the island's display and
 /// returns that display's logical size. Main thread.
 pub fn layer_display(island: &WebviewWindow, cloud: &WebviewWindow) -> Option<(f64, f64)> {
+    let g = layer_monitor(island, cloud)?.geometry();
+    Some((g.width() as f64, g.height() as f64))
+}
+
+/// Margins are relative to this monitor, even when its desktop origin is negative.
+pub fn pet_layer_display(island: &WebviewWindow, pet: &WebviewWindow) -> Option<crate::desktop::logic::Display> {
+    use crate::desktop::logic::{Display, Rect};
+    let monitor = layer_monitor(island, pet)?;
+    let (g, area) = (monitor.geometry(), monitor.workarea());
+    let frame = Rect { x: 0.0, y: 0.0, w: g.width() as f64, h: g.height() as f64 };
+    let work = Rect {
+        x: (area.x() - g.x()) as f64,
+        y: (area.y() - g.y()) as f64,
+        w: area.width() as f64,
+        h: area.height() as f64,
+    };
+    Some(Display { frame, work, scale: 1.0 })
+}
+
+fn layer_monitor(island: &WebviewWindow, companion: &WebviewWindow) -> Option<gtk::gdk::Monitor> {
     let island_gw = island.gtk_window().ok()?;
     let display = gtk::gdk::Display::default()?;
     let monitor = island_gw
@@ -1008,16 +1197,25 @@ pub fn layer_display(island: &WebviewWindow, cloud: &WebviewWindow) -> Option<(f
         .and_then(|w| display.monitor_at_window(&w))
         .or_else(|| display.primary_monitor())
         .or_else(|| display.monitor(0))?;
-    if let Ok(gw) = cloud.gtk_window() {
+    if let Ok(gw) = companion.gtk_window() {
         unsafe { layer::gtk_layer_set_monitor(gtk_window_ptr(&gw), monitor.to_glib_none().0) };
     }
-    let g = monitor.geometry();
-    Some((g.width() as f64, g.height() as f64))
+    Some(monitor)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pointer_stays_in_panel_coordinates_when_the_window_shrinks() {
+        let panel = crate::island::PANEL_W as i32;
+        let strip = crate::island::STRIP_W as i32;
+        for (x, y) in [(360, 0), (240, 1), (215, 32), (505, 57), (360, -28)] {
+            assert_eq!(panel_pointer((x, y), panel), (x, y));
+            assert_eq!(panel_pointer((x - 240, y), strip), (x, y));
+        }
+    }
 
     #[test]
     fn only_a_private_directory_of_ours_can_hold_the_relay_socket() {

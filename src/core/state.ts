@@ -8,6 +8,7 @@ import {
 } from "./pills";
 import type { CodexPlanUsage, PlanUsage } from "./plan";
 import type { ProviderId } from "./providers";
+import { Sessions } from "./sessions";
 import type { FileDiff } from "./diff";
 import type { CielNotification } from "./notifications";
 import type { Bindings } from "./shortcuts";
@@ -162,10 +163,11 @@ export interface Settings {
   soundEnabled: boolean;
   soundVolume: number;
   autoCloseInterval: number;
-  /** Hovering the island opens it all the way (off: hovering only peeks). */
+  /** Hovering the notch or sky island opens it all the way. */
   openOnHover: boolean;
   /** A press outside the open island folds it (on Wayland: the pointer leaving). */
   closeOnClickOutside: boolean;
+  stepAside: boolean;
   /** Once a day, Ciel asks its latest release whether a newer version is out (off by default). */
   checkUpdates: boolean;
   absenceInterval: number;
@@ -243,6 +245,7 @@ export interface Settings {
     onDesktop: boolean;
     spot: { x: number; y: number; space: string } | null;
   };
+  petSpot?: { x: number; y: number; space: string; display: string } | null;
   /**
    * The Finance pill's folder (expenses.csv + settings.json): a full path, or
    * "" for `<Ciel's config dir>/finance` (src-tauri/src/finance.rs).
@@ -287,8 +290,16 @@ export interface Settings {
   windowTheme: "black" | "white" | "system";
   /** The island's colours (core/theme.ts), on their own: a white window may keep a black island. */
   islandTheme: "black" | "white" | "system";
-  /** The island hung from the screen's edge (a notch), or floating under it (the sky island). */
+  /** The island to return to when no pet is active. */
   islandShape: "notch" | "sky";
+  pet: string;
+  petOptions: Record<string, import("../pets/types").PetOptions>;
+  cloudShape: import("../cloud/render-cloud").CloudShape;
+  cloudOpacity: number;
+  petOpenOnHover: boolean;
+  petWander: boolean;
+  petFollowsPointer: boolean;
+  petMusicMeter: boolean;
   /** In the sky island, an agent's reply comes in a bubble under it, or opens it as the notch does. */
   replyStyle: "bubble" | "open";
   /** The steps of the window's setup gone through (settings/setup.ts), "later" once put off. */
@@ -301,6 +312,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoCloseInterval: 15,
   openOnHover: false,
   closeOnClickOutside: true,
+  stepAside: true,
   checkUpdates: false,
   absenceInterval: 180,
   activeIntegrations: [
@@ -350,10 +362,18 @@ export const DEFAULT_SETTINGS: Settings = {
   wallpaper: { ...DEFAULT_WALLPAPER },
   brainReads: { calendar: true, notes: true, finance: false },
   tools: { ...DEFAULT_TOOL_PREFS },
-  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, pins: null },
+  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, windowAnimations: false, pins: null },
   windowTheme: "black",
   islandTheme: "black",
   islandShape: "notch",
+  pet: "",
+  petOptions: {},
+  cloudShape: "classic",
+  cloudOpacity: 88,
+  petOpenOnHover: false,
+  petWander: true,
+  petFollowsPointer: true,
+  petMusicMeter: true,
   replyStyle: "bubble",
   setupSteps: [],
 };
@@ -377,6 +397,7 @@ class AppState {
 
   tasks: AgentTask[] = [];
   focusId: string | null = null;
+  selectedSession: string | null = null;
 
   stateOverride: BotStateName | null = null;
 
@@ -404,6 +425,7 @@ class AppState {
   canvas: DrawingMeta | null = null;
   /** The pill that was in front when the card came up; it comes back after. */
   focusBeforeApproval: string | null = null;
+  sessionBeforeApproval: { key: string; picked: boolean } | null = null;
 
   integrations: Record<string, IntegrationInfo> = {};
 
@@ -433,6 +455,7 @@ class AppState {
    * there — so the island's own Ciel is hidden (AppState.cloudOnDesktop).
    */
   cloudOnDesktop = false;
+  petVisible = false;
 
   lastActivity = performance.now();
 
@@ -472,7 +495,17 @@ class AppState {
     return this.tasks.filter((t) => t.id !== this.focusId);
   }
 
-  setFocus(id: string) {
+  displaySession(task: AgentTask) {
+    const index = this.tasks.findIndex((other) => other.id === task.id);
+    if (index < 0) this.insertAfterMain(task);
+    else this.tasks[index] = task;
+  }
+
+  setFocus(id: string, sessionId?: string) {
+    const session = sessionId ?? (this.pendingApproval?.pillId === id ? this.pendingApproval.sessionId : undefined);
+    this.selectedSession = session === undefined ? null : `${id}:${session}`;
+    const detail = Sessions.list.find((s) => s.key === this.selectedSession)?.task;
+    if (detail) this.displaySession(detail);
     const t = this.tasks.find((x) => x.id === id);
     if (!t) return;
     this.focusId = id;
@@ -488,7 +521,13 @@ class AppState {
   beginApproval(info: ApprovalInfo) {
     this.pendingApproval = info;
     this.isPinned = true;
-    if (this.focusBeforeApproval == null) this.focusBeforeApproval = this.focusId;
+    if (this.focusBeforeApproval == null) {
+      this.focusBeforeApproval = this.focusId;
+      // A session can be in front just because it spoke last.
+      const visible = this.focusId === info.pillId ? this.focusTask : null;
+      const key = this.selectedSession ?? Sessions.list.find(s => s.task === visible)?.key;
+      this.sessionBeforeApproval = key ? { key, picked: this.selectedSession !== null } : null;
+    }
     this.setFocus(info.pillId);
   }
 
@@ -501,26 +540,32 @@ class AppState {
     if (!req) return;
     this.pendingApproval = null;
     this.isPinned = false;
-    this.updateTask(req.pillId, "working");
-    this.setPillBadge(req.pillId, null);
+    const owner = Sessions.list.find((s) => s.pillId === req.pillId && s.sessionId === req.sessionId)?.task ?? req.pillId;
+    this.updateTask(owner, "working");
+    this.setPillBadge(owner, null);
     const previous = this.focusBeforeApproval;
+    const session = this.sessionBeforeApproval;
     this.focusBeforeApproval = null;
-    if (previous && this.focusId === req.pillId && this.tasks.some((t) => t.id === previous)) {
+    this.sessionBeforeApproval = null;
+    if (previous && this.focusId === req.pillId && this.selectedSession === req.pillId + ":" + req.sessionId && this.tasks.some((t) => t.id === previous)) {
       this.focusId = previous;
+      const detail = Sessions.list.find((s) => s.key === session?.key)?.task;
+      this.selectedSession = detail && session?.picked ? session.key : null;
+      if (detail) this.displaySession(detail);
     }
     if (req.transient) this.removeTask(req.pillId);
     this.notify();
   }
 
-  updateTask(id: string, state: BotStateName) {
-    const t = this.tasks.find((x) => x.id === id);
+  updateTask(id: string | AgentTask, state: BotStateName) {
+    const t = typeof id === "string" ? this.tasks.find((x) => x.id === id) : id;
     if (!t) return;
     t.state = state;
     this.notify();
   }
 
-  appendStep(id: string, step: string) {
-    const t = this.tasks.find((x) => x.id === id);
+  appendStep(id: string | AgentTask, step: string) {
+    const t = typeof id === "string" ? this.tasks.find((x) => x.id === id) : id;
     if (!t) return;
     const newest = t.stepSeq ?? t.steps.length - 1;
     t.steps.push(step);
@@ -530,8 +575,8 @@ class AppState {
     this.notify();
   }
 
-  setPillBadge(id: string, badge: PillBadge | null) {
-    const t = this.tasks.find((x) => x.id === id);
+  setPillBadge(id: string | AgentTask, badge: PillBadge | null) {
+    const t = typeof id === "string" ? this.tasks.find((x) => x.id === id) : id;
     if (!t) return;
     t.pillBadge = badge;
     this.notify();
@@ -554,8 +599,17 @@ class AppState {
     return id;
   }
 
+  diffKey(pillId: string, sessionId?: string | null): string {
+    return sessionId ? `${pillId}:${sessionId}` : pillId;
+  }
+
+  visibleDiffs(pillId: string) {
+    const task = this.tasks.find((item) => item.id === pillId);
+    return this.sessionDiffs.get(this.diffKey(pillId, task?.sessionId));
+  }
+
   findDiff(pillId: string, id: number): FileDiff | null {
-    return this.sessionDiffs.get(pillId)?.find((d) => d.id === id) ?? null;
+    return this.visibleDiffs(pillId)?.find((d) => d.id === id) ?? null;
   }
 
   clearSessionDiffs(pillId: string) {
@@ -626,6 +680,10 @@ class AppState {
     if (idx < 0) return;
     if (this.isKept(id)) {
       const t = this.tasks[idx];
+      const row = Sessions.list.find((s) => s.task === t);
+      if (row) row.task = { ...t };
+      delete t.sessionId;
+      delete t.sessionCwd;
       t.state = "idle";
       t.steps = [];
       t.stepIndex = 0;

@@ -1,3 +1,5 @@
+import { loadCatalog } from "../src/i18n/i18n.ts";
+await loadCatalog("fr");
 // The Finance pill: the page's rules in src/core/finance.ts (numbers, the
 // pill's text, the card's view model, the form's checks), the polling in
 // src/island/finance.ts and the card in src/views/finance.ts. The files

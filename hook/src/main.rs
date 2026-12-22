@@ -34,6 +34,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 mod chrome;
+mod finish;
 mod mcp;
 mod normalize;
 mod reply;
@@ -71,9 +72,9 @@ mod win;
 #[cfg(windows)]
 use win::connect;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use unix::connect;
 
 /// What the command line says: `--agent <name>` and the event name.
@@ -195,6 +196,11 @@ fn prepare(raw: &[u8], args: &Args, env: &dyn Fn(&str) -> Option<String>, cwd: &
     normalize::fields(map, env);
     let name = normalize::refine(normalize::event(&raw_event), map);
     map.insert("hook_event_name".into(), Value::String(name.clone()));
+
+    // Read before the transcript's path goes and the last message is cut.
+    if name == "Stop" || name == "PermissionRequest" {
+        finish::add(map, name == "Stop");
+    }
 
     for field in DROPPED_FIELDS {
         map.remove(*field);

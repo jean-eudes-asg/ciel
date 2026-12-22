@@ -3,7 +3,7 @@
 // and CodexPlanCardView on the Mac; the numbers and labels come from
 // core/plan.ts.
 //
-// The pills sit in the header's right side, before the gear, on the overview
+// The pills sit on the right of the header, before Ciel, on the overview
 // only, Claude first. Clicking one puts its card in place of the overview's
 // left card (clicking it again, or the other pill, closes or swaps it), and
 // Ciel wears the plan's colour while it is open. It closes when the view, the

@@ -1,4 +1,4 @@
-// Files dropped on the island, taken by WebView2 itself.
+// Files dropped on the island or pet, taken by WebView2 itself.
 //
 // Tauri's drag-drop goes through drop targets wry registers on the webview's
 // child windows. The innermost windows, though, belong to msedgewebview2.exe,
@@ -11,14 +11,12 @@
 // dropped File objects back with `chrome.webview.postMessageWithAdditionalObjects`;
 // here they turn back into real paths and reach the island as a `file-drag` drop.
 
-use tauri::{AppHandle, Emitter};
+use tauri::{WebviewWindow, Emitter};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2File, ICoreWebView2WebMessageReceivedEventArgs2,
 };
 use webview2_com::{take_pwstr, WebMessageReceivedEventHandler};
 use wv2_core::{Interface, PWSTR};
-
-use crate::island::{self, WINDOW_LABEL};
 
 #[derive(serde::Serialize, Clone)]
 struct FileDrop {
@@ -27,9 +25,8 @@ struct FileDrop {
     paths: Vec<String>,
 }
 
-pub fn install(app: &AppHandle) {
-    let Some(win) = island::window(app) else { return };
-    let handle = app.clone();
+pub fn install(win: &WebviewWindow) {
+    let handle = win.clone();
     let result = win.with_webview(move |webview| unsafe {
         let core = match webview.controller().CoreWebView2() {
             Ok(core) => core,
@@ -56,7 +53,7 @@ pub fn install(app: &AppHandle) {
                 paths.push(take_pwstr(path));
             }
             crate::files::allow_dropped(paths.iter().cloned());
-            let _ = handle.emit_to(WINDOW_LABEL, "file-drag", FileDrop { kind: "drop", paths });
+            let _ = handle.emit_to(handle.label(), "file-drag", FileDrop { kind: "drop", paths });
             Ok(())
         }));
         let mut token = 0i64;

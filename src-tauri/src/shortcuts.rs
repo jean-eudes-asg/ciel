@@ -19,6 +19,7 @@
 //   Ctrl+Alt+A       waiting permission      Ctrl+Alt+S      mute Ciel
 //   Ctrl+Alt+T       open the terminal
 //   Ctrl+Alt+D       Ciel to the desktop, or home again (the Mac's ⌃⌥D)
+//   Ctrl+Alt+P       show or hide the pet
 //   Ctrl+Alt+N       open / close the island (off by default, as on the Mac)
 //
 // ⌃⌥[ and ⌃⌥] became the arrows (brackets are AltGr characters almost
@@ -73,6 +74,7 @@ pub const ACTIONS: &[ActionDef] = &[
     action("clipboardOpen", "Ctrl+Alt+V", false, true),
     // During a call the Notetaker records: Ciel answers the last question put to you (notes/mod.rs).
     action("meetingAnswer", "Ctrl+Alt+K", true, true),
+    action("petToggle", "Ctrl+Alt+P", true, true),
 ];
 
 /// Linux desktops keep these Ctrl+Alt keys for themselves (GNOME and others: a
@@ -110,6 +112,7 @@ pub fn description(id: &str) -> &'static str {
         "nextPill" => n_("Next pill"),
         "prevPill" => n_("Previous pill"),
         "muteToggle" => n_("Mute or unmute Ciel"),
+        "petToggle" => n_("Show or hide the pet"),
         "desktopToggle" => n_("Send Ciel to the desktop"),
         "micToggle" => n_("Mute or unmute every microphone"),
         "clipboardOpen" => n_("Open the clipboard history"),
@@ -703,6 +706,7 @@ mod wayland {
             // Left out of the answer.
             assert_eq!(of(&r, "muteToggle").status, Status::Refused);
             assert_eq!(of(&r, "desktopToggle").status, Status::Refused);
+            assert_eq!(of(&r, "petToggle").status, Status::Refused);
             // Never handed over: untouched.
             assert_eq!(of(&r, "toggleIsland").status, Status::Off);
             assert_eq!(of(&r, "attachFrontWindow").status, Status::NotPorted);
@@ -752,9 +756,9 @@ mod wayland {
 mod tests {
     use super::*;
 
-    const MAC_IDS: [&str; 12] = [
+    const MAC_IDS: [&str; 13] = [
         "toggleIsland", "openChat", "goToAlert", "jumpToTerminal", "attachFrontWindow",
-        "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "clipboardOpen", "meetingAnswer",
+        "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "clipboardOpen", "meetingAnswer", "petToggle",
     ];
 
     fn never(_: &Shortcut) -> Option<String> {
@@ -930,6 +934,7 @@ mod tests {
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "muteToggle"])), Some("muteToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut"])), None);
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "rm -rf"])), None);
+        assert_eq!(from_args(&args(&["ciel", "--shortcut", "petToggle"])), Some("petToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "desktopToggle"])), Some("desktopToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "attachFrontWindow"])), None);
         assert_eq!(from_args(&args(&["ciel"])), None);

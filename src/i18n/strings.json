@@ -13,6 +13,28 @@
   "id"
  ],
  "strings": {
+  "Ciel's window animations": {
+   "zh-Hans": "Ciel 的窗口动画",
+   "hi": "Ciel के विंडो ऐनिमेशन",
+   "es": "Animaciones de ventanas de Ciel",
+   "ar": "حركات النوافذ في Ciel",
+   "fr": "Animations des fenêtres de Ciel",
+   "bn": "Ciel-এর উইন্ডো অ্যানিমেশন",
+   "pt-BR": "Animações de janelas do Ciel",
+   "ru": "Анимация окон Ciel",
+   "id": "Animasi jendela Ciel"
+  },
+  "Windows grow from their dock icons and flow back when minimized or closed.": {
+   "zh-Hans": "窗口从程序坞图标展开，最小化或关闭时流回图标。",
+   "hi": "विंडो डॉक के आइकन से फैलती हैं और छोटी या बंद होने पर वापस उनमें समा जाती हैं।",
+   "es": "Las ventanas se expanden desde sus iconos del dock y vuelven a ellos al minimizarlas o cerrarlas.",
+   "ar": "تتسع النوافذ من أيقوناتها في شريط التطبيقات وتنساب إليها عند تصغيرها أو إغلاقها.",
+   "fr": "Les fenêtres se déploient depuis leur icône dans le dock et y retournent quand on les réduit ou les ferme.",
+   "bn": "উইন্ডোগুলো ডকের আইকন থেকে বড় হয় এবং ছোট বা বন্ধ করলে আবার আইকনে মিশে যায়।",
+   "pt-BR": "As janelas se expandem a partir dos ícones no dock e voltam a eles ao serem minimizadas ou fechadas.",
+   "ru": "Окна разворачиваются из значков на панели и плавно возвращаются в них при сворачивании или закрытии.",
+   "id": "Jendela mengembang dari ikon di dok dan mengalir kembali saat diminimalkan atau ditutup."
+  },
   " is ready.": {
    "zh-Hans": " 已就绪。",
    "hi": " तैयार है।",

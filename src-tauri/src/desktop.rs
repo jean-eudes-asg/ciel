@@ -45,8 +45,8 @@ const TICK_MS: u64 = 16;
 /// the user is typing in each time he flies out; a window created visible
 /// (shown without activation) and only ever moved never is. Same as the
 /// island, which is never re-shown either.
-const PARK: bool = cfg!(windows);
-const PARKED: (f64, f64) = (-32000.0, -32000.0);
+pub(crate) const PARK: bool = cfg!(windows);
+pub(crate) const PARKED: (f64, f64) = (-32000.0, -32000.0);
 
 // ── Pure geometry ─────────────────────────────────────────────────────────────
 
@@ -96,9 +96,13 @@ pub mod logic {
 
     /// Keeps a window of side `size` inside `work`, `margin` from each edge.
     pub fn clamp_origin(origin: (f64, f64), size: f64, work: Rect, margin: f64) -> (f64, f64) {
+        clamp_rect(origin, (size, size), work, margin)
+    }
+
+    pub fn clamp_rect(origin: (f64, f64), size: (f64, f64), work: Rect, margin: f64) -> (f64, f64) {
         (
-            origin.0.max(work.x + margin).min(work.x + work.w - size - margin),
-            origin.1.max(work.y + margin).min(work.y + work.h - size - margin),
+            origin.0.max(work.x + margin).min(work.x + work.w - size.0 - margin),
+            origin.1.max(work.y + margin).min(work.y + work.h - size.1 - margin),
         )
     }
 
@@ -283,7 +287,7 @@ fn body_disc() -> MouseShape {
 pub fn setup(app: &AppHandle) {
     let mut mode = platform::desktop_mode();
     if mode != DesktopMode::Off {
-        match create_window(app, mode) {
+        match floating_window(app, LABEL, SIZE, SIZE) {
             Some(win) if platform::prepare_desktop_window(&win, mode) => {}
             Some(win) => {
                 let _ = win.destroy();
@@ -333,21 +337,22 @@ fn spawn_eyes(app: AppHandle, d: Arc<Desktop>) {
     });
 }
 
-fn page_url(app: &AppHandle) -> WebviewUrl {
+fn page_url(app: &AppHandle, label: &str) -> WebviewUrl {
     #[cfg(dev)]
     if let Some(mut base) = app.config().build.dev_url.clone() {
-        base.set_path("/cloud.html");
+        base.set_path(&format!("/{label}.html"));
         return WebviewUrl::External(base);
     }
     let _ = app;
-    WebviewUrl::App("cloud.html".into())
+    WebviewUrl::App(format!("{label}.html").into())
 }
 
-fn create_window(app: &AppHandle, _mode: DesktopMode) -> Option<WebviewWindow> {
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, page_url(app))
+/// The cloud and the pet both start out hidden and leave the keyboard alone.
+pub(crate) fn floating_window(app: &AppHandle, label: &str, w: f64, h: f64) -> Option<WebviewWindow> {
+    let mut builder = WebviewWindowBuilder::new(app, label, page_url(app, label))
         .additional_browser_args(crate::BROWSER_ARGS)
         .title("Ciel")
-        .inner_size(SIZE, SIZE)
+        .inner_size(w, h)
         // GTK won't size a non-resizable window below its natural size (see
         // island::apply_geometry). Windows would grow resize borders instead.
         .resizable(cfg!(target_os = "linux"))
@@ -361,9 +366,12 @@ fn create_window(app: &AppHandle, _mode: DesktopMode) -> Option<WebviewWindow> {
         .maximizable(false)
         .minimizable(false)
         .closable(false)
-        .disable_drag_drop_handler()
         .focusable(false)
         .visible(PARK);
+    // WebView2 takes native drops itself. Linux gives pet drops to Tauri.
+    if cfg!(windows) || label != crate::pet::LABEL {
+        builder = builder.disable_drag_drop_handler();
+    }
     if PARK {
         builder = builder.position(PARKED.0, PARKED.1);
     }
@@ -377,7 +385,7 @@ fn create_window(app: &AppHandle, _mode: DesktopMode) -> Option<WebviewWindow> {
             Some(win)
         }
         Err(err) => {
-            crate::log::line(format!("desktop Ciel window failed: {err}"));
+            crate::log::line(format!("{label} window failed: {err}"));
             None
         }
     }
@@ -393,22 +401,21 @@ fn displays(app: &AppHandle, d: &Desktop) -> Vec<Display> {
         return vec![Display { frame, work: frame, scale: 1.0 }];
     }
     let Ok(monitors) = app.available_monitors() else { return Vec::new() };
-    monitors
-        .iter()
-        .map(|m| {
-            let (p, s, wa) = (m.position(), m.size(), m.work_area());
-            Display {
-                frame: Rect { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64 },
-                work: Rect {
-                    x: wa.position.x as f64,
-                    y: wa.position.y as f64,
-                    w: wa.size.width as f64,
-                    h: wa.size.height as f64,
-                },
-                scale: m.scale_factor(),
-            }
-        })
-        .collect()
+    monitors.iter().map(display).collect()
+}
+
+pub(crate) fn display(m: &tauri::Monitor) -> Display {
+    let (p, s, wa) = (m.position(), m.size(), m.work_area());
+    Display {
+        frame: Rect { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64 },
+        work: Rect {
+            x: wa.position.x as f64,
+            y: wa.position.y as f64,
+            w: wa.size.width as f64,
+            h: wa.size.height as f64,
+        },
+        scale: m.scale_factor(),
+    }
 }
 
 /// The island's top-centre point and the scale there, in the mode's space.
@@ -417,6 +424,10 @@ fn island_anchor(app: &AppHandle, d: &Desktop) -> Option<(f64, f64, f64)> {
         let (w, _) = d.inner.lock().unwrap().display?;
         return Some((w / 2.0, 0.0, 1.0));
     }
+    screen_anchor(app)
+}
+
+pub(crate) fn screen_anchor(app: &AppHandle) -> Option<(f64, f64, f64)> {
     let win = island::window(app)?;
     let pos = win.outer_position().ok()?;
     let size = win.outer_size().ok()?;
@@ -492,6 +503,9 @@ fn show(app: &AppHandle, d: &Desktop, at: (f64, f64)) {
         if !PARK {
             let _ = win.show();
         }
+        // macOS: the panel keeps its own level, above the floating one this
+        // would set (platform/macos.rs).
+        #[cfg(not(target_os = "macos"))]
         let _ = win.set_always_on_top(true);
     }
     refresh(app, d);
@@ -593,12 +607,9 @@ async fn fly(app: &AppHandle, d: &Desktop, to: (f64, f64), ms: u64, ease: fn(f64
 /// Saves what changed about him in the preferences.
 fn remember(app: &AppHandle, change: impl FnOnce(&mut settings::DesktopCloudPref)) {
     let Some(shared) = app.try_state::<crate::Shared>() else { return };
-    let snapshot = {
-        let mut s = shared.settings.lock().unwrap();
-        change(&mut s.desktop_cloud);
-        s.clone()
-    };
-    if let Err(err) = settings::save(&snapshot) {
+    let mut current = shared.settings.lock().unwrap();
+    change(&mut current.desktop_cloud);
+    if let Err(err) = settings::save(&current) {
         crate::log::line(format!("could not save settings: {err}"));
     }
 }

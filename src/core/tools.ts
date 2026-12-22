@@ -86,6 +86,34 @@ export interface TimerItem {
 
 // ── Controls ──────────────────────────────────────────────────────────────────
 
+export interface StatusItem {
+  id: string;
+  name: string;
+  icon: string | null;
+  menu: boolean;
+  symbolic: boolean;
+}
+
+export interface StatusEntry {
+  id: number;
+  label: string;
+  enabled: boolean;
+  checked: boolean;
+  submenu: boolean;
+}
+
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  connected: boolean;
+  battery: number | null;
+}
+
+export interface BluetoothState {
+  powered: boolean;
+  devices: BluetoothDevice[];
+}
+
 export interface Controls {
   volume: number | null;
   muted: boolean | null;

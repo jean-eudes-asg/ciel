@@ -179,20 +179,25 @@ fn wake_name(app: &AppHandle) -> String {
     crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.wake_name.clone()).unwrap_or_default()
 }
 
-fn run(app: AppHandle, stop: Arc<AtomicBool>) {
-    let mic = crate::flow::get(&app).map(|f| f.store.lock().unwrap().prefs.mic.clone()).unwrap_or_default();
+fn open_mic(app: &AppHandle) -> Result<(audio::Capture, mpsc::Receiver<Vec<f32>>), String> {
+    let mic = crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.mic.clone()).unwrap_or_default();
     let (tx, rx) = mpsc::channel::<Vec<f32>>();
     let capture = audio::Capture::start(audio::Source::Mic(if mic.is_empty() { None } else { Some(mic) }), move |s| {
         let _ = tx.send(s.to_vec());
-    });
-    let mut capture = match capture {
-        Ok(c) => c,
+    })?;
+    Ok((capture, rx))
+}
+
+fn run(app: AppHandle, stop: Arc<AtomicBool>) {
+    let (mut capture, mut rx) = match open_mic(&app) {
+        Ok(opened) => opened,
         Err(err) => {
             crate::log::line(format!("voice: microphone: {err}"));
             *RUNNING.lock().unwrap() = None;
             return;
         }
     };
+    let mut reopening = false;
     let mut vad = wake::Vad::default();
     let mut mode = Mode::Wake;
     let mut brain = brain::Brain::default();
@@ -201,7 +206,30 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
         let chunk = match rx.recv_timeout(Duration::from_millis(300)) {
             Ok(c) => Some(c),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            // The sound server went away (restarted, or the computer woke
+            // from sleep) and the microphone with it: it is opened again
+            // every few seconds, and what waits to be said is still said.
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if !reopening {
+                    crate::log::line("voice: the microphone went away");
+                    reopening = true;
+                }
+                for _ in 0..30 {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Ok((c, r)) = open_mic(&app) {
+                    (capture, rx) = (c, r);
+                    reopening = false;
+                    crate::log::line("voice: the microphone is back");
+                }
+                None
+            }
         };
         let now = Instant::now();
         // The pill's last answer goes away after a while.
@@ -442,6 +470,22 @@ fn speak(app: &AppHandle, text: &str) {
     }
 }
 
+/// A recording played on this computer's speakers by the island, as Ciel's
+/// answers are: the voice brief when it is to be heard here (brief/). Waits
+/// until it has played, `seconds` and a little more at most.
+#[cfg(feature = "personal")]
+pub fn play_recording(app: &AppHandle, audio: &[u8], mime: &'static str, seconds: f64, label: &str) {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = mpsc::channel();
+    pending().lock().unwrap().insert(id, tx);
+    let say = Say { id, text: label.into(), lang: None, audio: Some(base64(audio)), mime, gender: "female".into() };
+    let _ = app.emit_to(pill::LABEL, "voice-say", say);
+    let _ = app.emit("voice-speaking", true);
+    let _ = rx.recv_timeout(Duration::from_secs_f64(seconds.max(1.0)) + Duration::from_secs(5));
+    let _ = app.emit("voice-speaking", false);
+    pending().lock().unwrap().remove(&id);
+}
+
 /// One piece to the pill, and the wait until it is said.
 fn say_piece(app: &AppHandle, text: &str, made: Made, gender: &str) {
     let words = crate::flow::text::word_count(text) as u64;
@@ -573,6 +617,12 @@ pub async fn voice_say_native(text: String, lang: Option<String>) -> bool {
         {
             let _ = (text, lang);
             false
+        }
+        // macOS always has `say`, in the system's default voice.
+        #[cfg(target_os = "macos")]
+        {
+            let _ = lang;
+            std::process::Command::new("/usr/bin/say").arg("--").arg(&text).status().is_ok_and(|s| s.success())
         }
     })
     .await
@@ -961,6 +1011,12 @@ fn open_app(name: &str) -> (String, bool) {
         }
         None => (format!("No app named {name} on this computer."), false),
     }
+}
+
+/// macOS: not yet; « OK Ciel » says no app by that name.
+#[cfg(target_os = "macos")]
+fn find_app(_wanted: &str) -> Option<(String, Box<dyn FnOnce()>)> {
+    None
 }
 
 #[cfg(windows)]

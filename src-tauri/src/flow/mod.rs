@@ -22,6 +22,9 @@ pub mod os;
 #[cfg(target_os = "linux")]
 #[path = "os_linux.rs"]
 pub mod os;
+#[cfg(target_os = "macos")]
+#[path = "os_macos.rs"]
+pub mod os;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 
@@ -109,6 +112,12 @@ fn is_terminal(id: &str) -> bool {
     #[cfg(windows)]
     {
         // Windows Terminal, conhost and the rest paste with Ctrl+V.
+        let _ = id;
+        false
+    }
+    // macOS terminals paste with Cmd+V like everything else.
+    #[cfg(target_os = "macos")]
+    {
         let _ = id;
         false
     }
@@ -657,13 +666,13 @@ pub fn flow_paste_again(app: AppHandle, flow: State<Arc<Flow>>) {
 }
 
 #[tauri::command]
-pub fn flow_models_download(app: AppHandle) {
-    speech::download(app);
+pub fn flow_models_download(app: AppHandle, speakers: Option<bool>) {
+    speech::start_download(app, if speakers == Some(true) { &speech::DIARIZER } else { &speech::PARAKEET });
 }
 
 #[tauri::command]
-pub fn flow_models_remove(app: AppHandle) {
-    speech::remove(&app);
+pub fn flow_models_remove(app: AppHandle, speakers: Option<bool>) {
+    speech::remove(&app, if speakers == Some(true) { &speech::DIARIZER } else { &speech::PARAKEET });
 }
 
 // ── The pill's page ───────────────────────────────────────────────────────────

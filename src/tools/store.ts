@@ -41,6 +41,9 @@ class ToolStore {
   start() {
     if (this.started) return;
     this.started = true;
+    void onEvent("shelf-changed", () => {
+      if (this.tab === "shelf" && State.view === "tools") void this.refreshShelf();
+    });
     void onEvent<ClipState>("clipboard", (s) => {
       this.clip = s;
       State.notify();

@@ -1,0 +1,21 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pet {
+  position: absolute;
+  touch-action: none;
+  cursor: grab;
+}
+
+#pet:active { cursor: grabbing; }
+#pet.small { cursor: pointer; }
+#pet canvas { position: absolute; pointer-events: none; }
+#pet section {
+  position: absolute;
+}

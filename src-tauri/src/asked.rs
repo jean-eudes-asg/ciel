@@ -96,9 +96,11 @@ pub fn askable(payload: &Value) -> Option<String> {
     })
 }
 
-/// The question, as it is said or written.
-pub fn line(agent: &str, project: &str, what: &str) -> String {
-    if project.is_empty() {
+/// The spoken question may name the chat. On Discord it names the project.
+pub fn line(agent: &str, project: &str, title: &str, what: &str) -> String {
+    if !title.is_empty() {
+        tf("{agent} asks, in \"{title}\": {what}. Allow it?", &[("agent", agent), ("title", title), ("what", what)])
+    } else if project.is_empty() {
         tf("{agent} asks: {what}. Allow it?", &[("agent", agent), ("what", what)])
     } else {
         tf("{agent} asks, in {project}: {what}. Allow it?", &[("agent", agent), ("project", project), ("what", what)])
@@ -343,8 +345,9 @@ mod tests {
         assert_eq!(ask("ExitPlanMode", json!({})), None);
         assert_eq!(ask("Bash", json!({ "command": "  " })), None);
         assert_eq!(askable(&json!({ "tool_name": "Bash", "tool_input": { "command": "ls" }, "ciel_agent": "ciel" })), None);
-        assert_eq!(line("Codex", "site", "run ls"), "Codex asks, in site: run ls. Allow it?");
-        assert_eq!(line("Codex", "", "run ls"), "Codex asks: run ls. Allow it?");
+        assert_eq!(line("Codex", "site", "", "run ls"), "Codex asks, in site: run ls. Allow it?");
+        assert_eq!(line("Codex", "", "", "run ls"), "Codex asks: run ls. Allow it?");
+        assert_eq!(line("Claude Code", "site", "Release", "run ls"), "Claude Code asks, in \"Release\": run ls. Allow it?");
     }
 
     #[test]

@@ -13,7 +13,7 @@
 // its menu (Rust's too); dragged, it moves among the pins, or is pinned.
 
 import {
-  CREW_MAX, EMPTY_SNAPSHOT, NO_SYSTEM, agentsLine, crewNow, dockLyric, dropIndex, hour12, magnifyLayout, magnifyScale, playedAt, volumeLevel,
+  CREW_MAX, EMPTY_SNAPSHOT, NO_SYSTEM, agentsLine, crewNow, dockLyric, pinDropIndex, sweepMagnifyAmount, hour12, magnifyLayout, magnifyScale, playedAt, volumeLevel,
   type DockApp, type DockPanel, type DockPlaying, type DockPrefs, type DockSnapshot, type DockSource, type DockState, type MagnifyItem, type SystemIcons,
 } from "../core/dock";
 import type { Settings } from "../core/state";
@@ -55,6 +55,8 @@ export interface DockBar {
   root: HTMLElement;
   /** The bar at rest, whose width the window takes. */
   el: HTMLElement;
+  landed(id: string): void;
+  iconRects(): Record<string, [number, number, number, number]>;
   setState(s: DockState): void;
   /** The sound, the network and the battery, changed. */
   setSystem(s: SystemIcons): void;
@@ -126,6 +128,7 @@ export function buildDockBar(actions: DockActions): DockBar {
   let clockFormat: Settings["clockFormat"] = "auto";
   let look: DockLook = { magnify: true, taskView: true, widgets: false };
 
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const bg = h("div", { class: "bg" });
 
   const start = h("button", { class: "hit start mag", onclick: () => actions.start() }, icon(ICONS.apps, 18));
@@ -158,7 +161,6 @@ export function buildDockBar(actions: DockActions): DockBar {
 
   const apps = h("div", { class: "apps" });
   const appsSep = h("div", { class: "sep" });
-  const drop = h("div", { class: "drop", hidden: true });
 
   const mediaCover = h("span", { class: "cover" }, svg(ICONS.musicNote, 13));
   const mediaTitle = h("span", { class: "main" });
@@ -180,9 +182,18 @@ export function buildDockBar(actions: DockActions): DockBar {
   const tray = h("button", { class: "hit tray", onclick: () => actions.taskbar() }, svg(ICONS.chevronUp, 14, { stroke: 2 }));
 
   const system = h("button", { class: "hit system", onclick: () => actions.panel("quickSettings") });
+  let volumeTimer = 0;
   system.addEventListener("wheel", (e) => {
     e.preventDefault();
-    if (e.deltaY !== 0) actions.volume(e.deltaY < 0 ? 1 : -1);
+    if (!e.deltaY) return;
+    pointedAt = system;
+    window.clearTimeout(volumeTimer);
+    volumeTimer = window.setTimeout(() => {
+      volumeTimer = 0;
+      placeLabel();
+    }, 1000);
+    placeLabel();
+    actions.volume(e.deltaY < 0 ? 1 : -1);
   }, { passive: false });
 
   const clockDate = h("span", { class: "date" });
@@ -192,7 +203,7 @@ export function buildDockBar(actions: DockActions): DockBar {
   const desktop = h("button", { class: "hit desktop", onclick: () => actions.panel("desktop") }, icon(ICONS.desktop, 15));
 
   const el = h("div", { class: "bar" },
-    bg, start, taskView, widgets, agents, h("div", { class: "sep" }), apps, appsSep, media, tray, system, clock, desktop, drop);
+    bg, start, taskView, widgets, agents, h("div", { class: "sep" }), apps, appsSep, media, tray, system, clock, desktop);
   // Faded in and out (dock.css), never moved by a transition: it keeps up with the icons growing.
   const label = h("div", { class: "label" });
   const root = h("div", { class: GNOME ? "dock gnome" : "dock" }, label, el);
@@ -241,7 +252,6 @@ export function buildDockBar(actions: DockActions): DockBar {
     // Near the limit it says so the dock's way: drawn over, not in colour.
     gauge.classList.toggle("high", (used ?? 0) >= 80);
     agents.classList.toggle("asking", line.kind === "asking");
-    agents.classList.toggle("working", line.kind === "working");
     // Ciel alone grows; with words beside him the tile doesn't.
     agents.classList.toggle("quiet", line.kind !== "asking");
     agents.classList.toggle("mag", line.kind !== "asking");
@@ -280,8 +290,9 @@ export function buildDockBar(actions: DockActions): DockBar {
     window.clearTimeout(goneTimer);
     mediaGone.hidden = !(p.duration > 0);
     if (mediaGone.hidden) return;
-    mediaGone.style.transform = `scaleX(${playedAt(p, Date.now()) / p.duration})`;
-    if (p.playing && seen()) goneTimer = window.setTimeout(() => runGone(p), 1000);
+    const position = playedAt(p, Date.now());
+    mediaGone.style.transform = `scaleX(${position / p.duration})`;
+    if (p.playing && position < p.duration && seen()) goneTimer = window.setTimeout(() => runGone(p), 1000);
   }
 
   /** The line sung now, in place of the artist, until the next one is due. */
@@ -344,6 +355,10 @@ export function buildDockBar(actions: DockActions): DockBar {
         return;
       }
       endPreview();
+      const app = buttons.get(id)?.app;
+      if (app?.pinned && app.windows === 0 && !reducedMotion.matches) {
+        b.firstElementChild?.animate([{ scale: "1" }, { scale: "1.08 .78" }, { scale: "1" }], 230);
+      }
       actions.open(id, false);
     });
     // A middle click starts another window, as on the taskbar.
@@ -371,7 +386,7 @@ export function buildDockBar(actions: DockActions): DockBar {
       b.addEventListener("animationend", () => b.classList.remove("born"), { once: true });
     }
     const { b } = kept;
-    const windowsChanged = kept.app.windows !== app.windows;
+    const previousWindows = kept.app.windows;
     kept.app = app;
     const face = `${app.icon ?? ""}|${app.name}`;
     if (face !== kept.face) {
@@ -385,9 +400,12 @@ export function buildDockBar(actions: DockActions): DockBar {
     b.classList.toggle("attention", app.attention);
     b.classList.toggle("pinned", app.pinned);
     const dot = b.querySelector(".dot");
-    if (app.windows > 0 && !dot) b.append(h("span", { class: "dot" }));
-    else if (app.windows === 0) dot?.remove();
-    if (windowsChanged && previewFor === app.id) askPreview(app.id);
+    if (app.windows > 0 && !dot) {
+      const opened = h("span", { class: "dot" });
+      b.append(opened);
+      if (previousWindows === 0 && !reducedMotion.matches) opened.animate([{ scale: "0" }, { scale: "1" }], 250);
+    } else if (app.windows === 0) dot?.remove();
+    if (previousWindows !== app.windows && previewFor === app.id) askPreview(app.id);
     return b;
   }
 
@@ -401,7 +419,18 @@ export function buildDockBar(actions: DockActions): DockBar {
     }
     // Moved only when the order changed: a button put back loses its transition.
     const same = row.length === apps.children.length && row.every((b, i) => apps.children[i] === b);
-    if (!same) apps.replaceChildren(...row);
+    if (!same) {
+      if (press) finishDrag(false);
+      // A quick native reply can arrive while the pins are still sliding.
+      const moving = slotTimer && !reducedMotion.matches
+        ? row.map(b => b.offsetLeft + (parseFloat(getComputedStyle(b).translate) || 0)) : null;
+      clearSlots();
+      apps.replaceChildren(...row);
+      moving?.forEach((left, i) => {
+        const dx = left - row[i].offsetLeft;
+        if (dx) row[i].animate([{ translate: `${dx}px` }, { translate: "0px" }], { duration: 160, easing: "ease-out" });
+      });
+    }
     appsSep.hidden = state.apps.length === 0;
     tray.hidden = !state.taskbarHidden;
     paintSystem();
@@ -453,6 +482,8 @@ export function buildDockBar(actions: DockActions): DockBar {
 
   const grow = new Spring(0, GROW_RESPONSE, GROW_DAMPING);
   let pointerX = 0;
+  let lastMove = 0;
+  let sweep = 1;
   let frame = 0;
   let lastTime = 0;
   let hovered = false;
@@ -464,7 +495,7 @@ export function buildDockBar(actions: DockActions): DockBar {
   function items(): HTMLElement[] {
     const out: HTMLElement[] = [];
     for (const child of Array.from(el.children) as HTMLElement[]) {
-      if (child === bg || child === drop) continue;
+      if (child === bg) continue;
       if (child === apps) out.push(...(Array.from(apps.children) as HTMLElement[]));
       else out.push(child);
     }
@@ -474,7 +505,7 @@ export function buildDockBar(actions: DockActions): DockBar {
 
   function apply() {
     const list = items();
-    const amount = look.magnify && !dragging ? Math.max(0, grow.value) : 0;
+    const amount = look.magnify && !dragging && !slotTimer ? Math.max(0, grow.value) : 0;
     if (amount <= 0.001) {
       for (const it of list) if (it !== dragged) it.style.transform = "";
       bg.style.left = bg.style.right = "";
@@ -484,7 +515,10 @@ export function buildDockBar(actions: DockActions): DockBar {
     const laid: MagnifyItem[] = list.map((it) => {
       const centre = it.offsetLeft + it.offsetWidth / 2;
       const s = it.classList.contains("mag") ? magnifyScale(pointerX - centre) : 1;
-      return { left: it.offsetLeft, width: it.offsetWidth, scale: 1 + (s - 1) * amount };
+      // The tile under the pointer keeps its full size during a sweep.
+      const outside = Math.max(0, Math.abs(pointerX - centre) - it.offsetWidth / 2);
+      const weight = 1 - (1 - sweep) * Math.min(1, outside / it.offsetWidth);
+      return { left: it.offsetLeft, width: it.offsetWidth, scale: 1 + (s - 1) * amount * weight };
     });
     const { shifts, growLeft, growRight } = magnifyLayout(laid, pointerX);
     list.forEach((it, i) => {
@@ -502,8 +536,9 @@ export function buildDockBar(actions: DockActions): DockBar {
     lastTime = time;
     grow.step(dt / 1000);
     if (grow.settled) grow.set(grow.target);
+    if (sweep < 1 && time - lastMove > 32) sweep = Math.min(1, sweep + dt / 100);
     apply();
-    if (grow.value !== grow.target) {
+    if (grow.value !== grow.target || sweep < 1) {
       frame = requestAnimationFrame(step);
       return;
     }
@@ -526,7 +561,11 @@ export function buildDockBar(actions: DockActions): DockBar {
       label.classList.remove("on");
       return;
     }
-    if (label.textContent !== text) label.textContent = text;
+    const volume = pointedAt === system && volumeTimer ? state.system.volume : null;
+    label.classList.toggle("volume", volume !== null);
+    const value = volume === null ? text : `${Math.round(volume * 100)}%`;
+    if (label.textContent !== value) label.textContent = value;
+    if (volume !== null) label.style.setProperty("--volume", String(volume));
     label.classList.add("on");
     const r = pointedAt.getBoundingClientRect();
     const box = root.getBoundingClientRect();
@@ -544,6 +583,8 @@ export function buildDockBar(actions: DockActions): DockBar {
   });
   el.addEventListener("pointerenter", () => {
     hovered = true;
+    lastMove = 0;
+    sweep = 1;
     if (!roomTakesClicks) {
       roomTakesClicks = true;
       actions.hover(true);
@@ -552,10 +593,15 @@ export function buildDockBar(actions: DockActions): DockBar {
     kick();
   });
   el.addEventListener("pointermove", (e) => {
-    pointerX = e.clientX - el.getBoundingClientRect().left;
+    const x = e.clientX - el.getBoundingClientRect().left;
+    const now = performance.now();
+    if (lastMove && !dragging && look.magnify) {
+      sweep = sweepMagnifyAmount(Math.abs(x - pointerX) / Math.max(1, now - lastMove));
+    }
+    lastMove = now;
+    pointerX = x;
     const over = (e.target as Element).closest(".bar > *, .apps > *");
     pointedAt = over && labels.has(over) ? over : null;
-    if (dragging) dragTo(e);
     kick();
   });
   el.addEventListener("pointerleave", () => {
@@ -585,65 +631,73 @@ export function buildDockBar(actions: DockActions): DockBar {
   let dropAt = -1;
 
   function pressed(e: PointerEvent, id: string, b: HTMLButtonElement) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || press) return;
     press = { id, b, x: e.clientX, y: e.clientY, pointer: e.pointerId };
   }
 
-  /** The pins' middles at rest (bar's pixels), the dragged one left out. */
-  function pinCentres(): number[] {
-    return state.apps
-      .filter((a) => a.pinned && a.id !== press?.id)
-      .map((a) => buttons.get(a.id)!.b)
-      .map((b) => b.offsetLeft + b.offsetWidth / 2);
+  let slotTimer = 0;
+
+  function clearSlots() {
+    window.clearTimeout(slotTimer);
+    slotTimer = 0;
+    el.classList.remove("moving-pins");
+    for (const { b } of buttons.values()) b.style.translate = "";
   }
 
   function dragTo(e: PointerEvent) {
     if (!press || !dragged) return;
-    dragged.style.transform = `translateX(${(e.clientX - press.x).toFixed(1)}px)`;
-    const centres = pinCentres();
-    const app = buttons.get(press.id)?.app;
-    const pins = state.apps.filter((a) => a.pinned && a.id !== press!.id).map((a) => buttons.get(a.id)!.b);
-    const last = pins[pins.length - 1];
-    // An app not pinned is pinned only when dropped among the pins.
-    const inPins = app?.pinned || !last || pointerX <= last.offsetLeft + last.offsetWidth + 20;
-    dropAt = inPins ? dropIndex(centres, pointerX) : -1;
-    drop.hidden = dropAt < 0;
-    if (dropAt >= 0) {
-      const x = dropAt < pins.length ? pins[dropAt].offsetLeft - 2 : last ? last.offsetLeft + last.offsetWidth + 1 : apps.offsetLeft;
-      drop.style.left = `${x}px`;
-    }
+    const row = state.apps.map(a => buttons.get(a.id)!.b);
+    const from = row.indexOf(press.b);
+    const x = e.clientX - el.getBoundingClientRect().left;
+    const centres = row.map(b => b.offsetLeft + b.offsetWidth / 2);
+    dropAt = pinDropIndex(centres, from, state.apps.filter(a => a.pinned).length, x, dragged.offsetWidth);
+    const to = dropAt < 0 ? from : dropAt;
+    row.forEach((b, i) => {
+      if (i === from) return;
+      const slot = i >= to && i < from ? i + 1 : i > from && i <= to ? i - 1 : i;
+      b.style.translate = `${row[slot].offsetLeft - b.offsetLeft}px`;
+    });
+    dragged.style.translate = `${e.clientX - press.x}px`;
   }
 
   window.addEventListener("pointermove", (e) => {
-    if (!press || dragging || e.pointerId !== press.pointer) return;
-    if (Math.abs(e.clientX - press.x) < DRAG_PX && Math.abs(e.clientY - press.y) < DRAG_PX) return;
-    dragging = true;
-    dragged = press.b;
-    dragged.classList.add("dragging");
-    dragged.setPointerCapture(press.pointer);
-    endPreview();
-    apply();
+    if (!press || e.pointerId !== press.pointer) return;
+    if (!dragging) {
+      if (Math.abs(e.clientX - press.x) < DRAG_PX && Math.abs(e.clientY - press.y) < DRAG_PX) return;
+      clearSlots();
+      dragging = true;
+      dragged = press.b;
+      dragged.style.transform = "";
+      dragged.classList.add("dragging");
+      el.classList.add("moving-pins");
+      dragged.setPointerCapture(press.pointer);
+      endPreview();
+      apply();
+    }
     dragTo(e);
   });
 
-  window.addEventListener("pointerup", (e) => {
-    if (!press || e.pointerId !== press.pointer) return;
+  function finishDrag(commit: boolean) {
     const was = press;
     press = null;
-    if (!dragging) return;
+    if (!was || !dragging) return;
     dragging = false;
-    swallowClick = true;
-    // A click that the drag swallowed comes right after: none might.
-    window.setTimeout(() => (swallowClick = false), 0);
-    drop.hidden = true;
-    dragged?.classList.remove("dragging");
-    if (dragged) dragged.style.transform = "";
     dragged = null;
-    const app = buttons.get(was.id)?.app;
-    if (app && dropAt >= 0) {
-      const pins = state.apps.filter((a) => a.pinned);
-      const now = pins.findIndex((a) => a.id === was.id);
-      if (now !== dropAt) actions.pinMove(was.id, dropAt);
+    was.b.classList.remove("dragging");
+    swallowClick = true;
+    window.setTimeout(() => (swallowClick = false), 0);
+    if (was.b.hasPointerCapture(was.pointer)) was.b.releasePointerCapture(was.pointer);
+    if (commit && dropAt >= 0) {
+      const slot = apps.children[dropAt] as HTMLElement;
+      was.b.style.translate = `${slot.offsetLeft - was.b.offsetLeft}px`;
+      // The native row confirms the move. A refused pin returns to its place.
+      slotTimer = window.setTimeout(() => {
+        clearSlots();
+        kick();
+      }, 650);
+      if (!state.apps[dropAt].pinned || state.apps[dropAt].id !== was.id) actions.pinMove(was.id, dropAt);
+    } else {
+      clearSlots();
     }
     dropAt = -1;
     if (!el.matches(":hover")) {
@@ -651,6 +705,15 @@ export function buildDockBar(actions: DockActions): DockBar {
       grow.target = 0;
     }
     kick();
+  }
+
+  window.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== press?.pointer) return;
+    if (dragging) dragTo(e);
+    finishDrag(true);
+  });
+  window.addEventListener("pointercancel", (e) => {
+    if (e.pointerId === press?.pointer) finishDrag(false);
   });
 
   // ── The rest ───────────────────────────────────────────────────────────────
@@ -690,6 +753,29 @@ export function buildDockBar(actions: DockActions): DockBar {
   return {
     root,
     el,
+    landed(id) {
+      const face = buttons.get(id)?.b.firstElementChild;
+      if (!face || reducedMotion.matches) return;
+      const dip = new Spring(0, 0.22, 0.48);
+      dip.velocity = 140;
+      const frames: Keyframe[] = [];
+      do {
+        frames.push({ translate: `0 ${dip.value}px`, scale: `${1 + dip.value * 0.022} ${1 - dip.value * 0.035}` });
+        dip.step(1 / 120);
+      } while (!dip.settled);
+      frames.push({ translate: "0 0", scale: "1" });
+      face.animate(frames, (frames.length - 1) * 1000 / 120);
+    },
+    iconRects() {
+      const rects: Record<string, [number, number, number, number]> = Object.create(null);
+      for (const [id, { b }] of buttons) {
+        const face = b.firstElementChild as HTMLElement;
+        // Layout offsets ignore magnification, dragging, and the launch squeeze.
+        rects[id] = [el.offsetLeft + b.offsetLeft + face.offsetLeft,
+          el.offsetTop + b.offsetTop + face.offsetTop, face.offsetWidth, face.offsetHeight];
+      }
+      return rects;
+    },
     setState(s) {
       const shown = state.shown;
       state = s;

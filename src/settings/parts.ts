@@ -14,3 +14,14 @@ export function renderDiff(text: string): HTMLElement {
   }
   return box;
 }
+
+export function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const el = h("button", { class: on ? "switch on" : "switch", "aria-pressed": String(on) });
+  el.addEventListener("click", () => {
+    const next = !el.classList.contains("on");
+    el.classList.toggle("on", next);
+    el.setAttribute("aria-pressed", String(next));
+    onChange(next);
+  });
+  return el;
+}

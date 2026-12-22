@@ -41,7 +41,7 @@ export type BotStateName =
   | "sleeping"
   | "dizzy";
 
-export type BotEmoteName = "love" | "surprised" | "proud" | "wink" | "yawn" | "happy" | "annoyed";
+export type BotEmoteName = "love" | "surprised" | "proud" | "wink" | "yawn" | "happy" | "annoyed" | "squint";
 
 export type AgentLayoutMode = "none" | "grid" | "pills" | "column";
 
@@ -139,6 +139,11 @@ export function inboxHeight(want: number, screenH: number): number {
 }
 
 /** The island's window: the panel, or taller while the island needs it (a long list). */
+// Room kept above a pet for a notification card (three lines of title and of
+// body), so a card coming or going neither moves nor resizes the pet's window:
+// on XWayland either one makes it flash.
+export const NOTE_ROOM = 170;
+
 export function panelHeightFor(islandH: number): number {
   return Math.max(PANEL_H, Math.ceil(islandH) + 8);
 }

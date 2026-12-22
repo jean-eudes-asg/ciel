@@ -56,3 +56,9 @@ export function withPillColor(
   else delete next[id];
   return next;
 }
+
+export function hexToRGB(hex: string): readonly [number, number, number] {
+  const h = hex.replace("#", "");
+  const v = parseInt(h, 16);
+  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+}
