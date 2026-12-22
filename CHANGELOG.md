@@ -17,6 +17,8 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   to draw, and the clipboard countdown, the small agent clouds and the
   island's views stop updating while the island is folded. By @mohsenkhashei
   (#14).
+- OS Statusbar is now part of Controls: the tray icons share a row with your
+  apps, and the date and notification count sit at the top.
 
 ## [0.6.0] - 2026-12-21
 

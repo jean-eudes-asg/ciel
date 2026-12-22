@@ -119,7 +119,7 @@ function stack(padLeft: number, padRight: number, ...children: Node[]): HTMLElem
 // ── Header ────────────────────────────────────────────────────────────────────
 
 /** The header's icons after home, the most important first. */
-const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "statusbar", "controls"];
+const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "controls"];
 
 function cielFace() {
   // Fit Ciel and the round ends of the stroke inside the icons' 24-unit box.

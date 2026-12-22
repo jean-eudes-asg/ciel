@@ -5731,14 +5731,13 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   color: var(--red-text);
 }
 
-/* The OS tab shares the system controls. Its app row opens native tray menus. */
+/* Controls' first row: the user's apps, then the tray icons, which open native menus. */
 .os-head, .os-strip, .os-bell {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.os-head strong { white-space: nowrap; font: 700 13px var(--font); color: var(--ink); }
 .os-date, .os-bell {
   color: var(--ink-3);
   background: rgb(var(--fg) / .06);
@@ -5752,9 +5751,11 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 .os-date { overflow: hidden; text-overflow: ellipsis; }
 .os-date:hover, .os-bell:hover { color: var(--ink); background: rgb(var(--fg) / .13); }
 .os-tray { min-height: 0; color: var(--dim); font: 500 12px var(--font); }
-.os-strip[hidden] { display: none; }
-.os-strip .ctl-apps {
-  flex: 1;
+.os-strip [hidden] { display: none; }
+.os-strip > .ctl-apps:first-child { flex: 1; }
+.os-strip .os-icons {
+  flex: 0 1 auto;
+  margin-left: auto;
   align-items: center;
   gap: 5px;
   min-height: 38px;
@@ -5763,9 +5764,9 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   background: rgb(var(--fg) / .055);
   scrollbar-width: thin;
 }
-.os-strip .ctl-app img { width: 22px; height: 22px; border-radius: 4px; background: transparent; }
-.os-strip .ctl-app img.symbolic { filter: brightness(0) invert(.92); }
-:root[data-theme="white"] .os-strip .ctl-app img.symbolic { filter: brightness(0) invert(.15); }
+.os-strip .os-icons .ctl-app img { width: 22px; height: 22px; border-radius: 4px; background: transparent; }
+.os-strip .os-icons .ctl-app img.symbolic { filter: brightness(0) invert(.92); }
+:root[data-theme="white"] .os-strip .os-icons .ctl-app img.symbolic { filter: brightness(0) invert(.15); }
 .os-tray.expanded { display: flex; flex-direction: column; gap: 6px; }
 .os-tray.expanded ~ * { display: none; }
 .os-tray .ctl-row:disabled { opacity: .5; cursor: default; }
