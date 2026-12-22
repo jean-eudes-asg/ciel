@@ -12,7 +12,7 @@ test("the changelog links the pet guide and explains how to take a pet out", () 
   const log = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
   const release = log.split(/^## /m).find(entry => entry.includes("Pet of the day"));
   assert.ok(release?.includes("Ctrl+Alt+P"));
-  assert.ok(release.includes("[Adding a pet](docs/pets.md)"));
+  assert.match(release, /\[Adding a pet\]\([^)]*docs\/pets\.md\)/);
 });
 
 test("the pet guide covers the frame, cleanup, shared controls and drawing helpers", () => {

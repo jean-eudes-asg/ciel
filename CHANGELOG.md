@@ -2,7 +2,7 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.6.1] - 2026-12-22
 
 ### Added
 
@@ -15,8 +15,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   wander across your screens and sit on the dock. Click it to open its own
   panel with Agents, Music, Clipboard and Shelf. You can approve requests
   and answer questions right there.
-- Want to draw your own? See [Adding a pet](docs/pets.md) for the shared
-  controls and drawing helpers.
+- Want to draw your own? See
+  [Adding a pet](https://github.com/jean-eudes-asg/ciel/blob/main/docs/pets.md)
+  for the shared controls and drawing helpers.
 - Pin your pet with the hairpin on its corner: it stays where it is, doesn't
   wander, can't be dragged or thrown and stays pinned after a restart. Near
   the top of a screen, notifications show below a pinned pet. By
@@ -30,6 +31,10 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   (#14).
 - OS Statusbar is now part of Controls: the tray icons share a row with your
   apps, and the date and notification count sit at the top.
+- Ciel does less work while idle: the screensaver stops checking while it is
+  off, the System card finds your disks only once it starts sampling, and the
+  wallpaper preview in Settings stops drawing when you leave the page. By
+  @bernard-As (#7, #8).
 
 ## [0.6.0] - 2026-12-21
 
@@ -853,6 +858,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.6.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.0
 [0.5.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.2
 [0.5.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.1
