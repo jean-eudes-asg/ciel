@@ -5205,6 +5205,15 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 /* Clipboard. */
 
+html[data-dir="rtl"] :is(.tool-clipboard, .tool-shelf) {
+  direction: rtl;
+}
+
+:is(.tool-clipboard, .tool-shelf) :is(button, .clip-row):focus-visible {
+  outline: 2px solid var(--sky-text);
+  outline-offset: -2px;
+}
+
 .clip-on {
   flex: 1 1 auto;
   min-height: 0;
@@ -5215,16 +5224,33 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 .clip-row {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 6px 6px 6px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  padding-inline-end: 6px;
   border-radius: 12px;
-  cursor: pointer;
   transition: background 0.15s ease;
 }
 
-.clip-row:hover {
+.clip-paste {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+
+.clip-paste:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.clip-row:is(:hover, :focus-within) {
   background: rgb(var(--fg) / 0.055);
 }
 
@@ -5286,7 +5312,16 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   overflow: hidden;
   white-space: nowrap;
   font: 500 10.5px var(--font);
-  color: var(--dim-3);
+  color: var(--dim);
+}
+
+.clip-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip-meta .clip-expires {
+  flex: none;
 }
 
 .clip-host {
@@ -5302,29 +5337,32 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   display: none;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 3px;
+  grid-column: 1 / -1;
+  padding-inline-start: 48px;
+  padding-bottom: 6px;
 }
 
-.clip-row:hover .clip-tricks:not(:empty) {
+.clip-row:is(:hover, :focus-within) .clip-tricks:not(:empty) {
   display: flex;
 }
 
 .clip-actions {
-  flex: 0 0 auto;
+  margin-top: 7px;
   display: flex;
   gap: 4px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
 
-.clip-row:hover .clip-actions {
+.clip-row:is(:hover, :focus-within) .clip-actions {
   opacity: 1;
 }
 
 .clip-pin-mark {
+  pointer-events: none;
   position: absolute;
   top: 4px;
-  left: 4px;
+  inset-inline-start: 4px;
   width: 13px;
   height: 13px;
   display: grid;
@@ -5341,7 +5379,7 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 6px;
   scrollbar-width: none;
   align-content: start;
@@ -5353,19 +5391,36 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 .shelf-tile {
   position: relative;
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.shelf-pick {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 6px 4px 5px;
-  border-radius: 12px;
-  border: 1px solid transparent;
+  width: 100%;
+  padding: 6px 5px;
+  border-radius: inherit;
+  border: 0;
+  background: transparent;
   cursor: grab;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.shelf-tile:hover {
+.shelf-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.shelf-tile:is(:hover, :focus-within) {
   background: rgb(var(--fg) / 0.05);
+}
+
+.shelf-tile:is(:hover, :focus-within) .shelf-pick {
+  padding-inline-end: 26px;
 }
 
 .shelf-tile.picked {
@@ -5373,7 +5428,7 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   border-color: rgba(127, 180, 234, 0.45);
 }
 
-.shelf-tile:active {
+.shelf-pick:active {
   cursor: grabbing;
 }
 
@@ -5413,34 +5468,41 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 .shelf-size {
   font: 500 9.5px var(--font);
-  color: var(--dim-3);
+  color: var(--dim);
 }
 
 .shelf-actions {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 1px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--raised);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 0.18);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.12s ease;
 }
 
 .shelf-actions .tool-round {
-  width: 18px;
-  height: 18px;
-  flex-basis: 18px;
-  background: rgba(20, 21, 24, 0.9);
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+  background: transparent;
+  color: var(--ink);
 }
 
-.shelf-actions .tool-round svg {
-  width: 10px;
-  height: 10px;
+.shelf-actions .tool-round:is(:hover, :focus-visible) {
+  background: rgb(var(--fg) / 0.12);
 }
 
-.shelf-tile:hover .shelf-actions {
+.shelf-tile:is(:hover, :focus-within) .shelf-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .shelf-drop-art {
@@ -5832,6 +5894,8 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   color: #170d33;
 }
 
+.tool-slider:focus-visible,
+.ctl-more:focus-visible,
 .ctl-tile:focus-visible,
 .ctl-row:focus-visible {
   outline: 2px solid rgba(127, 180, 234, 0.7);

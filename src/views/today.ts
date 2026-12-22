@@ -206,8 +206,12 @@ export function buildToday(actions: ViewActions): ViewHost {
       const next = nextEvent(list, nowMs);
       syncTimer(nowMs);
 
+      const latestFile = Tools.shelf.length ? Tools.shelf.reduce((a, b) => b.at > a.at ? b : a) : null;
+      const latestClip = !latestFile && Tools.prefs.clipboard && Tools.clip.items.length
+        ? Tools.clip.items.reduce((a, b) => b.at > a.at ? b : a) : null;
       const sig = [
         minute, lang, w?.at, Tools.prefs.weatherPlace, weatherUnits(),
+        latestFile?.name, latestClip?.app,
         Tools.clip.items.length, Tools.prefs.clipboard, Tools.shelf.length,
         rows.map((r) => `${r.key}:${r.phase}:${r.color}`).join(","),
         list.length, next ? `${next.start}:${next.title}` : "",
@@ -243,13 +247,11 @@ export function buildToday(actions: ViewActions): ViewHost {
       // (a name is cut where it must be, a sentence should not be); else how
       // much was copied, and from which app last, never what; else the
       // shelf's own invitation.
-      if (Tools.shelf.length) {
-        const latest = Tools.shelf.reduce((a, b) => (b.at > a.at ? b : a));
-        tiles.push(tile("shelf", () => open("shelf"), svg(ICONS.shelf, 15, { stroke: 2 }), `${t("Shelf")} · ${Tools.shelf.length}`, latest.name));
-      } else if (Tools.prefs.clipboard && Tools.clip.items.length) {
-        const latest = Tools.clip.items.reduce((a, b) => (b.at > a.at ? b : a));
+      if (latestFile) {
+        tiles.push(tile("shelf", () => open("shelf"), svg(ICONS.shelf, 15, { stroke: 2 }), `${t("Shelf")} · ${Tools.shelf.length}`, latestFile.name));
+      } else if (latestClip) {
         tiles.push(tile("clipboard", () => open("clipboard"), svg(ICONS.clipboard, 15, { stroke: 2 }),
-          t("Clipboard"), [String(Tools.clip.items.length), latest.app].filter(Boolean).join(" · ")));
+          t("Clipboard"), [String(Tools.clip.items.length), latestClip.app].filter(Boolean).join(" · ")));
       } else {
         tiles.push(tile("shelf", () => open("shelf"), svg(ICONS.shelf, 15, { stroke: 2 }), t("Shelf"), t("Drop files on Ciel")));
       }

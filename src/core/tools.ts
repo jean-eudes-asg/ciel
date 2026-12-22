@@ -49,6 +49,7 @@ export interface ClipItem {
   /** The text; the paths, one a line, for files. */
   text: string;
   thumb?: string;
+  previewOnly?: boolean;
   width: number;
   height: number;
   at: number;
@@ -57,6 +58,8 @@ export interface ClipItem {
   /** A one-time code goes then (Unix ms). */
   expires?: number;
 }
+
+export type ClipboardResult = "failed" | "copied" | "pasted";
 
 export interface ClipState {
   on: boolean;
@@ -229,5 +232,7 @@ export interface ShelfFile {
   path: string;
   size: number;
   at: number;
-  preview: string | null;
+  previewable?: boolean;
+  /** An inline image in browser previews. */
+  preview?: string | null;
 }

@@ -14,7 +14,7 @@ import type { Frame as PetFrame, Point } from "../pet/view";
 import type { SpotifyState } from "./spotify";
 import type { DockPanel, DockState } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
-import type { BluetoothState, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
+import type { BluetoothState, ClipboardResult, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
 
 export const IS_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -339,9 +339,9 @@ export const Bridge = {
   /** The clipboard history as it is (src-tauri/src/clipboard.rs). */
   clipboardState: () => call<ClipState>("clipboard_state"),
   /** An item back on the clipboard, and pasted in the app in front with `paste`. */
-  clipboardUse: (id: number, paste: boolean) => call<boolean>("clipboard_use", { id, paste }),
+  clipboardUse: (id: number, paste: boolean) => call<ClipboardResult>("clipboard_use", { id, paste }),
   /** Text of the island's own (an item turned plain, cleaned…), copied and maybe pasted. */
-  clipboardPut: (text: string, paste: boolean) => call<boolean>("clipboard_put", { text, paste }),
+  clipboardPut: (text: string, paste: boolean) => call<ClipboardResult>("clipboard_put", { text, paste }),
   clipboardPin: (id: number, pinned: boolean) => call<boolean>("clipboard_pin", { id, pinned }),
   clipboardRemove: (id: number) => call<boolean>("clipboard_remove", { id }),
   clipboardClear: () => call<void>("clipboard_clear"),
@@ -422,6 +422,7 @@ export const Bridge = {
     call<Lyrics>("lyrics_get", { title, artist, album, duration }),
   /** The files dropped on the island (src-tauri/src/shelf.rs). */
   shelfList: () => call<ShelfFile[]>("shelf_list"),
+  shelfPreview: (path: string) => call<string>("shelf_preview", { path }),
   shelfRemove: (paths: string[]) => call<number>("shelf_remove", { paths }),
   shelfOpen: (path: string) => call<boolean>("shelf_open", { path }),
   shelfReveal: (path: string) => call<boolean>("shelf_reveal", { path }),

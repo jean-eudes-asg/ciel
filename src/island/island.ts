@@ -842,8 +842,6 @@ export class Island {
 
     void Bridge.ingestFile(path)
       .then((file) => {
-        // On the shelf, whatever happens to the card.
-        void Tools.refreshShelf();
         // Gone elsewhere (or replaced by another drop) while the copy was running.
         if (State.droppedFile?.path !== path) return;
         State.droppedFile = { name: file.name, path: file.path };
@@ -861,7 +859,7 @@ export class Island {
       });
     // The others go straight to the shelf; one that can't be copied (a folder) stays out.
     for (const other of others) {
-      void Bridge.ingestFile(other).then(() => Tools.refreshShelf(), () => {});
+      void Bridge.ingestFile(other).catch(() => {});
     }
   }
 

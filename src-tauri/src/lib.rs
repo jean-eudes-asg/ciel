@@ -683,8 +683,9 @@ fn chat_reset(chat: State<Chat>) {
 
 /// Copies a dropped file into the inbox and reports its name back.
 #[tauri::command]
-fn ingest_file(app: AppHandle, path: String) -> Result<DroppedFile, String> {
-    let file = files::ingest(&path)?;
+async fn ingest_file(app: AppHandle, path: String) -> Result<DroppedFile, String> {
+    let file = tauri::async_runtime::spawn_blocking(move || files::ingest(&path))
+        .await.map_err(|err| err.to_string())??;
     let _ = app.emit("shelf-changed", ());
     Ok(file)
 }
@@ -1024,6 +1025,7 @@ pub fn run() {
             weather::weather_now,
             lyrics::lyrics_get,
             shelf::shelf_list,
+            shelf::shelf_preview,
             shelf::shelf_remove,
             shelf::shelf_open,
             shelf::shelf_reveal,

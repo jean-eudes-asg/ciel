@@ -5,9 +5,9 @@
 
 import { Bridge, IS_TAURI } from "../core/bridge";
 import { State } from "../core/state";
-import type { ClipItem } from "../core/tools";
+import type { ClipItem, ClipboardResult } from "../core/tools";
 import {
-  classify, cleanLink, colorForms, counts, evalMath, formatNumber, linkHost, matches, parseColor, preview,
+  classify, cleanLink, colorForms, type ClipKind, evalMath, formatNumber, linkHost, matches, parseColor, preview,
   prettyJson, transform, type Transform,
 } from "../core/clip";
 import { clock } from "../core/timers";
@@ -26,10 +26,9 @@ interface Trick {
 }
 
 /** What the row offers besides pasting it as it is. */
-function tricks(item: ClipItem): Trick[] {
+function tricks(item: ClipItem, kind: ClipKind): Trick[] {
   if (item.kind !== "text") return [];
   const text = item.text;
-  const kind = classify(text);
   const lang = language();
   const out: Trick[] = [];
   if (kind === "link") {
@@ -58,12 +57,11 @@ function tricks(item: ClipItem): Trick[] {
   return out;
 }
 
-function kindIcon(item: ClipItem): HTMLElement {
+function kindIcon(item: ClipItem, kind: ClipKind): HTMLElement {
   if (item.kind === "image" && item.thumb) {
     return h("img", { class: "clip-thumb", src: item.thumb, alt: "" });
   }
   if (item.kind === "files") return h("span", { class: "clip-kind" }, svg(ICONS.folder, 13, { stroke: 1.8 }));
-  const kind = classify(item.text);
   if (kind === "color") {
     const c = parseColor(item.text);
     if (c) return h("span", { class: "clip-swatch", style: `background:rgba(${c.r},${c.g},${c.b},${c.a})` });
@@ -90,6 +88,7 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
     type: "search",
     spellcheck: "false",
     placeholder: tl("Search what you copied"),
+    "aria-label": tl("Search what you copied"),
   }) as HTMLInputElement);
   const clearBtn = h("button", {
     class: "tool-link",
@@ -110,7 +109,7 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
   });
   const head = h("div", { class: "tool-row" }, search, clearBtn, offBtn);
   const list = h("div", { class: "tool-list clip-list" });
-  const toast = h("div", { class: "tool-toast" });
+  const toast = h("div", { class: "tool-toast", role: "status" });
 
   const intro = h("div", { class: "tool-intro" },
     h("div", { class: "tool-intro-title", text: tl("Ciel can keep what you copy") }),
@@ -136,37 +135,36 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
     toastTimer = window.setTimeout(() => toast.classList.remove("on"), 1300);
   }
 
-  function paste(item: ClipItem) {
-    actions.blip();
-    void Bridge.clipboardUse(item.id, true).then((ok) => {
-      if (ok) actions.collapse();
-      else flash(t("Copied"));
-    });
+  function report(result: ClipboardResult | null) {
+    if (result === "pasted") actions.collapse();
+    else flash(result === "copied" ? t("Copied") : t("Not available"));
   }
 
-  function useText(text: string, pasteIt: boolean) {
+  function paste(item: ClipItem) {
+    if (item.previewOnly || (item.expires && item.expires <= Date.now())) {
+      flash(t("Not available"));
+      return;
+    }
     actions.blip();
-    void Bridge.clipboardPut(text, pasteIt).then((ok) => {
-      if (ok && pasteIt) actions.collapse();
-      else if (ok) flash(t("Copied"));
-    });
+    void Bridge.clipboardUse(item.id, true).then(report);
   }
 
   const expiries = new Map<number, HTMLElement>();
   let lastSecond = -1;
 
   function row(item: ClipItem): HTMLElement {
-    const meta = h("div", { class: "clip-meta" });
+    const kind = item.kind === "text" ? classify(item.text) : "text";
+    const meta = h("span", { class: "clip-meta" });
+    if (item.previewOnly) meta.append(h("span", { text: tl("Not available") }));
     const when = ago(item.at, language());
     meta.append(h("span", { text: item.app ? `${item.app} · ${when}` : when }));
     if (item.kind === "text") {
-      const kind = classify(item.text);
       if (kind === "link") {
         const host = linkHost(item.text);
         if (host) meta.append(h("span", { class: "clip-host", text: host }));
       }
-      const c = counts(item.text);
-      if (c.words >= 12) meta.append(h("span", { text: t("{count} words", { count: c.words }) }));
+      const words = item.text.trim().split(/\s+/u).length;
+      if (words >= 12) meta.append(h("span", { text: t("{count} words", { count: words }) }));
     }
     if (item.expires) {
       const gone = h("span", { class: "clip-expires" });
@@ -174,23 +172,24 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
       meta.append(gone);
     }
     const chips = h("div", { class: "clip-tricks" });
-    for (const trick of tricks(item)) {
+    for (const trick of tricks(item, kind)) {
       chips.append(h("button", {
         class: "tool-chip small",
         text: trick.label,
         title: trick.title ?? t("Paste it like this"),
         onclick: (e: Event) => {
           e.stopPropagation();
-          useText(trick.text(), true);
+          actions.blip();
+          void Bridge.clipboardPut(trick.text(), true).then(report);
         },
       }));
     }
     const buttons = h("div", { class: "clip-actions" },
-      roundButton(ICONS.copy, tl("Copy"), () => {
+      !item.previewOnly && roundButton(ICONS.copy, tl("Copy"), () => {
         actions.blip();
-        void Bridge.clipboardUse(item.id, false).then((ok) => ok && flash(t("Copied")));
+        void Bridge.clipboardUse(item.id, false).then(report);
       }, 0),
-      roundButton(ICONS.pin, item.pinned ? tl("Unpin") : tl("Pin"), () => {
+      !item.previewOnly && roundButton(ICONS.pin, item.pinned ? tl("Unpin") : tl("Pin"), () => {
         actions.blip();
         void Bridge.clipboardPin(item.id, !item.pinned);
       }),
@@ -199,24 +198,23 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
         void Bridge.clipboardRemove(item.id);
       }),
     );
-    const text = h("div", { class: item.kind === "text" && /code|json/.test(classify(item.text)) ? "clip-text mono" : "clip-text", text: title(item) });
-    const r = h("div", {
-      class: `clip-row${item.pinned ? " pinned" : ""}`,
-      role: "button",
-      tabindex: "0",
-      title: t("Paste"),
-      onclick: () => paste(item),
-    }, kindIcon(item), h("div", { class: "clip-body" }, text, meta, chips), buttons);
+    const text = h("span", { class: /code|json/.test(kind) ? "clip-text mono" : "clip-text", dir: "auto", text: title(item) });
+    const primary = h("button", {
+      class: "clip-paste", title: item.previewOnly ? t("Not available") : t("Paste"),
+      disabled: item.previewOnly, onclick: () => paste(item),
+    }, kindIcon(item, kind), h("span", { class: "clip-body" }, text, meta));
+    const r = h("div", { class: `clip-row${item.pinned ? " pinned" : ""}` }, primary, buttons, chips);
     if (item.pinned) r.append(h("span", { class: "clip-pin-mark" }, svg(ICONS.pin, 9, { stroke: 2.4 })));
     return r;
   }
 
   search.addEventListener("input", () => {
+    limit = pageSize;
     key = "";
     State.notify();
   });
   search.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && !e.repeat) {
       const first = shown()[0];
       if (first) paste(first);
     }
@@ -228,11 +226,37 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
     return [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
   }
 
+  const pageSize = 40;
+  let limit = pageSize;
   let key = "";
+  let timer = 0;
+  const more = h("button", { class: "tool-link clip-more", text: tl("More") });
+  more.addEventListener("click", () => {
+    const start = limit;
+    limit += pageSize;
+    more.remove();
+    appendItems(shown(), start);
+    list.children[start]?.querySelector<HTMLButtonElement>(".clip-paste")?.focus();
+    lastSecond = -1;
+    State.notify();
+  });
+
+  function appendItems(items: ClipItem[], start: number) {
+    list.append(...items.slice(start, limit).map(row));
+    if (items.length > limit) list.append(more);
+  }
+
   const empty = h("div", { class: "tool-empty" });
 
   return {
     el,
+    hidden() {
+      window.clearTimeout(timer);
+      timer = 0;
+      expiries.clear();
+      list.replaceChildren();
+      key = "";
+    },
     shown() {
       void Bridge.clipboardState().then((s) => {
         if (s) {
@@ -247,27 +271,45 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
       on.style.display = enabled ? "" : "none";
       blind.style.display = enabled && Tools.clip.on && !Tools.clip.watching && IS_TAURI ? "" : "none";
       clearBtn.style.display = Tools.clip.items.some((i) => !i.pinned) ? "" : "none";
-      if (!enabled) return;
+      if (!enabled || !Tools.clip.on) {
+        if (!enabled) search.value = "";
+        key = "";
+        expiries.clear();
+        list.replaceChildren();
+        window.clearTimeout(timer);
+        timer = 0;
+        return;
+      }
       const items = shown();
-      const next = `${search.value}|${language()}|${items.map((i) => `${i.id}:${i.pinned}:${i.at}`).join(",")}`;
+      const next = JSON.stringify([search.value, language(), items.map(i => [i.id, i.pinned, i.at, i.previewOnly, i.expires])]);
       if (next === key) return;
       key = next;
       expiries.clear();
       lastSecond = -1;
       empty.textContent = search.value ? t("Nothing copied matches.") : t("Copy something: it shows here.");
-      list.replaceChildren(...(items.length ? items.slice(0, 40).map(row) : [empty]));
+      if (items.length) {
+        list.replaceChildren();
+        appendItems(items, 0);
+      } else list.replaceChildren(empty);
     },
     tick() {
       if (!expiries.size) return false;
       const now = Date.now();
       const second = Math.floor(now / 1000);
-      if (second === lastSecond) return true;
+      // Wake only at the next second instead of requesting animation frames.
+      if (!timer) {
+        timer = window.setTimeout(() => {
+          timer = 0;
+          State.notify();
+        }, 1000 - now % 1000);
+      }
+      if (second === lastSecond) return false;
       lastSecond = second;
       for (const item of Tools.clip.items) {
         const gone = expiries.get(item.id);
         if (gone && item.expires) gone.textContent = t("goes in {time}", { time: clock(Math.max(0, item.expires - now)) });
       }
-      return true;
+      return false;
     },
     focus() {
       search.focus();

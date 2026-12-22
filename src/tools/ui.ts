@@ -30,7 +30,7 @@ export function roundButton(icon: string, title: string | Msg, onClick: (e: Mous
     "button",
     {
       class: "tool-round",
-      title,
+      title, "aria-label": title,
       onclick: (e: Event) => {
         e.stopPropagation();
         onClick(e as MouseEvent);
@@ -78,90 +78,112 @@ export interface Slider {
   readonly active: boolean;
 }
 
-/**
- * 0…1, drawn as a pill that fills. `onInput` follows the drag (the caller
- * throttles what is slow); `onCommit` comes once it is let go.
- */
-export function toolSlider(onInput: (v: number) => void, onCommit: (v: number) => void = onInput): Slider {
+/** Throttle the drag, then send its final value once. A slow display may
+ * still be applying the last change, so queue only the newest position. */
+export function toolSlider(label: Msg, interval: number, write: (v: number) => Promise<void>): Slider {
   const fill = h("i", { class: "tool-slider-fill" });
-  const el = h("div", { class: "tool-slider", role: "slider", tabindex: "0" }, fill);
-  let value: number | null = 0;
-  let dragging = false;
-  const paint = () => {
+  const el = h("div", { class: "tool-slider", role: "slider", "aria-label": label }, fill);
+  let value: number | null = null;
+  let pointer: number | null = null;
+  let last = 0;
+  let pending: number | null = null;
+  let busy = false;
+  let timer = 0;
+
+  function paint() {
+    const percent = Math.round((value ?? 0) * 100);
     el.classList.toggle("off", value == null);
-    fill.style.width = `${Math.round((value ?? 0) * 100)}%`;
-    el.setAttribute("aria-valuenow", String(Math.round((value ?? 0) * 100)));
-  };
-  const at = (e: PointerEvent) => {
-    const r = el.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-  };
-  el.addEventListener("pointerdown", (e) => {
-    if (value == null) return;
-    e.stopPropagation();
-    dragging = true;
-    el.setPointerCapture(e.pointerId);
-    value = at(e);
+    el.tabIndex = value == null ? -1 : 0;
+    el.setAttribute("aria-disabled", String(value == null));
+    el.setAttribute("aria-valuenow", String(percent));
+    fill.style.width = percent + "%";
+  }
+
+  async function flush() {
+    window.clearTimeout(timer);
+    timer = 0;
+    if (busy || pending == null) return;
+    const next = pending;
+    pending = null;
+    last = performance.now();
+    busy = true;
+    try {
+      await write(next);
+    } finally {
+      busy = false;
+      if (pending != null) schedule();
+    }
+  }
+
+  function schedule() {
+    if (busy) return;
+    const delay = last + interval - performance.now();
+    if (pointer == null || delay <= 0) void flush();
+    else if (!timer) timer = window.setTimeout(flush, delay);
+  }
+
+  function change(next: number) {
+    const bounded = Math.max(0, Math.min(1, next));
+    if (value === bounded) return;
+    value = pending = bounded;
     paint();
-    onInput(value);
+    schedule();
+  }
+
+  function drag(e: PointerEvent) {
+    const r = el.getBoundingClientRect();
+    change((e.clientX - r.left) / Math.max(1, r.width));
+  }
+
+  el.addEventListener("pointerdown", (e) => {
+    if (value == null || pointer != null || e.button !== 0) return;
+    e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
+    drag(e);
   });
   el.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    value = at(e);
-    paint();
-    onInput(value);
+    if (pointer === e.pointerId) drag(e);
   });
   const end = (e: PointerEvent) => {
-    if (!dragging) return;
-    dragging = false;
-    value = at(e);
-    paint();
-    onCommit(value);
+    if (pointer !== e.pointerId) return;
+    // Cancellation may carry (0, 0), unrelated to the last drag position.
+    if (e.type === "pointerup") drag(e);
+    pointer = null;
+    void flush();
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+  el.addEventListener("lostpointercapture", end);
   el.addEventListener("wheel", (e) => {
-    if (value == null) return;
+    if (value == null || pointer != null || !e.deltaY) return;
     e.preventDefault();
-    value = Math.max(0, Math.min(1, value + (e.deltaY < 0 ? 0.05 : -0.05)));
-    paint();
-    onCommit(value);
+    change(value + (e.deltaY < 0 ? 0.05 : -0.05));
   }, { passive: false });
+  el.addEventListener("keydown", (e) => {
+    if (value == null || pointer != null) return;
+    let next: number;
+    switch (e.key) {
+      case "Home": next = 0; break;
+      case "End": next = 1; break;
+      case "ArrowLeft": case "ArrowDown": next = value - 0.05; break;
+      case "ArrowRight": case "ArrowUp": next = value + 0.05; break;
+      default: return;
+    }
+    e.preventDefault();
+    change(next);
+  });
   paint();
   return {
     el,
     set(v) {
-      if (dragging) return;
+      if (pointer != null || pending != null || value === v) return;
       value = v;
       paint();
     },
     get active() {
-      return dragging;
+      return pointer != null;
     },
-  };
-}
-
-/** Runs `f` at most every `ms`, and once more with the last value at the end. */
-export function throttle<T>(ms: number, f: (v: T) => void): (v: T) => void {
-  let last = 0;
-  let pending: T | null = null;
-  let timer: number | null = null;
-  return (v: T) => {
-    const now = performance.now();
-    if (now - last >= ms) {
-      last = now;
-      f(v);
-      return;
-    }
-    pending = v;
-    if (timer == null) {
-      timer = window.setTimeout(() => {
-        timer = null;
-        last = performance.now();
-        if (pending != null) f(pending);
-        pending = null;
-      }, ms - (now - last));
-    }
   };
 }
 

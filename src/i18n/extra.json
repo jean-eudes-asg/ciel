@@ -1761,6 +1761,17 @@
    "ru": "Понедельник",
    "id": "Senin"
   },
+  "Brightness": {
+   "zh-Hans": "亮度",
+   "hi": "स्क्रीन की चमक",
+   "es": "Brillo",
+   "ar": "السطوع",
+   "fr": "Luminosité",
+   "bn": "উজ্জ্বলতা",
+   "pt-BR": "Brilho",
+   "ru": "Яркость",
+   "id": "Kecerahan"
+  },
   "Mute": {
    "zh-Hans": "静音",
    "hi": "म्यूट",
