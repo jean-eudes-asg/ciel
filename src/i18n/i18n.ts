@@ -1,4 +1,4 @@
-// Interface language — the same ten languages as the Mac (0.2.0).
+// Interface language for the island and its companion windows.
 //
 // Strings are looked up by their English text, like the Mac's catalog:
 // `t("Allow")`, `t("Uploading {name}", { name })`. Two tables, both keyed by
@@ -15,10 +15,8 @@
 // listens (`onLanguageChange`), views/dom.ts relabels the text it was given
 // as `tl(…)`, and the views redraw the rest on their next sync.
 
-import MAC from "./strings.json";
-import EXTRA from "./extra.json";
 
-export const LANGUAGE_CODES = ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id"] as const;
+export const LANGUAGE_CODES = ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id", "tr"] as const;
 export type Language = (typeof LANGUAGE_CODES)[number];
 
 /** The picker's entries, each in its own language, in the Mac's order. */
@@ -33,18 +31,30 @@ export const LANGUAGES: readonly { code: Language; name: string }[] = [
   { code: "pt-BR", name: "Português (Brasil)" },
   { code: "ru", name: "Русский" },
   { code: "id", name: "Bahasa Indonesia" },
+  { code: "tr", name: "Türkçe" },
 ];
 
 export type Vars = Record<string, string | number>;
 type Plural = Partial<Record<Intl.LDMLPluralRule, string>>;
-type Entry = Partial<Record<Language, string | Plural>>;
-type Table = Record<string, Entry>;
+type Catalog = Record<string, string | Plural>;
+const loaders = {
+  "zh-Hans": () => import("virtual:ciel-locale/zh-Hans"),
+  "hi": () => import("virtual:ciel-locale/hi"),
+  "es": () => import("virtual:ciel-locale/es"),
+  "ar": () => import("virtual:ciel-locale/ar"),
+  "fr": () => import("virtual:ciel-locale/fr"),
+  "bn": () => import("virtual:ciel-locale/bn"),
+  "pt-BR": () => import("virtual:ciel-locale/pt-BR"),
+  "ru": () => import("virtual:ciel-locale/ru"),
+  "id": () => import("virtual:ciel-locale/id"),
+  "tr": () => import("virtual:ciel-locale/tr"),
+} as const;
+const catalogs = new Map<Language, Catalog>();
+let requested: Language = "en";
 
-/** extra.json wins over the Mac's table where both have a string. */
-const TABLE: Table = {
-  ...((MAC as { strings: Table }).strings),
-  ...((EXTRA as { strings: Table }).strings),
-};
+export async function loadCatalog(lang: Language) {
+  if (lang !== "en" && !catalogs.has(lang)) catalogs.set(lang, (await loaders[lang]()).default);
+}
 
 let current: Language = "en";
 const listeners = new Set<(lang: Language) => void>();
@@ -95,8 +105,15 @@ export function isRtl(lang: Language = current): boolean {
 }
 
 /** Switches the language. Returns true when it changed (listeners were told). */
-export function setLanguage(lang: Language): boolean {
-  if (!isLanguage(lang) || lang === current) return false;
+export async function setLanguage(lang: Language): Promise<boolean> {
+  if (!isLanguage(lang)) return false;
+  requested = lang;
+  if (lang === current) return false;
+  if (lang !== "en" && !catalogs.has(lang)) {
+    try { await loadCatalog(lang); }
+    catch (error) { console.error("Could not load language", lang, error); return false; }
+  }
+  if (requested !== lang || current === lang) return false;
   current = lang;
   applyDocumentLanguage();
   for (const listener of [...listeners]) listener(lang);
@@ -142,7 +159,7 @@ function pickPlural(forms: Plural, lang: Language, count: number): string | unde
 /** The raw translation of `key` in `lang`, or undefined. */
 export function lookup(key: string, lang: Language = current): string | Plural | undefined {
   if (lang === "en") return undefined;
-  return TABLE[key]?.[lang];
+  return catalogs.get(lang)?.[key];
 }
 
 /**
@@ -172,11 +189,6 @@ export function tn(one: string, other: string, count: number, vars?: Vars): stri
   }
   if (typeof found === "string") return interpolate(found, all);
   // English, or a language without this string: the English forms.
-  const englishForms = TABLE[other]?.en;
-  if (englishForms && typeof englishForms !== "string") {
-    const text = pickPlural(englishForms, "en", count);
-    if (text) return interpolate(text, all);
-  }
   return interpolate(count === 1 ? one : other, all);
 }
 
@@ -254,15 +266,4 @@ export function weekdayShort(day: number): string {
 export function dayMonth(month: number, day: number): string {
   if (current === "en") return `${EN_MONTHS[month] ?? ""} ${day}`;
   return intl({ month: "short", day: "numeric" }, new Date(Date.UTC(2024, month, day))) ?? `${EN_MONTHS[month] ?? ""} ${day}`;
-}
-
-/** Every key of both tables, for the tests. */
-export function allKeys(): string[] {
-  return Object.keys(TABLE);
-}
-
-/** True when `key` has a translation in every language but English. */
-export function isComplete(key: string): boolean {
-  const entry = TABLE[key];
-  return !!entry && LANGUAGE_CODES.every((l) => l === "en" || entry[l] !== undefined);
 }

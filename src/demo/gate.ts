@@ -1,6 +1,6 @@
 // The demo's bridge gate (see BridgeGate in core/bridge.ts). While the demo
 // runs, every command the island sends lands here first:
-//   - in the app, the few that only move, size or focus the island's window go
+//   - in the app, the few that measure, place, size or focus the window go
 //     on to Rust — the island has to open and take clicks;
 //   - a real agent's request is still handed back to its terminal at once, so
 //     no agent ever waits on the demo;
@@ -20,9 +20,9 @@ import { t } from "../i18n/i18n";
 import { DEMO_HOOKS, DEMO_KEYS, isDemoRequest, type DemoFinance } from "./data";
 import type { DemoAnswer } from "./player";
 
-/** Commands that only move, size or focus the island's window. */
+/** Commands for measuring the desktop and placing, sizing or focusing the window. */
 export const WINDOW_COMMANDS: ReadonlySet<string> = new Set([
-  "set_collapsed", "set_island_rect", "focus_window", "fit_zoom", "reposition", "open_settings_window",
+  "set_collapsed", "set_island_rect", "set_panel_height", "list_monitors", "focus_window", "fit_zoom", "reposition", "open_settings_window",
 ]);
 
 /**
@@ -37,7 +37,7 @@ const REFUSED: ReadonlySet<string> = new Set([
 
 /** Events from Rust that would put real data on the demo's screen. */
 const DROPPED: ReadonlySet<string> = new Set([
-  "integration", "github-alerts", "spotify", "spotify-artwork", "chat-delta", "recap-check", "voice-ask",
+  "integration", "github-alerts", "spotify", "spotify-artwork", "music-bands", "chat-delta", "recap-check", "voice-ask",
 ]);
 
 export interface GateHooks {

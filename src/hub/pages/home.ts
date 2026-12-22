@@ -11,7 +11,9 @@
 
 import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
-import { Bridge } from "../../core/bridge";
+import { agentConnection } from "../../settings/agent-connection";
+import { Bridge, emitToWindow } from "../../core/bridge";
+import { DOCK_EVENTS } from "../../core/dock";
 import { FlowBridge, type FlowEntry, type FlowStats, type Note, type Todo } from "../../core/flow";
 import { SkyRenderer } from "../../sky/render";
 import { toScreen } from "../../sky/draw";
@@ -86,7 +88,7 @@ interface Sky {
   stop(): void;
 }
 
-function buildSky(prefs: WallpaperPrefs, ctx: HubContext, onTone: (dark: boolean) => void): Sky {
+function buildSky(prefs: WallpaperPrefs, ctx: HubContext, main: string | undefined, onTone: (dark: boolean) => void): Sky {
   const canvas = h("canvas", { class: "home-sky-canvas" }) as HTMLCanvasElement;
   const renderer = new SkyRenderer();
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -172,6 +174,16 @@ function buildSky(prefs: WallpaperPrefs, ctx: HubContext, onTone: (dark: boolean
     onclick: () => void FlowBridge.startNote().then(() => ctx.navigate("notes"), () => ctx.navigate("notes")),
   }, icon("record"), h("span", { text: t("Record a call") }));
 
+  const actions = h("div", { class: "home-actions" });
+  if (main) {
+    actions.append(h("button", {
+      class: "home-glass",
+      onclick: () => void emitToWindow("island", DOCK_EVENTS.open, "agents"),
+    }, icon("island"), h("span", { text: t("Agents") })));
+  }
+  if (!main || status.prefs.enabled) actions.append(dictate);
+  if (!main) actions.append(record);
+
   const flip = buildFlipClock("home-flip");
   const stopClock = tick(flip);
   const el = h("section", { class: "home-sky" },
@@ -179,7 +191,7 @@ function buildSky(prefs: WallpaperPrefs, ctx: HubContext, onTone: (dark: boolean
     h("div", { class: "home-sky-shade" }),
     words,
     flip.el,
-    h("div", { class: "home-sky-foot" }, h("div", { class: "home-actions" }, dictate, record), dayLine(new Date(), place!)),
+    h("div", { class: "home-sky-foot" }, actions, dayLine(new Date(), place!)),
   );
   return {
     el,
@@ -275,7 +287,8 @@ export async function homePage(page: HTMLElement, ctx: HubContext) {
     FlowBridge.notes(),
   ]);
   const prefs = boot?.settings?.wallpaper ?? DEFAULT_WALLPAPER;
-  const sky = buildSky(prefs, ctx, (dark) => page.classList.toggle("home-dark-sky", dark));
+  const main = boot?.settings.mainPill;
+  const sky = buildSky(prefs, ctx, main, (dark) => page.classList.toggle("home-dark-sky", dark));
   ctx.onLeave = () => sky.stop();
 
   const today = (stats?.daily ?? []).find(([key]) => key === todayKey())?.[1] ?? 0;
@@ -289,5 +302,7 @@ export async function homePage(page: HTMLElement, ctx: HubContext) {
     panel(t("To-dos from your calls"), () => ctx.navigate("notes"), todos((notes?.notes ?? []).filter((n) => n.status === "ready"))),
   );
   clear(page);
-  page.append(sky.el, tiles, panels);
+  page.append(sky.el);
+  if (main) page.append(panel(t("Agents"), () => ctx.navigate("agents"), agentConnection(main)));
+  if (!main || ctx.status.prefs.enabled || history?.length || notes?.notes.length) page.append(tiles, panels);
 }

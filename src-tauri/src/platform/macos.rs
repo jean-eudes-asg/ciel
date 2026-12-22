@@ -267,3 +267,34 @@ pub fn prepare_pill_window(_win: &WebviewWindow, _mode: super::DesktopMode) -> b
 pub fn set_pill_edge(_win: &WebviewWindow, _edge: &str) {}
 
 pub fn set_pill_input(_win: &WebviewWindow, _rects: Vec<(f64, f64, f64, f64)>) {}
+
+// ── Desk, agents and pets ─────────────────────────────────────────────────────
+
+/// Not read on macOS yet: the desk takes the user as being there.
+pub fn session_locked() -> bool {
+    false
+}
+
+/// Not read on macOS yet: nothing counts as a presentation.
+pub fn presenting() -> bool {
+    false
+}
+
+/// No terminal is opened on macOS yet: the agent's session does not start,
+/// and the island says no terminal could be opened.
+pub fn run_in_terminal(_exe: &Path, _args: &[String], _title: &str) -> bool {
+    false
+}
+
+/// The pet asked where the pointer is: nowhere known until the cursor poll comes.
+pub fn pet_pointer_once(app: AppHandle, request: u64) {
+    crate::pet::called(&app, request, cursor_physical().map(Into::into));
+}
+
+/// The Alt key is not watched for the pets on macOS yet.
+pub fn watch_pet_alt(_app: AppHandle) {}
+
+/// No layer-shell display on macOS: the pets go by the island's window.
+pub fn pet_layer_display(_island: &WebviewWindow, _pet: &WebviewWindow) -> Option<crate::desktop::logic::Display> {
+    None
+}

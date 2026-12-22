@@ -2,7 +2,7 @@
 // timeline playing on the real island — and, on stop, everything given back
 // exactly as it was.
 
-import { emitLocal, setBridgeGate } from "../core/bridge";
+import { Bridge, emitLocal, setBridgeGate } from "../core/bridge";
 import { State, type Settings } from "../core/state";
 import { settleHookTimers } from "../island/hooks";
 import { t } from "../i18n/i18n";
@@ -119,12 +119,15 @@ export function startDemo(island: DemoIsland, options: DemoOptions): DemoSession
     settleHookTimers("drop");
     restoreSnapshot(island, snapshot);
     setBridgeGate(null);
+    if (options.app) void Bridge.musicMeterDemo(false);
     stopped = true;
     // What happened meanwhile: a change made in Settings, the tray's Pause.
     for (const [name, payload] of held) emitLocal(name, payload);
     options.onStopped?.();
   }
 
+  // Stop capture before the demo gate starts swallowing commands.
+  if (options.app) void Bridge.musicMeterDemo(true);
   setBridgeGate(
     demoGate(
       { app: options.app, finance, model: () => State.settings.model },

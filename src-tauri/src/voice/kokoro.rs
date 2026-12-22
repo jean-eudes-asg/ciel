@@ -19,8 +19,8 @@ pub static KOKORO: Pack = Pack {
     name: "Kokoro",
     id: "kokoro-multi-lang-v1_0",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
-    size: 349_906_910,
-    sha256: "c5f7e2d2caf082bc1d20fb70334a61d99d20b484500aad32e7cf84c128ea3298",
+    size: 349_886_476,
+    sha256: "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4",
     model: "model.onnx",
     model_size: 325_560_556,
     needs: &["voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt", "dict", "espeak-ng-data/phontab"],
@@ -153,13 +153,45 @@ pub fn say(text: &str, voice: &str) -> Option<Vec<u8>> {
     generate(&tts, text, sid)
 }
 
+/// A long text said in one voice and one language, for the voice brief
+/// (brief/): each piece with the pause after it, in seconds. An engine of its
+/// own, freed once done, so « OK Ciel » is never held up meanwhile, and no
+/// switch to the French voice for a French name. The samples, brought to the
+/// usual loudness once for the whole, and their rate.
+#[cfg(feature = "personal")]
+pub fn render(pieces: &[(String, f32)], voice: &str, french: bool) -> Result<(Vec<f32>, u32), String> {
+    if !is_present() {
+        return Err("Kokoro isn't downloaded".into());
+    }
+    let (lang, sid) = if french { ("fr", FRENCH) } else { ("en", speaker(voice)) };
+    let started = Instant::now();
+    let tts = load(&KOKORO.dir(), KOKORO.model, lang, threads()).ok_or("Kokoro couldn't be loaded")?;
+    let mut out: Vec<f32> = Vec::new();
+    let mut rate = 0u32;
+    for (text, pause) in pieces.iter().filter(|(t, _)| !t.trim().is_empty()) {
+        let config = GenerationConfig { sid, ..Default::default() };
+        // Once more if a piece comes out empty, then the whole is given up.
+        let audio = (0..2)
+            .find_map(|_| tts.generate_with_config(text, &config, None::<fn(&[f32], f32) -> bool>).filter(|a| !a.samples().is_empty()))
+            .ok_or("Kokoro said nothing for a piece")?;
+        rate = audio.sample_rate().max(1) as u32;
+        out.extend_from_slice(&audio.samples());
+        out.extend(std::iter::repeat_n(0.0, (pause.max(0.0) * rate as f32) as usize));
+    }
+    if out.is_empty() || rate == 0 {
+        return Err("Kokoro said nothing".into());
+    }
+    crate::log::line(format!("voice: Kokoro said {:.0} s for the brief in {:?}", out.len() as f64 / rate as f64, started.elapsed()));
+    Ok((pack::louder(&out), rate))
+}
+
 fn generate(tts: &OfflineTts, text: &str, sid: i32) -> Option<Vec<u8>> {
     let started = Instant::now();
     let audio = tts.generate_with_config(text, &GenerationConfig { sid, ..Default::default() }, None::<fn(&[f32], f32) -> bool>)?;
     let samples = audio.samples();
     let rate = audio.sample_rate().max(1) as u32;
     crate::log::line(format!("voice: Kokoro said {:.1} s in {:?}", samples.len() as f64 / rate as f64, started.elapsed()));
-    (!samples.is_empty()).then(|| pack::wav(samples, rate))
+    (!samples.is_empty()).then(|| pack::wav(&pack::louder(samples), rate))
 }
 
 #[cfg(test)]

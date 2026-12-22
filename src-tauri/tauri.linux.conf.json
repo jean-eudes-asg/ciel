@@ -18,13 +18,19 @@
         "depends": [
           "libgtk-layer-shell0 (>= 0.6)",
           "libasound2t64 | libasound2"
-        ]
+        ],
+        "files": {
+          "/usr/share/applications/io.github.jeaneudesasg.ciel.desktop": "linux/io.github.jeaneudesasg.ciel.desktop"
+        }
       },
       "rpm": {
         "depends": [
           "gtk-layer-shell",
           "alsa-lib"
-        ]
+        ],
+        "files": {
+          "/usr/share/applications/io.github.jeaneudesasg.ciel.desktop": "linux/io.github.jeaneudesasg.ciel.desktop"
+        }
       }
     }
   },

@@ -4,6 +4,7 @@
 
 import "../src/style.css";
 import { State } from "../src/core/state";
+import { Bridge } from "../src/core/bridge";
 import { Tools } from "../src/tools/store";
 import { buildTools } from "../src/tools/view";
 import { buildToday } from "../src/views/today";
@@ -76,6 +77,12 @@ Tools.controls = {
   powerMode: "performance", powerModes: ["power-saver", "balanced", "performance"],
   dark: true, dnd: false, battery: { percent: 64, charging: false },
 };
+// Tray icons, as Linux reports them (none on Windows).
+State.os = "linux";
+Bridge.statusItems = async () => [
+  { id: "net", name: "Network", icon: appIcon("#5a8fd9", "#2f5ea8", "N"), symbolic: false, menu: true },
+  { id: "chat", name: "Chat", icon: null, symbolic: false, menu: false },
+];
 // The dock's apps: made-up icons, one without (its initial shows).
 const appIcon = (c1: string, c2: string, glyph: string) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect x="2" y="2" width="44" height="44" rx="11" fill="url(#g)"/><text x="24" y="31" font-family="sans-serif" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">${glyph}</text></svg>`);
 Tools.apps = [

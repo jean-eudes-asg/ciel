@@ -144,7 +144,9 @@ fn current_state() -> PlayerState {
 
 /// Tells the island, and Windows' music pill when the browsers changed hands.
 fn emit(app: &AppHandle) {
-    let _ = app.emit_to(crate::island::WINDOW_LABEL, EVENT, current_state());
+    let state = current_state();
+    crate::spotify::meter::playback(app, PILL_ID, &state);
+    let _ = app.emit_to(crate::island::WINDOW_LABEL, EVENT, state);
 }
 
 /// What a tab said.

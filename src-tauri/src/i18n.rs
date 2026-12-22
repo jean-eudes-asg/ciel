@@ -12,10 +12,12 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-pub const LANGUAGES: [&str; 10] = ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id"];
+pub const LANGUAGES: [&str; 11] = ["en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-BR", "ru", "id", "tr"];
 
 static MAC: &str = include_str!("../../src/i18n/strings.json");
 static EXTRA: &str = include_str!("../../src/i18n/extra.json");
+
+static TURKISH: &str = include_str!("../../src/i18n/tr.json");
 
 type Table = HashMap<String, Map<String, Value>>;
 
@@ -32,6 +34,10 @@ fn table() -> &'static Table {
                     out.insert(key.clone(), langs.clone());
                 }
             }
+        }
+        let turkish: Map<String, Value> = serde_json::from_str(TURKISH).expect("valid Turkish catalog");
+        for (key, translation) in turkish {
+            out.entry(key).or_default().insert("tr".into(), translation);
         }
         out
     })
@@ -241,6 +247,7 @@ mod tests {
         let sys = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(resolve("fr", &sys(&["ru"])), "fr");
         assert_eq!(resolve("", &sys(&["fr_FR.UTF-8"])), "fr");
+        assert_eq!(resolve("", &sys(&["tr_TR.UTF-8"])), "tr");
         assert_eq!(resolve("", &sys(&["pt-PT"])), "pt-BR");
         assert_eq!(resolve("", &sys(&["zh-CN"])), "zh-Hans");
         assert_eq!(resolve("", &sys(&["zh-TW", "de", "es-MX"])), "es");
@@ -250,6 +257,10 @@ mod tests {
 
     #[test]
     fn looks_up_both_tables_and_falls_back_to_english() {
+        set_for_test("tr");
+        assert_eq!(t("Allow"), "İzin ver");
+        assert_eq!(t("Open Ciel"), "Ciel'i aç");
+        assert_eq!(tn("{count} repo", "{count} repos", 3, &[]), "3 depo");
         set_for_test("fr");
         // From the Mac's catalog.
         assert_eq!(t("Allow"), "Autoriser");
@@ -281,9 +292,9 @@ mod tests {
     fn every_extra_string_has_every_language() {
         let Value::Object(root) = serde_json::from_str::<Value>(EXTRA).unwrap() else { panic!() };
         let Some(Value::Object(strings)) = root.get("strings") else { panic!("no strings") };
-        for (key, entry) in strings {
+        for key in strings.keys() {
             for lang in LANGUAGES.iter().filter(|l| **l != "en") {
-                assert!(entry.get(*lang).is_some(), "{key:?} has no {lang}");
+                assert!(lookup_in(lang, key).is_some(), "{key:?} has no {lang}");
             }
         }
     }

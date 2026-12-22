@@ -8,7 +8,7 @@ import { FlowBridge, clock, speakerColor, type Note, type NotesState } from "../
 import type { HubContext } from "../shell";
 import { emptyState, featureCard } from "../hero";
 import { button, iconButton, segmented } from "../ui";
-import { modelsControl } from "./flowsettings";
+import { modelsControl, SPEAKERS } from "./flowsettings";
 
 const lang = () => document.documentElement.lang || undefined;
 
@@ -24,11 +24,12 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   let startError = "";
 
   page.append(ctx.hero("notes", t("Notetaker"), t("Your calls transcribed person by person, with a summary and the to-dos. No bot in the meeting."), [], true));
-  if (ctx.status.models.parakeet.state !== "ready") {
+  if (ctx.status.models.parakeet.state !== "ready" || ctx.status.models.diarizer.state !== "ready") {
     page.append(featureCard(
       h("div", { class: "feature-title", text: t("One download, then offline") }),
-      h("div", { class: "hub-note", text: t("Ciel writes your calls on this computer with Parakeet, and tells the voices apart with a second small model. Both are downloaded once (about {0} MB), then everything works offline.", { 0: ctx.status.models.downloadMb }) }),
-      modelsControl(ctx, () => ctx.navigate("notes")),
+      h("div", { class: "hub-note", text: t("Ciel writes your calls on this computer with Parakeet, and tells the voices apart with a second small model. Both are downloaded once (about {0} MB), then everything works offline.", { 0: ctx.status.models.downloadMb + ctx.status.models.diarizerMb }) }),
+      h("div", {}, t("Parakeet, on your computer"), modelsControl(ctx, () => ctx.navigate("notes"))),
+      h("div", {}, t("Speaker identification"), modelsControl(ctx, () => ctx.navigate("notes"), SPEAKERS)),
     ));
   }
 

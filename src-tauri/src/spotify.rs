@@ -22,6 +22,8 @@
 use serde::Serialize;
 use tauri::AppHandle;
 
+pub mod meter;
+
 pub const PILL_ID: &str = "integration_spotify";
 /// Where "Get Spotify" leads when it isn't installed.
 #[cfg(not(windows))]
@@ -461,6 +463,7 @@ fn now_ms() -> f64 {
 
 fn emit_state(app: &AppHandle, state: &PlayerState) {
     use tauri::Emitter;
+    meter::playback(app, PILL_ID, state);
     if cfg!(target_os = "linux") {
         let _ = app.emit_to(crate::island::WINDOW_LABEL, STATE_EVENT, as_spotify(state.clone()));
     } else {

@@ -15,6 +15,14 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # releases (release.yml builds without it) until Anthropic says an app may run
 # the user's Claude Code: `npm run tauri dev -- --features claude-code`.
 claude-code = []
+# The morning brief with the TLDR mail since the last brief, read through the
+# user's own Claude and its Gmail connector, and the GitLab issues waiting on
+# them, through `glab` (src/morning.rs). A personal build's: never in release.yml.
+morning = ["claude-code"]
+# The user's own customisations, for their personal build only and never in
+# the releases (release.yml builds without it): the voice brief (src/brief/),
+# which reads their plan and finance apps. Windows' MP3 encoder comes with it.
+personal = ["windows/Win32_Media_MediaFoundation"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -124,6 +132,10 @@ windows = { version = "0.61", features = [
   "Networking_Connectivity",
   # The taskbar's apps and their icons (quick.rs).
   "Win32_Storage_FileSystem",
+  # The dock (dock/): icons at 48 px from the system image list, and the
+  # screen's density for its place at the bottom.
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
 ] }
 # The clipboard for Flow dictation, kept out of the clipboard history, and the
 # clipboard history's text, files and pictures (clipboard.rs). MIT/Apache-2.0.

@@ -15,9 +15,9 @@ import { cielMark, constellation } from "./constellation";
 import { icon, keyLabel } from "./ui";
 
 export type PageId =
-  | "home" | "games"
+  | "home" | "games" | "canvas"
   | "dictation" | "notes" | "insights" | "dictionary" | "snippets" | "styles" | "flowsettings"
-  | "general" | "pills" | "agents" | "chat" | "voice" | "tools" | "integrations" | "shortcuts" | "wallpaper"
+  | "general" | "pets" | "pills" | "agents" | "chat" | "voice" | "tools" | "dock" | "integrations" | "shortcuts" | "wallpaper"
   | "screensaver" | "updates" | "setup";
 
 export type SpaceId = "today" | "island" | "listen" | "sky" | "prefs";
@@ -43,6 +43,7 @@ export const SPACES: SpaceDef[] = [
     id: "today", icon: "sun", title: () => t("Today"), pages: [
       { id: "home", title: () => t("Your day"), wide: true },
       { id: "games", title: () => t("Games"), wide: true },
+      { id: "canvas", title: () => t("Canvas"), wide: true },
     ],
   },
   {
@@ -50,6 +51,7 @@ export const SPACES: SpaceDef[] = [
       { id: "pills", title: () => t("Active pills"), subtitle: () => t("The pills shown in the island, their order and their colours.") },
       { id: "agents", title: () => t("Agents"), subtitle: () => t("Claude Code, Codex and the other agents Ciel follows.") },
       { id: "tools", title: () => t("Tools"), subtitle: () => t("The island's clipboard, timers, controls, weather and shelf.") },
+      { id: "dock", title: () => t("Dock"), subtitle: () => t("Your apps, your agents and the time, in a bar at the bottom of the screen.") },
       { id: "integrations", title: () => t("Integrations"), subtitle: () => t("Stripe, GitHub, Vercel, n8n, Notion and the rest.") },
       { id: "chat", title: () => t("Chat"), subtitle: () => t("The AI of the island's chat, with your own keys.") },
     ],
@@ -75,6 +77,7 @@ export const SPACES: SpaceDef[] = [
   {
     id: "prefs", icon: "sliders", title: () => t("Preferences"), pages: [
       { id: "general", title: () => t("General"), subtitle: () => t("Ciel, his sounds and how the island behaves.") },
+      { id: "pets", title: () => t("Pets") },
       { id: "shortcuts", title: () => t("Shortcuts"), subtitle: () => t("The keys that open the island and its actions.") },
       { id: "updates", title: () => t("Updates and privacy"), subtitle: () => t("New versions of Ciel, and what reaches the network.") },
     ],
@@ -109,7 +112,7 @@ export interface HubOptions {
   version: string;
   flowPages: Partial<Record<PageId, FlowPageRenderer>>;
   /** Draws the island's settings for one of their pages into `container`. */
-  renderNotch(page: PageId, container: HTMLElement): Promise<void>;
+  renderNotch(page: PageId, container: HTMLElement, signal: AbortSignal): Promise<void>;
   /** Draws the setup, over the whole window. */
   renderSetup(container: HTMLElement, ctx: HubContext): Promise<void>;
   /** The steps of the setup done so far, or null once it is finished. */
@@ -123,7 +126,7 @@ const DEFAULT_STATUS: FlowStatus = {
     enabled: false, key: "right_ctrl", edge: "island", mic: "", keepDays: 30, cleanup: false,
     defaultStyle: "natural", summaryEngine: "claude", openAtLaunch: true, voice: false, voiceOutput: "system", voiceGender: "female",
   },
-  models: { parakeet: { state: "missing" }, downloadMb: 700, kitten: { state: "missing" }, kittenMb: 63, kokoro: { state: "missing" }, kokoroMb: 349 },
+  models: { parakeet: { state: "missing" }, downloadMb: 670, diarizer: { state: "missing" }, diarizerMb: 29, kitten: { state: "missing" }, kittenMb: 63, kokoro: { state: "missing" }, kokoroMb: 349 },
   keys: "ok",
   hasClaudeKey: false,
   ai: NO_BRAIN,
@@ -263,7 +266,9 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
       page_.append(pageHead(def.id, def.title(), def.subtitle?.() ?? null));
       const container = h("div", { id: "settings-root" });
       page_.append(container);
-      await opts.renderNotch(def.id, container);
+      const pageLife = new AbortController();
+      ctx.onLeave = () => pageLife.abort();
+      await opts.renderNotch(def.id, container, pageLife.signal);
     }
     if (token !== rendering) return;
     root.classList.remove("in-setup");

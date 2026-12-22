@@ -59,6 +59,8 @@ export function islandHost(island: DemoIsland, finance: DemoFinance, now: () => 
       for (const id of [...State.sessionDiffs.keys()]) State.clearSessionDiffs(id);
       State.pendingApproval = null;
       State.focusBeforeApproval = null;
+      State.sessionBeforeApproval = null;
+      State.selectedSession = null;
       State.isPinned = false;
       island.fsm.pinned = false;
       State.stateOverride = null;

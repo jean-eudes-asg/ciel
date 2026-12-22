@@ -2,12 +2,15 @@
 // colours and wording are copied from the Swift views so both platforms read
 // identically.
 
+import { CLICK_GUARD_MS } from "../core/approval";
+import { selectedPet } from "../pets/index";
 import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";
 import { Ticker } from "./ticker";
 import { State, type AgentTask } from "../core/state";
 import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../cloud/minibots";
+import { OUTLINE, OUTLINE_STEPS } from "../cloud/shape";
 import { buildPrompt } from "./chat";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { renderIntegrationCard, type IntegrationCardHooks } from "./integrations";
@@ -35,6 +38,7 @@ import { buildSessions } from "./sessions";
 import { buildFlipClock, tick as tickClock } from "./flipclock";
 import { onWhite } from "../core/theme";
 import { ruleLabel } from "../core/rules";
+import { hideDrawing, showDrawing } from "../core/canvas";
 
 export interface ViewActions {
   setView(v: IslandViewName): void;
@@ -43,8 +47,8 @@ export interface ViewActions {
   collapse(): void;
   /** Folds a waiting card to the compact island without answering it. */
   foldApproval(): void;
-  setFocus(id: string): void;
-  openTerminal(): void;
+  setFocus(id: string, sessionId?: string): void;
+  openTerminal(session?: Pick<AgentTask, "id" | "sessionId" | "sessionCwd">): void;
   /** The ↗ button: opens whatever the focused pill points at. */
   openTarget(): void;
   openUrl(url: string): void;
@@ -72,6 +76,8 @@ export interface ViewHost {
   tick?(nowMs: number): boolean | void;
   /** Ctrl+O / Ctrl+E while the view is on screen (island/shortcuts.ts). */
   command?(command: ViewCommand): void;
+  /** Called while the view is not on screen: what runs in it stops. */
+  idle?(): void;
 }
 
 // ── Shared pieces ─────────────────────────────────────────────────────────────
@@ -117,6 +123,16 @@ function stack(padLeft: number, padRight: number, ...children: Node[]): HTMLElem
 /** The header's icons after home, the most important first. */
 const TAB_ORDER = ["agents", "notifications", "prompt", "calendar", "timers", "empty", "weather", "clipboard", "shelf", "controls"];
 
+function cielFace() {
+  // Fit Ciel and the round ends of the stroke inside the icons' 24-unit box.
+  const outline = OUTLINE.map((radius, i) => {
+    const angle = i * 2 * Math.PI / OUTLINE_STEPS;
+    const r = radius * 9.8;
+    return `${(12 + r * Math.cos(angle)).toFixed(2)},${(12 + r * Math.sin(angle)).toFixed(2)}`;
+  });
+  return svg(`M${outline.join(" ")}Z M8.5 11v2.5 M15.5 11v2.5`, 16, { stroke: 2.2 });
+}
+
 export function buildHeader(actions: ViewActions): ViewHost {
   // One row of icons, each a move from any other, by importance (TAB_ORDER).
   // What needs you now comes forward, right after home: an agent asking, the
@@ -134,6 +150,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
       {
         class: "tab",
         title: tab.label,
+        "aria-label": tab.label,
         onclick: () => {
           // Straight to that tool: the island takes its height in the same move.
           Tools.wanted = null;
@@ -155,9 +172,14 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const clockSlot = h("div", { class: "header-clock" }, headerClock.el);
   let stopClock: (() => void) | null = null;
 
-  const gearBtn = h("button", { title: tl("Settings"), onclick: () => go("settings") }, svg(ICONS.gear, 14));
-  const soundBtn = h("button", { title: tl("Mute"), onclick: () => actions.toggleSound() }, svg(ICONS.speakerOn, 14));
-  // Plan usage pills (off by default): before the gear, Claude first, as on the Mac.
+  const petBtn = h("button", {
+    onclick: () => void (State.petVisible ? Bridge.petHome() : Bridge.petToggle()),
+  }, svg(ICONS.pet, 15, { evenOdd: true }));
+  const openCiel = tl("Open Ciel");
+  const cielBtn = h("button", {
+    title: openCiel, "aria-label": openCiel, onclick: () => void Bridge.openSettingsWindow("home"),
+  }, cielFace());
+  // Plan usage pills (off by default), Claude first.
   const claudePill = buildPlanPill(false);
   const codexPill = buildPlanPill(true);
   const planPills = h("div", { class: "plan-pills" }, claudePill.el, codexPill.el);
@@ -194,7 +216,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
     { id: "header" },
     tabsRow,
     clockSlot,
-    h("div", { class: "header-actions" }, planPills, gearBtn, soundBtn),
+    h("div", { class: "header-actions" }, planPills, petBtn, cielBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
 
@@ -232,11 +254,10 @@ export function buildHeader(actions: ViewActions): ViewHost {
         tabsRow.dataset.order = key;
         tabsRow.replaceChildren(...order.map((id) => tabEls[id]));
       }
-      gearBtn.classList.toggle("on", v === "settings");
-      clear(gearBtn);
-      gearBtn.append(svg(v === "settings" ? ICONS.gearFill : ICONS.gear, 14));
-      clear(soundBtn);
-      soundBtn.append(svg(State.settings.soundEnabled ? ICONS.speakerOn : ICONS.speakerOff, 14));
+      petBtn.hidden = !State.petVisible && !selectedPet(State.settings.pet);
+      petBtn.title = State.petVisible ? t("Call the pet home") : t("Show the pet");
+      petBtn.setAttribute("aria-label", petBtn.title);
+      petBtn.classList.toggle("on", State.petVisible);
       syncPlanPills();
       el.style.opacity = v === "confused" ? "0" : "1";
 
@@ -355,7 +376,7 @@ function buildDetailPane(actions: ViewActions): DetailPane {
 
   /** The files the session edited, newest first: a press opens the diff. How many shown. */
   function syncEdits(task: AgentTask, wide: boolean, max: number): number {
-    const list = wide ? recentEdits(State.sessionDiffs.get(task.id) ?? [], max) : [];
+    const list = wide ? recentEdits(State.visibleDiffs(task.id) ?? [], max) : [];
     const key = list.map((d) => `${d.id}:${d.added}:${d.removed}`).join("|");
     if (key === editsKey) return list.length;
     editsKey = key;
@@ -406,7 +427,7 @@ function buildDetailPane(actions: ViewActions): DetailPane {
       // Ctrl+E (⌘E, islandToggleDiff): closes the diff that is open, else
       // opens the pill's latest edit.
       if (closeDiff()) return;
-      const diffs = taskId ? State.sessionDiffs.get(taskId) : undefined;
+      const diffs = taskId ? State.visibleDiffs(taskId) : undefined;
       const last = diffs?.[diffs.length - 1];
       if (last?.id == null) return;
       activeDiffId = last.id;
@@ -748,9 +769,6 @@ function lighten(hex: string, amount: number): string {
 
 // ── Approval ──────────────────────────────────────────────────────────────────
 
-/** How long a fresh permission card ignores clicks on its buttons. */
-const CLICK_GUARD_MS = 600;
-
 /**
  * The ⌃ in the corner of a waiting card: folds the island to its compact size
  * and leaves the request waiting — nothing is answered (Mac #290). Opening the
@@ -1064,6 +1082,44 @@ function buildSettings(actions: ViewActions): ViewHost {
   };
 }
 
+// ── Canvas ────────────────────────────────────────────────────────────────────
+
+/**
+ * What the brain just drew (core/canvas.ts), small, with a button to see it
+ * big in the Ciel window. Shown only while the island is open on it: a live
+ * page stops as soon as the island folds, hides or turns to another view.
+ */
+function buildCanvas(): ViewHost {
+  const title = h("div", { class: "canvas-title" });
+  const open = h("button", {
+    class: "canvas-open",
+    text: t("Open in the window"),
+    onclick: () => void Bridge.openSettingsWindow("canvas"),
+  });
+  const stage = h("div", { class: "canvas-stage" });
+  const el = h("div", { class: "view canvas-view" },
+    h("div", { class: "card" }, h("div", { class: "canvas-body" }, h("div", { class: "canvas-head" }, title, open), stage)));
+  let shown: string | null = null;
+  const take = () => {
+    if (shown === null) return;
+    shown = null;
+    hideDrawing(stage);
+  };
+  return {
+    el,
+    sync() {
+      const drawing = State.canvas;
+      title.textContent = drawing?.title ?? "";
+      const wanted = State.mode === "expanded" && drawing ? drawing.id : null;
+      if (wanted === shown) return;
+      if (!wanted || !drawing) return take();
+      shown = wanted;
+      void showDrawing(stage, drawing);
+    },
+    idle: take,
+  };
+}
+
 // ── Placeholders filled in later stages ───────────────────────────────────────
 
 function buildPlaceholder(title: Msg, sub: string): ViewHost {
@@ -1101,6 +1157,7 @@ export function buildViews(
   map.set("recap", buildRecap(actions));
   map.set("notifications", buildInbox(actions, onInboxRows));
   map.set("agents", buildSessions(actions, onHeightChange));
+  map.set("canvas", buildCanvas());
   // Not in the Windows v1: sending a file by email, window attach + web result.
   map.set("mail", buildPlaceholder(tl("Sending by email isn't in this version."), ""));
   map.set("searching", buildPlaceholder(tl("Claude is searching…"), ""));

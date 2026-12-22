@@ -19,6 +19,7 @@
 //   Ctrl+Alt+A       waiting permission      Ctrl+Alt+S      mute Ciel
 //   Ctrl+Alt+T       open the terminal
 //   Ctrl+Alt+D       Ciel to the desktop, or home again (the Mac's ⌃⌥D)
+//   Ctrl+Alt+P       show or hide the pet
 //   Ctrl+Alt+N       open / close the island (off by default, as on the Mac)
 //
 // ⌃⌥[ and ⌃⌥] became the arrows (brackets are AltGr characters almost
@@ -73,6 +74,7 @@ pub const ACTIONS: &[ActionDef] = &[
     action("clipboardOpen", "Ctrl+Alt+V", false, true),
     // During a call the Notetaker records: Ciel answers the last question put to you (notes/mod.rs).
     action("meetingAnswer", "Ctrl+Alt+K", true, true),
+    action("petToggle", "Ctrl+Alt+P", true, true),
 ];
 
 /// Linux desktops keep these Ctrl+Alt keys for themselves (GNOME and others: a
@@ -110,6 +112,7 @@ pub fn description(id: &str) -> &'static str {
         "nextPill" => n_("Next pill"),
         "prevPill" => n_("Previous pill"),
         "muteToggle" => n_("Mute or unmute Ciel"),
+        "petToggle" => n_("Show or hide the pet"),
         "desktopToggle" => n_("Send Ciel to the desktop"),
         "micToggle" => n_("Mute or unmute every microphone"),
         "clipboardOpen" => n_("Open the clipboard history"),
@@ -462,6 +465,9 @@ fn typed_character(shortcut: &Shortcut) -> Option<String> {
 /// new generation; an answer to an older one is dropped, so a slow desktop
 /// dialog can't overwrite what the latest settings asked for.
 #[cfg(target_os = "linux")]
+pub use wayland::hold as hold_key;
+
+#[cfg(target_os = "linux")]
 mod wayland {
     use super::*;
     use crate::portal::{self, Bound, Event, Wanted};
@@ -475,6 +481,41 @@ mod wayland {
         /// No portal (or no session bus): today's commands instead, for the
         /// rest of the run.
         Gone,
+    }
+
+    /// Told when the held key goes down (true) and up.
+    pub type Held = Box<dyn Fn(bool) + Send>;
+    /// Flow dictation's hold-to-talk key (flow/wayland.rs) goes in the same
+    /// session as the shortcuts: the desktop keeps one list per app, a second
+    /// session's list took the place of the first, and the desktop's dialog
+    /// came back at every start.
+    static HOLD: Mutex<Option<(Wanted, Held)>> = Mutex::new(None);
+    /// What `bind` asked for last, to ask again with or without the held key.
+    static ASKED: Mutex<Vec<Wanted>> = Mutex::new(Vec::new());
+
+    fn with_hold(mut wanted: Vec<Wanted>) -> Vec<Wanted> {
+        if let Some((key, _)) = &*HOLD.lock().unwrap() {
+            wanted.push(key.clone());
+        }
+        wanted
+    }
+
+    /// Takes the held key into the session, or out of it (`None`). False when
+    /// there is no portal.
+    pub fn hold<R: Runtime>(app: &AppHandle<R>, key: Option<(Wanted, Held)>) -> bool {
+        let Some(registry) = app.try_state::<Registry>() else { return false };
+        let mut link = registry.wayland.lock().unwrap();
+        *HOLD.lock().unwrap() = key;
+        match &mut *link {
+            Link::Gone => false,
+            // The first `bind` takes it along.
+            Link::NotStarted => true,
+            Link::Running { handle, gen } => {
+                *gen += 1;
+                let asked = ASKED.lock().unwrap().clone();
+                handle.bind(*gen, with_hold(asked))
+            }
+        }
     }
 
     /// Hands the planned shortcuts to the desktop. False when there is no
@@ -518,7 +559,8 @@ mod wayland {
         }
         let Link::Running { handle, gen } = &mut *link else { return false };
         *gen += 1;
-        if !handle.bind(*gen, wanted) {
+        *ASKED.lock().unwrap() = wanted.clone();
+        if !handle.bind(*gen, with_hold(wanted)) {
             *link = Link::Gone;
             return false;
         }
@@ -541,8 +583,15 @@ mod wayland {
     /// What the portal thread says. Runs on that thread.
     fn on_event<R: Runtime>(app: &AppHandle<R>, event: Event) {
         let Some(registry) = app.try_state::<Registry>() else { return };
-        if let Event::Activated(id) = &event {
-            if let Some(def) = find(id).filter(|d| d.ported) {
+        if let Event::Activated(id) | Event::Deactivated(id) = &event {
+            let down = matches!(event, Event::Activated(_));
+            if let Some((key, held)) = &*HOLD.lock().unwrap() {
+                if key.id == *id {
+                    held(down);
+                    return;
+                }
+            }
+            if let Some(def) = find(id).filter(|d| down && d.ported) {
                 dispatch(app, def.id);
             }
             return;
@@ -657,6 +706,7 @@ mod wayland {
             // Left out of the answer.
             assert_eq!(of(&r, "muteToggle").status, Status::Refused);
             assert_eq!(of(&r, "desktopToggle").status, Status::Refused);
+            assert_eq!(of(&r, "petToggle").status, Status::Refused);
             // Never handed over: untouched.
             assert_eq!(of(&r, "toggleIsland").status, Status::Off);
             assert_eq!(of(&r, "attachFrontWindow").status, Status::NotPorted);
@@ -706,9 +756,9 @@ mod wayland {
 mod tests {
     use super::*;
 
-    const MAC_IDS: [&str; 12] = [
+    const MAC_IDS: [&str; 13] = [
         "toggleIsland", "openChat", "goToAlert", "jumpToTerminal", "attachFrontWindow",
-        "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "clipboardOpen", "meetingAnswer",
+        "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "clipboardOpen", "meetingAnswer", "petToggle",
     ];
 
     fn never(_: &Shortcut) -> Option<String> {
@@ -884,6 +934,7 @@ mod tests {
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "muteToggle"])), Some("muteToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut"])), None);
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "rm -rf"])), None);
+        assert_eq!(from_args(&args(&["ciel", "--shortcut", "petToggle"])), Some("petToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "desktopToggle"])), Some("desktopToggle"));
         assert_eq!(from_args(&args(&["ciel", "--shortcut", "attachFrontWindow"])), None);
         assert_eq!(from_args(&args(&["ciel"])), None);

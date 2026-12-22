@@ -1,0 +1,15 @@
+#preferences-error {
+  position: fixed;
+  z-index: 10000;
+  inset-inline: 12px;
+  top: 8px;
+  max-width: 36rem;
+  margin-inline: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #322225;
+  color: white;
+  font: 13px/1.4 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}

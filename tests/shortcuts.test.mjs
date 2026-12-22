@@ -18,7 +18,7 @@ const MAC_IDS = [
   "toggleIsland", "openChat", "goToAlert", "jumpToTerminal", "attachFrontWindow",
   "nextPill", "prevPill", "muteToggle", "desktopToggle",
   // The Tools' own, after the Mac's.
-  "micToggle", "clipboardOpen", "meetingAnswer",
+  "micToggle", "clipboardOpen", "meetingAnswer", "petToggle",
 ];
 
 // ── Defaults (testDefaultsExhaustive, testAllDefaultsHaveModifier, testNoDefaultDuplicates) ──
@@ -98,7 +98,7 @@ test("only the island toggle and the clipboard are off by default; the one not p
     assert.equal(d.ported, d.id !== "attachFrontWindow", d.id);
   }
   assert.deepEqual(activeKeys({}).map(([id]) => id), [
-    "openChat", "goToAlert", "jumpToTerminal", "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "meetingAnswer",
+    "openChat", "goToAlert", "jumpToTerminal", "nextPill", "prevPill", "muteToggle", "desktopToggle", "micToggle", "meetingAnswer", "petToggle",
   ]);
   // The Mac's ⌃⌥D, on the same letter.
   assert.equal(SHORTCUTS.find((d) => d.id === "desktopToggle").defaultKeys, "Ctrl+Alt+D");
@@ -451,7 +451,7 @@ test("next and previous pill wrap around and open the overview", () => {
 test("mute flips the sound, saves it, and Ciel reacts", () => {
   runGlobalShortcut(host, "muteToggle", resume);
   assert.equal(State.settings.soundEnabled, false);
-  assert.equal(sent("save_settings").at(-1).settings.soundEnabled, false);
+  assert.equal(sent("save_settings").at(-1).changes.find(c => c.path[0] === "soundEnabled")?.value, false);
   runGlobalShortcut(host, "muteToggle", resume);
   assert.equal(State.settings.soundEnabled, true);
   assert.deepEqual(did, ["emote:annoyed", "emote:happy"]);
@@ -479,6 +479,40 @@ test("the desktop shortcut arrives like the others, and runs from the command li
   assert.deepEqual(did, ["resume", "desktop"]);
   const rust = readFileSync(new URL("../src-tauri/src/shortcuts.rs", import.meta.url), "utf8");
   assert.match(rust, /from_args\(&args\(&\["ciel", "--shortcut", "desktopToggle"\]\)\), Some\("desktopToggle"\)/);
+});
+
+test("the pet shortcut opens the picker for an empty or unknown selection", () => {
+  for (const pet of ["future-pet", ""]) {
+    State.settings.pet = pet;
+    emit("shortcut", "petToggle");
+  }
+  assert.deepEqual(sent("open_settings_window"), [{ page: "pets" }, { page: "pets" }]);
+  assert.deepEqual(sent("pet_toggle"), []);
+  State.settings.pet = "daily";
+  emit("shortcut", "petToggle");
+  assert.equal(sent("pet_toggle").length, 1);
+  // A pet already out still goes home, whatever the saved choice became.
+  State.settings.pet = "future-pet";
+  State.petVisible = true;
+  emit("shortcut", "petToggle");
+  assert.equal(sent("pet_toggle").at(-1).home, true);
+  State.petVisible = false;
+  State.settings.pet = "";
+});
+
+test("the pet shortcut toggles its own window without taking the keyboard", () => {
+  assert.equal(SHORTCUTS.find((d) => d.id === "petToggle").defaultKeys, "Ctrl+Alt+P");
+  State.settings.pet = "noir";
+  emit("shortcut", "petToggle");
+  emit("pet-visible", true);
+  assert.equal(State.petVisible, true);
+  emit("shortcut", "petToggle");
+  emit("pet-visible", false);
+  assert.equal(State.petVisible, false);
+  assert.equal(sent("pet_toggle").length, 2);
+  assert.equal(sent("pet_toggle")[1].home, true);
+  State.settings.pet = "";
+  assert.deepEqual(did, []);
 });
 
 test("actions that aren't the island's do nothing here", () => {

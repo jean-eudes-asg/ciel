@@ -165,7 +165,7 @@ fn enable(app: &AppHandle, flow: &Arc<Flow>) {
             }
         },
         #[cfg(target_os = "linux")]
-        Err("wayland") => wayland::listen(tx.clone()).map(|h| Box::new(h) as Box<dyn std::any::Any + Send>),
+        Err("wayland") => wayland::listen(app, tx.clone()).map(|h| Box::new(h) as Box<dyn std::any::Any + Send>),
         Err(why) => {
             crate::log::line(format!("flow: no key on this desktop ({why}); the pill's buttons still work"));
             None
@@ -666,13 +666,13 @@ pub fn flow_paste_again(app: AppHandle, flow: State<Arc<Flow>>) {
 }
 
 #[tauri::command]
-pub fn flow_models_download(app: AppHandle) {
-    speech::download(app);
+pub fn flow_models_download(app: AppHandle, speakers: Option<bool>) {
+    speech::start_download(app, if speakers == Some(true) { &speech::DIARIZER } else { &speech::PARAKEET });
 }
 
 #[tauri::command]
-pub fn flow_models_remove(app: AppHandle) {
-    speech::remove(&app);
+pub fn flow_models_remove(app: AppHandle, speakers: Option<bool>) {
+    speech::remove(&app, if speakers == Some(true) { &speech::DIARIZER } else { &speech::PARAKEET });
 }
 
 // ── The pill's page ───────────────────────────────────────────────────────────
