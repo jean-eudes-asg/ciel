@@ -1,5 +1,11 @@
 // Ciel for Windows — app wiring and the commands the island calls.
 
+// macOS builds and tests, but most of what the Windows and Linux code calls
+// (wallpapers, session windows, the browser bridge…) has no macOS caller yet.
+// Each item loses this as the macOS port wires it up; Windows and Linux keep
+// every warning.
+#![cfg_attr(target_os = "macos", allow(dead_code, unused_imports))]
+
 mod agent_hooks;
 mod asked;
 #[cfg(feature = "personal")]
@@ -142,7 +148,7 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 #[tauri::command]
 fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::PreferenceChange>) -> Result<(), String> {
     let _write = shared.preference_write.lock().unwrap();
-    let (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed) = {
+    let (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed) = {
         let mut current = shared.settings.lock().unwrap();
         let on_error = |error| {
             let _ = app.emit("settings-changed", &*current);
@@ -150,6 +156,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         };
         let settings = settings::apply_changes(&current, changes).map_err(on_error)?;
         settings::save(&settings).map_err(|error| on_error(error.to_string()))?;
+        let saver_changed = current.screensaver_minutes != settings.screensaver_minutes;
         let screen_changed = current.screen != settings.screen
             || (current.pet_enabled() && !settings.pet_enabled());
         let autostart_changed = current.autostart != settings.autostart;
@@ -157,7 +164,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         let desktop_changed = current.desktop_notifications != settings.desktop_notifications;
         let panel_changed = current.hide_gnome_panel != settings.hide_gnome_panel;
         *current = settings.clone();
-        (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed)
+        (settings, screen_changed, autostart_changed, shortcuts_changed, desktop_changed, panel_changed, saver_changed)
     };
     // A development build never writes the login item: it would start
     // target/debug/ciel at login, with no dev server to load its pages from.
@@ -167,6 +174,9 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
         if let Err(err) = result {
             eprintln!("[ciel] autostart: {err}");
         }
+    }
+    if saver_changed {
+        screensaver::wake();
     }
     if screen_changed {
         island::apply_geometry(&app, &settings.screen, &shared.gate);
@@ -299,6 +309,10 @@ fn set_island_rect(
 fn focus_window(app: AppHandle, focused: bool) {
     let Some(win) = island::window(&app) else { return };
     platform::set_activating(&win, focused);
+    // On macOS set_activating already made the island's panel key; set_focus
+    // would also activate Ciel and take the keyboard from the app in front
+    // for good.
+    #[cfg(not(target_os = "macos"))]
     if focused {
         let _ = win.set_focus();
     }
@@ -396,8 +410,9 @@ fn open_session(session_id: Option<String>, path: Option<String>) -> bool {
     }
     // Linux asks the display server, KWin or the terminal, which can take a
     // moment: never on the UI thread a sync command runs on. VS Code still
-    // opens when none of them could bring the window forward.
-    #[cfg(target_os = "linux")]
+    // opens when none of them could bring the window forward. macOS finds no
+    // window yet, so VS Code opens.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         std::thread::spawn(move || {
             if !platform::focus_session_window(&owners, &folder) {

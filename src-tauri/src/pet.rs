@@ -1153,6 +1153,8 @@ impl Visit {
     fn place(&mut self, win: &WebviewWindow, mode: DesktopMode) {
         let frame = self.frame(mode);
         let (centre, size, scale) = (frame.centre, frame.size, frame.scale);
+        // Only the Windows and Linux windows below take the body's size.
+        #[cfg_attr(target_os = "macos", allow(unused_variables))]
         let [w, h] = size;
         let origin = frame.offset.map(|v| v + PAD);
         let [x, y]: Point = std::array::from_fn(|i| centre[i] - (size[i] / 2.0 + origin[i]) * scale);
