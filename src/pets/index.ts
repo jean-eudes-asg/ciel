@@ -10,12 +10,18 @@ export function hasPortrait(id: string) {
 }
 
 const controls: PetControl[] = [
+  { key: "nickname", label: N_("Nickname"), type: "text", default: "" },
+  { key: "eyes", label: N_("Eyes"), type: "choice", default: "original", choices: {
+    original: N_("Original"), blue: N_("Blue"), green: N_("Green"), amber: N_("Amber"), violet: N_("Violet"),
+  } },
   { key: "accessory", label: N_("Accessory"), type: "choice", default: "none", choices: {
     none: N_("None"), scarf: N_("Scarf"), hat: N_("Hat"), phones: N_("Headphones"),
+    winter: N_("Hat and scarf"), cozy: N_("Headphones and scarf"),
   } },
   { key: "personality", label: N_("Personality"), type: "choice", default: "balanced", choices: {
     calm: N_("Calm"), balanced: N_("Balanced"), playful: N_("Playful"),
   } },
+  { key: "habits", label: N_("Idle animations"), type: "toggle", default: true },
 ];
 
 export const pets: readonly PetDefinition[] = [cloud, ...friends].map(pet => ({

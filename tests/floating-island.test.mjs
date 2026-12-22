@@ -329,6 +329,24 @@ test("floating island", async t => {
     settle();
   });
 
+  await t.test("stroking the island and holding still tickle the pet without opening the panel", () => {
+    const el = island.islandEl;
+    el.hasPointerCapture = () => false;
+    const press = { isPrimary: true, button: 0, pointerId: 3, target: { closest: () => null },
+      clientX: 360, clientY: 160, screenX: 1750, screenY: 480, preventDefault() {} };
+    const time = performance.now();
+    for (const [i, clientX] of [340, 378, 340, 378].entries()) {
+      el.listeners.get("pointermove")[0]({ ...press, clientX, buttons: 0, timeStamp: time + i * 42 });
+    }
+    assert.equal(island.petLife.active?.kind, "pet");
+    settle();
+    el.listeners.get("pointerdown")[0]({ ...press, timeStamp: time + 3000 });
+    el.listeners.get("pointerup")[0]({ ...press, type: "pointerup", timeStamp: time + 3700 });
+    assert.equal(island.petLife.active?.kind, "tickle");
+    assert.equal(State.mode, "compact");
+    settle();
+  });
+
   await t.test("a drag follows the pointer on screen however far the window trails", () => {
     const el = island.islandEl;
     el.hasPointerCapture = () => true;

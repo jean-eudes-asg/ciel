@@ -1,3 +1,4 @@
+import { petWeather } from "../core/pet-life";
 import { focusGrowth } from "../core/pet-focus";
 import { dailySwitch } from "../core/pet-options";
 import { Tools } from "../tools/store";
@@ -135,6 +136,8 @@ export async function registerPet(host: Host) {
     const pending = State.pendingApproval;
     const data = snapshot(Sessions.rows(pending, now), pending, track(), host.petAudio);
     data.summary.error = State.effectiveState === "error";
+    data.summary.busy = State.paused || !!focus;
+    data.summary.weather = petWeather(Tools.weather, now);
     if (sprout) data.summary.growth = Math.round(focusGrowth(Tools.timers, now) * 100) / 100;
     // Repeated hooks still count as activity. Track refreshes and cover
     // colour changes should never keep a quiet pet awake.

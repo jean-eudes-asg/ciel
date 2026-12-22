@@ -148,3 +148,83 @@ test("the week a day is in, its number, and what comes next", () => {
   assert.equal(nextEvent(events, now + hour).title, "Later");
   assert.equal(nextEvent(events, now + 5 * hour), null);
 });
+
+test("a terminal handoff stays above newer work, without borrowing the pending card", async () => {
+  const { dockSnapshot } = await import("../src/core/dock.ts");
+  const { agentsLine } = await import("../src/views/today.ts");
+  const store = new SessionStore();
+  event(store, CLAUDE, "a", "PermissionRequest", 1);
+  event(store, CODEX, "b", "PermissionRequest", 2, { terminalRequest: true });
+  event(store, CODEX, "c", "PreToolUse", 3);
+  const rows = store.rows({ pillId: CLAUDE.pillId, sessionId: "a" }, T0 + 4000);
+  assert.deepEqual(rows.map(s => s.sessionId), ["a", "b", "c"]);
+  assert.deepEqual(rows.filter(s => s.phase === "asking").map(s => s.sessionId), ["a"]);
+  assert.deepEqual(countSessions(rows), { asking: 2, working: 1, done: 0, error: 0 });
+  event(store, CLAUDE, "a", "Stop", 5);
+  const next = store.rows(null, T0 + 6000);
+  assert.equal(agentsLine(next), "1 needs you");
+  const dock = dockSnapshot(next, null);
+  assert.equal(dock.asker, CODEX.agent);
+  assert.equal(dock.crew[0].terminalRequest, true);
+  assert.deepEqual(dock.agents, countSessions(next));
+  event(store, CODEX, "b", "PostToolUse", 7);
+  assert.equal(countSessions(store.rows(null, T0 + 8000)).asking, 0);
+});
+
+test("only the live request gets buttons and a stale button cannot answer its replacement", async t => {
+  const { petDom } = await import("./pet-dom.mjs");
+  petDom();
+  const { State } = await import("../src/core/state.ts");
+  const { Sessions } = await import("../src/core/sessions.ts");
+  const { CLICK_GUARD_MS } = await import("../src/core/approval.ts");
+  const { buildSessions } = await import("../src/views/sessions.ts");
+  const now = Date.now();
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const decide = t.mock.fn();
+  const view = buildSessions({ decide });
+  const before = Sessions.swap([]);
+  const prior = State.pendingApproval;
+  t.after(() => {
+    State.pendingApproval = prior;
+    Sessions.swap(before);
+  });
+  event(Sessions, CODEX, "terminal", "PermissionRequest", 0, { now, terminalRequest: true });
+  event(Sessions, CODEX, "live", "PermissionRequest", 0, { now });
+  State.pendingApproval = { ...CODEX, sessionId: "live", requestId: "first", command: "example" };
+  view.sync();
+  const buttons = () => view.el.find(".primary");
+  assert.equal(buttons().length, 1);
+  assert.equal(view.el.find(".session-row")[1].find(".btn").length, 0);
+  const old = buttons()[0];
+  clock += CLICK_GUARD_MS + 1;
+  State.pendingApproval = { ...State.pendingApproval, requestId: "second" };
+  old.fire("click");
+  view.sync();
+  buttons()[0].fire("click");
+  clock += CLICK_GUARD_MS + 1;
+  old.fire("click");
+  assert.equal(decide.mock.callCount(), 0);
+  buttons()[0].fire("click");
+  assert.deepEqual(decide.mock.calls.map(c => c.arguments), [["allow"]]);
+});
+
+test("Today redraws a terminal handoff immediately even when its underlying phase remains working", async t => {
+  const { petDom } = await import("./pet-dom.mjs");
+  petDom();
+  const { Sessions } = await import("../src/core/sessions.ts");
+  const { buildToday } = await import("../src/views/today.ts");
+  const before = Sessions.swap([]);
+  t.after(() => Sessions.swap(before));
+  const view = buildToday({});
+  const now = Date.now();
+  for (const [at, name, terminalRequest, expected] of [
+    [0, "PreToolUse", false, "1 working"],
+    [1, "PermissionRequest", true, "1 needs you"],
+    [2, "PostToolUse", false, "1 working"],
+  ]) {
+    event(Sessions, CODEX, "a", name, 0, { now: now + at, terminalRequest });
+    view.sync();
+    assert.ok(view.el.textContent.includes(expected), view.el.textContent);
+  }
+});

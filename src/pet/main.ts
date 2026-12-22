@@ -40,7 +40,7 @@ function pointer(e: PointerEvent, phase: "move" | "end" | "cancel") {
   if (!dragged) {
     if (phase === "cancel") return;
     if (Math.hypot(dx, dy) < DRAG_DISTANCE * scale) {
-      if (phase === "end" && view.small) void Bridge.petPanel(true);
+      if (phase === "end" && view.small && !(ms > 500 && view.tickle())) void Bridge.petPanel(true);
       return;
     }
     dragged = true;

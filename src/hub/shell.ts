@@ -1,8 +1,4 @@
-// The Ciel window: a menu of five spaces — Today, Island, Voice, Sky and
-// Preferences — the space you are in open on its pages, a small Ciel beside
-// the page you are on; the page on the right under a plain title. The setup
-// takes the whole window while it runs (settings/setup.ts) and waits at the
-// foot of the menu until it is done. Pitch black, or white.
+// Settings navigation and the lifetime of each page. Setup takes the whole window.
 
 import "@fontsource-variable/nunito/wght.css";
 import "./hub.css";
@@ -12,80 +8,10 @@ import { onEvent } from "../core/bridge";
 import { FlowBridge, type FlowPrefs, type FlowStatus, type ModelsStatus } from "../core/flow";
 import { NO_BRAIN } from "../core/brain";
 import { cielMark, constellation } from "./constellation";
-import { icon, keyLabel } from "./ui";
+import { icon, iconButton, keyLabel } from "./ui";
 
-export type PageId =
-  | "home" | "games" | "canvas"
-  | "dictation" | "notes" | "insights" | "dictionary" | "snippets" | "styles" | "flowsettings"
-  | "general" | "pets" | "pills" | "agents" | "chat" | "voice" | "tools" | "dock" | "integrations" | "shortcuts" | "wallpaper"
-  | "screensaver" | "updates" | "setup";
-
-export type SpaceId = "today" | "island" | "listen" | "sky" | "prefs";
-
-interface PageDef {
-  id: PageId;
-  title: () => string;
-  /** The line under the title of the pages drawn from the island's settings. */
-  subtitle?: () => string;
-  /** Pages with columns and lists get the window's full width. */
-  wide?: boolean;
-}
-
-interface SpaceDef {
-  id: SpaceId;
-  icon: string;
-  title: () => string;
-  pages: PageDef[];
-}
-
-export const SPACES: SpaceDef[] = [
-  {
-    id: "today", icon: "sun", title: () => t("Today"), pages: [
-      { id: "home", title: () => t("Your day"), wide: true },
-      { id: "games", title: () => t("Games"), wide: true },
-      { id: "canvas", title: () => t("Canvas"), wide: true },
-    ],
-  },
-  {
-    id: "island", icon: "island", title: () => t("Island"), pages: [
-      { id: "pills", title: () => t("Active pills"), subtitle: () => t("The pills shown in the island, their order and their colours.") },
-      { id: "agents", title: () => t("Agents"), subtitle: () => t("Claude Code, Codex and the other agents Ciel follows.") },
-      { id: "tools", title: () => t("Tools"), subtitle: () => t("The island's clipboard, timers, controls, weather and shelf.") },
-      { id: "dock", title: () => t("Dock"), subtitle: () => t("Your apps, your agents and the time, in a bar at the bottom of the screen.") },
-      { id: "integrations", title: () => t("Integrations"), subtitle: () => t("Stripe, GitHub, Vercel, n8n, Notion and the rest.") },
-      { id: "chat", title: () => t("Chat"), subtitle: () => t("The AI of the island's chat, with your own keys.") },
-    ],
-  },
-  {
-    id: "listen", icon: "mic", title: () => t("Voice"), pages: [
-      { id: "dictation", title: () => t("Dictation"), wide: true },
-      { id: "notes", title: () => t("Notetaker"), wide: true },
-      { id: "voice", title: () => "OK Ciel" },
-      { id: "insights", title: () => t("Statistics"), wide: true },
-      { id: "dictionary", title: () => t("Dictionary") },
-      { id: "snippets", title: () => t("Snippets") },
-      { id: "styles", title: () => t("Styles") },
-      { id: "flowsettings", title: () => t("Settings") },
-    ],
-  },
-  {
-    id: "sky", icon: "cloud", title: () => t("Sky"), pages: [
-      { id: "wallpaper", title: () => t("Wallpaper"), subtitle: () => t("Ciel's sky on your desktop and lock screen, in his mood.") },
-      { id: "screensaver", title: () => t("Screensaver"), subtitle: () => t("A flip clock when you step away, and the screens off at night.") },
-    ],
-  },
-  {
-    id: "prefs", icon: "sliders", title: () => t("Preferences"), pages: [
-      { id: "general", title: () => t("General"), subtitle: () => t("Ciel, his sounds and how the island behaves.") },
-      { id: "pets", title: () => t("Pets") },
-      { id: "shortcuts", title: () => t("Shortcuts"), subtitle: () => t("The keys that open the island and its actions.") },
-      { id: "updates", title: () => t("Updates and privacy"), subtitle: () => t("New versions of Ciel, and what reaches the network.") },
-    ],
-  },
-];
-
-const ALL: PageDef[] = SPACES.flatMap((s) => s.pages);
-const spaceOf = (page: PageId) => SPACES.find((s) => s.pages.some((p) => p.id === page)) ?? SPACES[0];
+import { ALL, SPACES, PageHistory, pinnedPages, searchPages, spaceOf, type PageId, type SpaceId } from "./navigation";
+export { SPACES, type PageId, type SpaceId } from "./navigation";
 
 /** The window's colours: pitch black, white, or the system's. */
 export { applyTheme, type Theme as WindowTheme } from "../core/theme";
@@ -112,7 +38,7 @@ export interface HubOptions {
   version: string;
   flowPages: Partial<Record<PageId, FlowPageRenderer>>;
   /** Draws the island's settings for one of their pages into `container`. */
-  renderNotch(page: PageId, container: HTMLElement, signal: AbortSignal): Promise<void>;
+  renderNotch(page: PageId, container: HTMLElement, signal: AbortSignal, ctx: HubContext): Promise<void>;
   /** Draws the setup, over the whole window. */
   renderSetup(container: HTMLElement, ctx: HubContext): Promise<void>;
   /** The steps of the setup done so far, or null once it is finished. */
@@ -138,7 +64,7 @@ const DEFAULT_STATUS: FlowStatus = {
 /** A page's title block: where it is, what it is, and its actions on the right. */
 function pageHead(page: PageId, title: string, subtitle: string | null, actions: HTMLElement[] = []): HTMLElement {
   const copy = h("div", { class: "copy" },
-    h("div", { class: "crumb", text: spaceOf(page).title() }),
+    h("div", { class: "crumb", text: t(spaceOf(page).name) }),
     h("h1", { text: title }),
   );
   if (subtitle) copy.append(h("p", { text: subtitle }));
@@ -199,29 +125,135 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     statusLine.append(h("i", { class: `dot ${tone}` }), h("span", { text }));
   }
 
-  function drawMenu() {
-    clear(nav);
-    const open = spaceOf(current);
-    for (const space of SPACES) {
-      const head = h("button", {
-        class: space.id === open.id && current !== "setup" ? "hub-space open" : "hub-space",
-        onclick: () => void show(space.pages[0].id),
-      });
-      head.append(icon(space.icon), h("span", { text: space.title() }));
-      nav.append(head);
-      if (space.id !== open.id || current === "setup") continue;
-      const subs = h("div", { class: "hub-subs" });
-      for (const p of space.pages) {
-        const b = h("button", {
-          class: p.id === current ? "hub-item on" : "hub-item",
-          "aria-current": p.id === current ? "page" : "false",
-          onclick: () => void show(p.id),
-        });
-        b.append(cielMark(16, "hub-here"), h("span", { text: p.title() }));
-        subs.append(b);
-      }
-      nav.append(subs);
+  const history = new PageHistory();
+  const pinsKey = "ciel.hub.pins";
+  let pins: PageId[] = [];
+  try { pins = pinnedPages(localStorage.getItem(pinsKey)); } catch { /* Session only. */ }
+  let expanded: SpaceId | null = null;
+  const back = iconButton("back", "", () => travel(-1));
+  const forward = iconButton("forward", "", () => travel(1));
+  const pin = iconButton("pin", "", () => {
+    pins = pins.includes(current) ? pins.filter((p) => p !== current) : [...pins, current];
+    try { localStorage.setItem(pinsKey, JSON.stringify(pins)); } catch { /* Keep the session's pins. */ }
+    drawMenu();
+  });
+  const search = h("input", {
+    type: "search", class: "hub-input", role: "combobox", autocomplete: "off", spellcheck: "false",
+    "aria-autocomplete": "list", "aria-controls": "hub-results", "aria-keyshortcuts": "Control+k Meta+k",
+  });
+  const results = h("div", { id: "hub-results", role: "listbox", hidden: true });
+  const empty = h("div", { class: "hub-empty", role: "status", hidden: true });
+  let hits: ReturnType<typeof searchPages> = [];
+  let selected = 0;
+
+  function travel(delta: -1 | 1) {
+    const page = history.move(delta);
+    if (page) void show(page);
+  }
+
+  function selectResult(index: number) {
+    if (!hits.length) return;
+    selected = (index + hits.length) % hits.length;
+    for (const [i, el] of Array.from(results.children).entries()) {
+      el.setAttribute("aria-selected", String(i === selected));
     }
+    const item = results.children[selected];
+    search.setAttribute("aria-activedescendant", item.id);
+    item.scrollIntoView({ block: "nearest" });
+  }
+
+  function searchMenu() {
+    const active = Boolean(search.value.trim());
+    nav.hidden = active;
+    results.hidden = !active;
+    empty.hidden = true;
+    search.setAttribute("aria-expanded", String(active));
+    search.removeAttribute("aria-activedescendant");
+    hits = searchPages(search.value);
+    clear(results);
+    if (!active) return;
+    if (hits.length === 0) {
+      empty.textContent = t("No results");
+      empty.hidden = false;
+    }
+    for (const { page, group, target } of hits) {
+      const title = t(page.name);
+      results.append(h("button", {
+        class: "hub-result", id: "result-" + page.id, role: "option", tabindex: "-1",
+        onclick: () => void show(page.id, target),
+      }, h("strong", { text: target ?? title }), h("small", { text: target ? t(group) + " / " + title : t(group) })));
+    }
+    selectResult(0);
+  }
+
+  search.addEventListener("input", searchMenu);
+  search.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") {
+      search.value = "";
+      searchMenu();
+      search.blur();
+    } else if (hits.length && e.key === "Enter") {
+      const hit = hits[selected];
+      void show(hit.page.id, hit.target);
+    } else if (hits.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      selectResult(selected + (e.key === "ArrowDown" ? 1 : -1));
+    } else return;
+    e.preventDefault();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (current === "setup" || e.defaultPrevented || e.isComposing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      search.focus();
+      search.select();
+    } else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      travel(e.key === "ArrowLeft" ? -1 : 1);
+    } else return;
+    e.preventDefault();
+  });
+
+  function pageButton(id: PageId) {
+    const page = ALL.find((p) => p.id === id)!;
+    return h("button", {
+      class: id === current ? "hub-item on" : "hub-item",
+      "aria-current": id === current ? "page" : "false",
+      onclick: () => void show(id),
+    }, cielMark(16, "hub-here"), h("span", { text: t(page.name) }));
+  }
+
+  function drawMenu() {
+    const pinned = pins.includes(current);
+    function label(control: HTMLElement, value: string) {
+      control.title = value;
+      control.setAttribute("aria-label", value);
+    }
+    label(back, t("Back"));
+    label(forward, t("Forward"));
+    label(pin, pinned ? t("Unpin page") : t("Pin page"));
+    pin.setAttribute("aria-pressed", String(pinned));
+    back.toggleAttribute("disabled", !history.back);
+    forward.toggleAttribute("disabled", !history.forward);
+    search.placeholder = t("Search settings");
+    search.setAttribute("aria-label", search.placeholder);
+    clear(nav);
+    if (pins.length) {
+      nav.append(h("div", { class: "hub-pinned" }, h("small", { text: t("Pinned") }), ...pins.map(pageButton)));
+    }
+    for (const space of SPACES) {
+      const open = expanded === space.id;
+      const head = h("button", {
+        class: space.id === spaceOf(current).id ? "hub-space open" : "hub-space",
+        "aria-expanded": String(open), "data-space": space.id,
+        onclick: () => {
+          expanded = open ? null : space.id;
+          drawMenu();
+          nav.querySelector<HTMLButtonElement>('[data-space="' + space.id + '"]')?.focus();
+        },
+      }, icon(space.icon), h("span", { text: t(space.name) }), icon("down"));
+      nav.append(head);
+      if (open) nav.append(h("div", { class: "hub-subs" }, ...space.pages.map((p) => pageButton(p.id))));
+    }
+    searchMenu();
 
     clear(setupSlot);
     const progress = opts.setupProgress();
@@ -239,16 +271,24 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     }
   }
 
-  async function show(page: PageId) {
+  let active: HubContext | undefined;
+  async function show(page: PageId, target?: string) {
     const def = page === "setup" ? null : ALL.find((p) => p.id === page) ?? ALL[0];
-    ctx.onLeave?.();
-    ctx.onLeave = undefined;
+    active?.onLeave?.();
+    if (active) active.onLeave = undefined;
+    const context: HubContext = Object.create(ctx);
+    active = context;
     current = def?.id ?? "setup";
     const token = ++rendering;
+    context.navigate = (id) => { if (token === rendering) void show(id); };
+    history.visit(current);
+    expanded = spaceOf(current).id;
+    const fromSearch = !!search.value;
+    search.value = "";
 
     if (!def) {
       const layer = h("div", { class: "setup" });
-      await opts.renderSetup(layer, ctx);
+      await opts.renderSetup(layer, context);
       if (token !== rendering) return;
       clear(setupLayer);
       setupLayer.append(layer);
@@ -258,31 +298,51 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     }
 
     drawMenu();
+    // A pending keychain or model query must not leave stale controls usable.
+    scroll.inert = true;
+    scroll.setAttribute("aria-busy", "true");
     const page_ = h("div", { class: def.wide ? "hub-page wide" : "hub-page" });
     const renderer = opts.flowPages[def.id];
     if (renderer) {
-      await renderer(page_, ctx);
+      await renderer(page_, context);
+      // A slow renderer can finish attaching its listeners after we left.
+      if (token !== rendering) return context.onLeave?.();
     } else {
-      page_.append(pageHead(def.id, def.title(), def.subtitle?.() ?? null));
+      page_.append(pageHead(def.id, t(def.name), def.subtitle ? t(def.subtitle) : null));
       const container = h("div", { id: "settings-root" });
       page_.append(container);
       const pageLife = new AbortController();
-      ctx.onLeave = () => pageLife.abort();
-      await opts.renderNotch(def.id, container, pageLife.signal);
+      context.onLeave = () => pageLife.abort();
+      await opts.renderNotch(def.id, container, pageLife.signal, context);
     }
     if (token !== rendering) return;
     root.classList.remove("in-setup");
     clear(setupLayer);
     clear(scroll);
     scroll.append(page_);
+    scroll.inert = false;
+    scroll.removeAttribute("aria-busy");
     scroll.scrollTop = 0;
+    if (fromSearch) {
+      const labels = page_.querySelectorAll<HTMLElement>("h2, label, .subhead, .name, .hub-label, .title, .shortcut-name, button, strong");
+      const match = target && [...labels].find((el) => el.textContent?.trim() === target && el.getClientRects().length);
+      const focus = match || page_.querySelector("h1");
+      if (focus) {
+        if (focus.tabIndex < 0) focus.tabIndex = -1;
+        focus.focus({ preventScroll: true });
+      }
+      if (match) match.scrollIntoView({ block: "center" });
+    }
+    nav.querySelector(".hub-subs .on")?.scrollIntoView({ block: "nearest" });
   }
 
   // ── The menu ──
   const side = h("nav", { class: "hub-side" });
   side.append(
-    h("div", { class: "hub-brand" }, cielMark(26, "hub-logo"), h("span", { text: "Ciel" })),
-    nav,
+    h("div", { class: "hub-brand" }, cielMark(26, "hub-logo"), h("span", { text: "Ciel" }),
+      h("div", { class: "hub-actions" }, back, forward, pin)),
+    h("div", { class: "hub-search" }, search, h("kbd", { text: "Ctrl K" })),
+    results, empty, nav,
     h("div", { class: "spacer" }),
     setupSlot,
     statusLine,

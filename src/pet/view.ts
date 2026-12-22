@@ -1,3 +1,4 @@
+import { PetLife } from "../core/pet-life";
 import { lightFor, type Light } from "../sky/palette";
 import { DEFAULT_WALLPAPER, type WallpaperPrefs } from "../sky/prefs";
 import { sceneSpec } from "../sky/scenes";
@@ -20,10 +21,17 @@ export class PetView {
   readonly content = document.createElement("section");
   private motion = new Motion();
   private companion = new Companion();
-  private daily = dailySwitch(() => this.wake());
+  private life = new PetLife(() => this.wake());
+  private settings?: Settings;
+  private daily = dailySwitch(() => {
+    if (this.settings) this.configure(this.settings);
+  });
+
   configure(settings: Settings) {
+    this.settings = settings;
     this.daily(settings.pet === "daily");
-    this.companion.configure(settings);
+    if (this.companion.configure(settings)) this.life.stop();
+    this.root.setAttribute("aria-label", String(this.companion.options.nickname || settings.pet));
     this.wake();
   }
   mood = new Personality();
@@ -64,6 +72,13 @@ export class PetView {
       this.mood.hover(performance.now());
       this.wake();
     });
+    this.root.addEventListener("pointermove", (event) => {
+      if (this.canPlay() && !event.buttons) this.life.stroke(event.clientX, event.timeStamp, 8);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.reset();
+      else { this.scheduleTap(); this.scheduleBalance(); this.wake(); }
+    });
     window.addEventListener("resize", () => this.wake());
     this.reduced.addEventListener("change", () => {
       this.reset();
@@ -91,7 +106,7 @@ export class PetView {
   }
 
   private scheduleTap() {
-    if (!this.frame || this.frame.rest === "sleep" || this.tapTimer || this.reduced.matches || !this.mood.request) return;
+    if (document.hidden || !this.frame || this.frame.rest === "sleep" || this.tapTimer || this.reduced.matches || !this.mood.request) return;
     this.tapTimer = window.setTimeout(() => {
       this.tapTimer = 0;
       this.tap();
@@ -128,7 +143,7 @@ export class PetView {
 
   // Schedule the next wobble only after landing.
   private scheduleBalance() {
-    if (this.reduced.matches || this.frame?.state !== "sitting" || this.frame.rest || this.balanceTimer) return;
+    if (document.hidden || this.reduced.matches || this.frame?.state !== "sitting" || this.frame.rest || this.balanceTimer) return;
     this.balanceTimer = window.setTimeout(() => {
       this.balanceTimer = 0;
       this.balance();
@@ -157,7 +172,21 @@ export class PetView {
     ], { duration: 480, easing: "ease-out" });
   }
 
+  private canPlay() {
+    const { summary, stance } = this.mood;
+    return this.small && !this.reduced.matches && !summary.busy && !summary.music.playing && !summary.recording &&
+      !summary.dictating && !summary.error && (stance === "stand" || stance === "sit") &&
+      (this.frame?.state === "rest" || this.frame?.state === "sitting");
+  }
+
+  tickle() {
+    if (!this.canPlay()) return false;
+    this.life.react("tickle", performance.now());
+    return true;
+  }
+
   private reset() {
+    this.life.stop();
     clearTimeout(this.tapTimer);
     this.tapTimer = 0;
     clearTimeout(this.balanceTimer);
@@ -201,7 +230,7 @@ export class PetView {
   }
 
   private wake() {
-    if (!this.frame || this.pending) return;
+    if (!this.frame || this.pending || document.hidden) return;
     if (this.reduced.matches) this.paint(performance.now());
     else this.pending = requestAnimationFrame(this.paint);
   }
@@ -232,6 +261,9 @@ export class PetView {
     }
     const reduced = this.reduced.matches;
     const dt = this.last ? Math.max(0, time - this.last) / 1000 : 1 / 60;
+    const play = this.canPlay();
+    if (!play) this.life.stop();
+    const moment = play ? this.life.sample(time, this.companion.options, this.mood.summary.weather ?? null) : undefined;
     const caught = this.motion.wobble !== undefined && time - this.motion.wobble >= BALANCE_MS;
     const active = !reduced && (this.motion.step(frame, time, dt) || this.mood.active(time, this.small));
     if (caught) {
@@ -243,9 +275,9 @@ export class PetView {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, canvas.width / 2, canvas.height / 2);
     ctx.save();
-    this.companion.draw(ctx, frame, this.motion, this.light.dark > .38, time, reduced, this.mood);
+    this.companion.draw(ctx, frame, this.motion, this.light.dark > .38, time, reduced, this.mood, moment);
     ctx.restore();
     this.last = active ? time : 0;
-    if (active) this.wake();
+    if (active || moment) this.wake();
   };
 }

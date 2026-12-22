@@ -24,6 +24,7 @@ import {
   sin,
   cos,
 } from "./surface";
+import { iris } from "../accessories";
 import { renderCloud, type CloudShape } from "../../cloud/render-cloud";
 import type { PetOptions } from "../types";
 
@@ -1132,7 +1133,7 @@ export function model(id: string, options: PetOptions, thumbnail: boolean): Mode
           c.fillText(s.error ? "!" : s.alert ? "?" : "...", 0, 9);
           return;
         }
-        const light = s.sleep ? "#7ebcff" : "#7dfff8";
+        const light = s.sleep ? "#7ebcff" : iris(options) ?? "#7dfff8";
         c.save();
         for (const d of [-1, 1]) {
           glow(c, 24 * d, 10, 10, 5, "#ff6dbdc4");

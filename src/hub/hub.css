@@ -134,11 +134,119 @@ body.hub-window {
   flex: none;
 }
 
+.hub-actions {
+  display: flex;
+  margin-inline-start: auto;
+}
+
+.hub-actions button.hub-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.hub-actions button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.hub-actions [aria-pressed="true"] svg {
+  color: var(--hi);
+  fill: currentColor;
+}
+
+[dir="rtl"] .hub-actions button:not([aria-pressed]) svg {
+  transform: scaleX(-1);
+}
+
+.hub-search {
+  margin: 14px 0 12px;
+  position: relative;
+}
+
+.hub-search input.hub-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.hub-search kbd {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 9px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2);
+  padding: 0 4px;
+  font: 550 11px/16px var(--font);
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+.hub-search input:placeholder-shown {
+  padding-inline-end: 56px;
+  text-overflow: ellipsis;
+}
+
+.hub-search input:not(:placeholder-shown) + kbd,
+.hub-search input:focus + kbd,
+.hub-nav[hidden] {
+  display: none;
+}
+
+.hub-pinned {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.hub-pinned small,
+.hub-empty {
+  display: block;
+  margin: 4px 9px;
+  font: 650 12px var(--font);
+  color: var(--text-2);
+}
+
+.hub-empty[hidden] {
+  display: none;
+}
+
+.hub-result {
+  display: grid;
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  padding: 8px 10px;
+  font: 500 14px var(--font);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.hub-result small {
+  color: var(--text-2);
+}
+
+.hub-result[aria-selected="true"],
+.hub-result:hover {
+  background: var(--raised);
+}
+
+.hub-space svg:last-child {
+  margin-inline-start: auto;
+  width: 14px;
+  height: 14px;
+}
+
+.hub-space[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
 .hub-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 20px;
 }
 
 .hub-space,
@@ -156,8 +264,8 @@ body.hub-window {
 
 .hub-space {
   gap: 10px;
-  height: 36px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 4px 8px;
   border-radius: 10px;
   color: var(--text-2);
   font-size: 14px;
@@ -197,11 +305,12 @@ body.hub-window {
 
 .hub-item {
   position: relative;
-  height: 32px;
+  min-height: 32px;
+  padding-block: 5px;
   padding-inline-start: 36px;
   padding-inline-end: 8px;
   border-radius: 8px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 13.5px;
   font-weight: 500;
 }
@@ -687,7 +796,7 @@ button.hub-icon svg {
   align-items: center;
   gap: 12px;
   padding: 32px 20px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 13.5px;
   text-align: center;
 }

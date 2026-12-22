@@ -18,6 +18,9 @@ export function petOptions(pet: PetDefinition, settings: Settings): PetOptions {
       case "range":
         options[control.key] = typeof value === "number" ? clamp(value, control.min, control.max) : control.default;
         break;
+      case "text":
+        options[control.key] = typeof value === "string" ? value.trim().slice(0, 24) : control.default;
+        break;
       case "color":
         options[control.key] = normalizeHex(value) ?? control.default;
         break;

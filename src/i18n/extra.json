@@ -1,6 +1,215 @@
 {
  "_about": "Strings added for Windows and Linux, keyed by their English text, with every language but English. Written by hand, like strings.json. See src/i18n/i18n.ts.",
  "strings": {
+  "Appearance and behavior": {
+   "zh-Hans": "外观和行为",
+   "hi": "रूप और व्यवहार",
+   "es": "Apariencia y comportamiento",
+   "ar": "المظهر والسلوك",
+   "fr": "Apparence et comportement",
+   "bn": "চেহারা ও আচরণ",
+   "pt-BR": "Aparência e comportamento",
+   "ru": "Вид и поведение",
+   "id": "Tampilan dan perilaku"
+  },
+  "Agents and AI": {
+   "zh-Hans": "智能体与 AI",
+   "hi": "एजेंट और एआई",
+   "es": "Agentes e IA",
+   "ar": "الوكلاء والذكاء الاصطناعي",
+   "fr": "Agents et IA",
+   "bn": "এজেন্ট ও এআই",
+   "pt-BR": "Agentes e IA",
+   "ru": "Агенты и ИИ",
+   "id": "Agen dan AI"
+  },
+  "Nickname": {
+   "zh-Hans": "昵称",
+   "hi": "पुकार का नाम",
+   "es": "Apodo",
+   "ar": "اللقب",
+   "fr": "Surnom",
+   "bn": "ডাকনাম",
+   "pt-BR": "Apelido",
+   "ru": "Кличка",
+   "id": "Nama panggilan"
+  },
+  "Eyes": {
+   "zh-Hans": "眼睛",
+   "hi": "आँखें",
+   "es": "Ojos",
+   "ar": "العينان",
+   "fr": "Yeux",
+   "bn": "চোখ",
+   "pt-BR": "Olhos",
+   "ru": "Глаза",
+   "id": "Mata"
+  },
+  "Idle animations": {
+   "zh-Hans": "空闲动画",
+   "hi": "खाली समय के ऐनिमेशन",
+   "es": "Animaciones en reposo",
+   "ar": "الحركات وقت الخمول",
+   "fr": "Animations au repos",
+   "bn": "অবসরের অ্যানিমেশন",
+   "pt-BR": "Animações em repouso",
+   "ru": "Анимация в покое",
+   "id": "Animasi saat diam"
+  },
+  "Petting": {
+   "zh-Hans": "抚摸",
+   "hi": "दुलार",
+   "es": "Caricias",
+   "ar": "الملاطفة",
+   "fr": "Caresses",
+   "bn": "আদর",
+   "pt-BR": "Carinho",
+   "ru": "Поглаживание",
+   "id": "Elus"
+  },
+  "No results": {
+   "zh-Hans": "没有结果",
+   "hi": "कोई नतीजा नहीं",
+   "es": "Sin resultados",
+   "ar": "لا توجد نتائج",
+   "fr": "Aucun résultat",
+   "bn": "কোনো ফলাফল নেই",
+   "pt-BR": "Nenhum resultado",
+   "ru": "Ничего не найдено",
+   "id": "Tidak ada hasil"
+  },
+  "Forward": {
+   "zh-Hans": "前进",
+   "hi": "आगे",
+   "es": "Adelante",
+   "ar": "للأمام",
+   "fr": "Suivant",
+   "bn": "সামনে",
+   "pt-BR": "Avançar",
+   "ru": "Вперёд",
+   "id": "Maju"
+  },
+  "Unpin page": {
+   "zh-Hans": "取消固定页面",
+   "hi": "पेज अनपिन करें",
+   "es": "Desfijar página",
+   "ar": "إلغاء تثبيت الصفحة",
+   "fr": "Détacher la page",
+   "bn": "পাতাটি আনপিন করুন",
+   "pt-BR": "Desafixar página",
+   "ru": "Открепить страницу",
+   "id": "Lepas sematan halaman"
+  },
+  "Pin page": {
+   "zh-Hans": "固定页面",
+   "hi": "पेज पिन करें",
+   "es": "Fijar página",
+   "ar": "تثبيت الصفحة",
+   "fr": "Épingler la page",
+   "bn": "পাতাটি পিন করুন",
+   "pt-BR": "Fixar página",
+   "ru": "Закрепить страницу",
+   "id": "Sematkan halaman"
+  },
+  "Search settings": {
+   "zh-Hans": "搜索设置",
+   "hi": "सेटिंग खोजें",
+   "es": "Buscar ajustes",
+   "ar": "البحث في الإعدادات",
+   "fr": "Rechercher un réglage",
+   "bn": "সেটিংস খুঁজুন",
+   "pt-BR": "Buscar configurações",
+   "ru": "Поиск настроек",
+   "id": "Cari pengaturan"
+  },
+  "Original": {
+   "zh-Hans": "原色",
+   "hi": "मूल",
+   "es": "Original",
+   "ar": "اللون الأصلي",
+   "fr": "Origine",
+   "bn": "আসল",
+   "pt-BR": "Original",
+   "ru": "Исходный",
+   "id": "Asli"
+  },
+  "Blue": {
+   "zh-Hans": "蓝色",
+   "hi": "नीला",
+   "es": "Azul",
+   "ar": "أزرق",
+   "fr": "Bleu",
+   "bn": "নীল",
+   "pt-BR": "Azul",
+   "ru": "Синий",
+   "id": "Biru"
+  },
+  "Green": {
+   "zh-Hans": "绿色",
+   "hi": "हरा",
+   "es": "Verde",
+   "ar": "أخضر",
+   "fr": "Vert",
+   "bn": "সবুজ",
+   "pt-BR": "Verde",
+   "ru": "Зелёный",
+   "id": "Hijau"
+  },
+  "Amber": {
+   "zh-Hans": "琥珀色",
+   "hi": "अंबर",
+   "es": "Ámbar",
+   "ar": "كهرماني",
+   "fr": "Ambre",
+   "bn": "অ্যাম্বার",
+   "pt-BR": "Âmbar",
+   "ru": "Янтарный",
+   "id": "Kuning jingga"
+  },
+  "Violet": {
+   "zh-Hans": "紫色",
+   "hi": "बैंगनी",
+   "es": "Violeta",
+   "ar": "بنفسجي",
+   "fr": "Violet",
+   "bn": "বেগুনি",
+   "pt-BR": "Violeta",
+   "ru": "Фиолетовый",
+   "id": "Ungu"
+  },
+  "Hat and scarf": {
+   "zh-Hans": "帽子和围巾",
+   "hi": "टोपी और मफलर",
+   "es": "Gorro y bufanda",
+   "ar": "قبعة ووشاح",
+   "fr": "Bonnet et écharpe",
+   "bn": "টুপি ও মাফলার",
+   "pt-BR": "Gorro e cachecol",
+   "ru": "Шапка и шарф",
+   "id": "Topi dan syal"
+  },
+  "Headphones and scarf": {
+   "zh-Hans": "耳机和围巾",
+   "hi": "हेडफ़ोन और मफलर",
+   "es": "Auriculares y bufanda",
+   "ar": "سماعات ووشاح",
+   "fr": "Casque et écharpe",
+   "bn": "হেডফোন ও মাফলার",
+   "pt-BR": "Fones e cachecol",
+   "ru": "Наушники и шарф",
+   "id": "Headphone dan syal"
+  },
+  "Stroke your pet with the pointer or press and hold to tickle it.": {
+   "zh-Hans": "用鼠标指针轻抚宠物，或按住鼠标逗它。",
+   "hi": "पॉइंटर से अपने साथी को सहलाएँ या गुदगुदाने के लिए दबाए रखें।",
+   "es": "Acaricia a tu mascota con el puntero o mantén pulsado para hacerle cosquillas.",
+   "ar": "داعب حيوانك الأليف بالمؤشر أو اضغط مطولا لدغدغته.",
+   "fr": "Caresse ton compagnon avec le pointeur ou garde le bouton enfoncé pour le chatouiller.",
+   "bn": "পয়েন্টার দিয়ে সঙ্গীকে আদর করুন বা সুড়সুড়ি দিতে চেপে ধরে রাখুন।",
+   "pt-BR": "Faça carinho no seu bichinho com o ponteiro ou mantenha o botão pressionado para fazer cócegas.",
+   "ru": "Погладьте питомца указателем или нажмите и удерживайте, чтобы пощекотать.",
+   "id": "Elus peliharaanmu dengan penunjuk atau tekan dan tahan untuk menggelitiknya."
+  },
   "Show or hide the pet": {
    "zh-Hans": "显示或隐藏桌面宠物",
    "hi": "पालतू साथी दिखाएं या छिपाएं",
@@ -4776,17 +4985,6 @@
    "ru": "Когда очистка включена, текст (но никогда не голос) уходит в Anthropic с вашим ключом Claude. Когда выключена, всё остаётся на этом компьютере.",
    "id": "Dengan pembersihan aktif, teks (tidak pernah suaramu) dikirim ke Anthropic dengan kunci Claude-mu. Saat nonaktif, semuanya tetap di komputer ini."
   },
-  "Ciel, his sounds and how the island behaves.": {
-   "zh-Hans": "Ciel、它的声音以及岛的行为方式。",
-   "hi": "Ciel, उसकी आवाज़ें और आइलैंड कैसे काम करता है।",
-   "es": "Ciel, sus sonidos y cómo se comporta la isla.",
-   "ar": "Ciel وأصواته وطريقة عمل الجزيرة.",
-   "fr": "Ciel, ses sons et le comportement de l'île.",
-   "bn": "Ciel, তার শব্দ আর আইল্যান্ড কেমন আচরণ করে।",
-   "pt-BR": "Ciel, seus sons e como a ilha se comporta.",
-   "ru": "Ciel, его звуки и поведение острова.",
-   "id": "Ciel, suaranya, dan cara pulau berperilaku."
-  },
   "The pills shown in the island, their order and their colours.": {
    "zh-Hans": "岛中显示的胶囊、它们的顺序和颜色。",
    "hi": "आइलैंड में दिखने वाली पिल्स, उनका क्रम और उनके रंग।",
@@ -6334,16 +6532,16 @@
    "ru": "Остров занимает верх экрана; панель по-прежнему видна в обзоре «Действия».",
    "id": "Pulau menempati bagian atas layar; bilah tetap muncul di ikhtisar Aktivitas."
   },
-  "Needs Ciel's extension for GNOME Shell: Integrations → Notifications → Open in the app.": {
-   "zh-Hans": "需要 Ciel 的 GNOME Shell 扩展：集成 → 通知 → 在应用中打开。",
-   "hi": "GNOME Shell के लिए Ciel का एक्सटेंशन चाहिए: एकीकरण → सूचनाएँ → ऐप में खोलें।",
-   "es": "Necesita la extensión de Ciel para GNOME Shell: Integraciones → Notificaciones → Abrir en la app.",
-   "ar": "يحتاج إلى إضافة Ciel لـ GNOME Shell: التكاملات ← الإشعارات ← الفتح في التطبيق.",
-   "fr": "Nécessite l'extension Ciel pour GNOME Shell : Intégrations → Notifications → Ouvrir dans l'application.",
-   "bn": "GNOME Shell-এর জন্য Ciel-এর এক্সটেনশন লাগবে: ইন্টিগ্রেশন → বিজ্ঞপ্তি → অ্যাপে খুলুন।",
-   "pt-BR": "Precisa da extensão do Ciel para o GNOME Shell: Integrações → Notificações → Abrir no app.",
-   "ru": "Нужно расширение Ciel для GNOME Shell: Интеграции → Уведомления → Открывать в приложении.",
-   "id": "Memerlukan ekstensi Ciel untuk GNOME Shell: Integrasi → Notifikasi → Buka di aplikasi."
+  "Needs Ciel's extension for GNOME Shell: Preferences → Notifications → Open in the app.": {
+   "zh-Hans": "需要 Ciel 的 GNOME Shell 扩展：偏好设置 → 通知 → 在应用中打开。",
+   "hi": "GNOME Shell के लिए Ciel का एक्सटेंशन चाहिए: प्राथमिकताएँ → सूचनाएँ → ऐप में खोलें।",
+   "es": "Necesita la extensión de Ciel para GNOME Shell: Preferencias → Notificaciones → Abrir en la app.",
+   "ar": "يحتاج إلى إضافة Ciel لـ GNOME Shell: التفضيلات ← الإشعارات ← الفتح في التطبيق.",
+   "fr": "Nécessite l'extension Ciel pour GNOME Shell : Préférences → Notifications → Ouvrir dans l'application.",
+   "bn": "GNOME Shell-এর জন্য Ciel-এর এক্সটেনশন লাগবে: পছন্দসমূহ → বিজ্ঞপ্তি → অ্যাপে খুলুন।",
+   "pt-BR": "Precisa da extensão do Ciel para o GNOME Shell: Preferências → Notificações → Abrir no app.",
+   "ru": "Нужно расширение Ciel для GNOME Shell: Параметры → Уведомления → Открывать в приложении.",
+   "id": "Memerlukan ekstensi Ciel untuk GNOME Shell: Preferensi → Notifikasi → Buka di aplikasi."
   },
   "This build can't update itself: new versions are on the website.": {
    "zh-Hans": "此版本无法自行更新：新版本请到网站下载。",
@@ -10292,16 +10490,16 @@
    "ru": "Чем вы программируете?",
    "id": "Anda ngoding pakai apa?"
   },
-  "Ciel follows its sessions in the island, and you answer it from there. Other agents can be added later in Island → Agents.": {
-   "zh-Hans": "Ciel 在岛中关注它的会话，你可以直接在那里回复。其他代理之后可在「岛 → 代理」中添加。",
-   "hi": "Ciel आइलैंड में इसके सेशन दिखाता है, और आप वहीं से जवाब देते हैं। दूसरे एजेंट बाद में आइलैंड → एजेंट में जोड़े जा सकते हैं।",
-   "es": "Ciel sigue sus sesiones en la isla, y le respondes desde ahí. Puedes añadir otros agentes después en Isla → Agentes.",
-   "ar": "يتابع Ciel جلساته في الجزيرة، وتجيبه من هناك. يمكن إضافة وكلاء آخرين لاحقًا من الشريط ← الوكلاء.",
-   "fr": "Ciel suit ses sessions dans l'île, et vous lui répondez de là. D'autres agents s'ajoutent ensuite dans Île → Agents.",
-   "bn": "Ciel আইল্যান্ডে এর সেশন অনুসরণ করে, আর আপনি সেখান থেকেই উত্তর দেন। অন্য এজেন্ট পরে আইল্যান্ড → এজেন্ট-এ যোগ করা যায়।",
-   "pt-BR": "O Ciel acompanha as sessões dele na ilha, e você responde por ali. Outros agentes podem ser adicionados depois em Ilha → Agentes.",
-   "ru": "Ciel показывает его сессии на острове, и вы отвечаете прямо оттуда. Другие агенты добавляются позже в «Остров → Агенты».",
-   "id": "Ciel mengikuti sesinya di pulau, dan Anda menjawabnya dari sana. Agen lain bisa ditambahkan nanti di Pulau → Agen."
+  "Ciel follows its sessions in the island, and you answer it from there. Other agents can be added later in Agents and AI → Agents.": {
+   "zh-Hans": "Ciel 在岛中关注它的会话，你可以直接在那里回复。其他代理之后可在「智能体与 AI → 代理」中添加。",
+   "hi": "Ciel आइलैंड में इसके सेशन दिखाता है, और आप वहीं से जवाब देते हैं। दूसरे एजेंट बाद में एजेंट और एआई → एजेंट में जोड़े जा सकते हैं।",
+   "es": "Ciel sigue sus sesiones en la isla, y le respondes desde ahí. Puedes añadir otros agentes después en Agentes e IA → Agentes.",
+   "ar": "يتابع Ciel جلساته في الجزيرة، وتجيبه من هناك. يمكن إضافة وكلاء آخرين لاحقًا من الوكلاء والذكاء الاصطناعي ← الوكلاء.",
+   "fr": "Ciel suit ses sessions dans l'île, et vous lui répondez de là. D'autres agents s'ajoutent ensuite dans Agents et IA → Agents.",
+   "bn": "Ciel আইল্যান্ডে এর সেশন অনুসরণ করে, আর আপনি সেখান থেকেই উত্তর দেন। অন্য এজেন্ট পরে এজেন্ট ও এআই → এজেন্ট-এ যোগ করা যায়।",
+   "pt-BR": "O Ciel acompanha as sessões dele na ilha, e você responde por ali. Outros agentes podem ser adicionados depois em Agentes e IA → Agentes.",
+   "ru": "Ciel показывает его сессии на острове, и вы отвечаете прямо оттуда. Другие агенты добавляются позже в «Агенты и ИИ → Агенты».",
+   "id": "Ciel mengikuti sesinya di pulau, dan Anda menjawabnya dari sana. Agen lain bisa ditambahkan nanti di Agen dan AI → Agen."
   },
   "When I click it": {
    "zh-Hans": "点击时",
@@ -10534,60 +10732,60 @@
    "ru": "Установите её в «Параметры → Обновления и конфиденциальность».",
    "id": "Pasang dari Preferensi → Pembaruan dan privasi."
   },
-  "With Claude, the transcript (never the audio) goes to Anthropic with your key from Island → Chat.": {
-   "zh-Hans": "使用 Claude 时，文字记录（绝不包括音频）会通过你在“岛 → 聊天”中设置的密钥发送给 Anthropic。",
-   "hi": "Claude के साथ, ट्रांसक्रिप्ट (ऑडियो कभी नहीं) आइलैंड → चैट में दी गई आपकी कुंजी के साथ Anthropic को जाता है।",
-   "es": "Con Claude, la transcripción (nunca el audio) va a Anthropic con tu clave de Isla → Chat.",
-   "ar": "مع Claude، يذهب النص المكتوب (لا الصوت أبدًا) إلى Anthropic بمفتاحك من الشريط ← الدردشة.",
-   "fr": "Avec Claude, la transcription (jamais l'audio) part chez Anthropic avec ta clé de Île → Chat.",
-   "bn": "Claude-এ, ট্রান্সক্রিপ্ট (অডিও কখনো নয়) আইল্যান্ড → চ্যাট থেকে আপনার কী দিয়ে Anthropic-এ যায়।",
-   "pt-BR": "Com o Claude, a transcrição (nunca o áudio) vai para a Anthropic com sua chave de Ilha → Chat.",
-   "ru": "С Claude расшифровка (но никогда не звук) уходит в Anthropic с вашим ключом из Остров → Чат.",
-   "id": "Dengan Claude, transkrip (tidak pernah audionya) dikirim ke Anthropic dengan kuncimu dari Pulau → Obrolan."
+  "With Claude, the transcript (never the audio) goes to Anthropic with your key from Agents and AI → Chat.": {
+   "zh-Hans": "使用 Claude 时，文字记录（绝不包括音频）会通过你在“智能体与 AI → 聊天”中设置的密钥发送给 Anthropic。",
+   "hi": "Claude के साथ, ट्रांसक्रिप्ट (ऑडियो कभी नहीं) एजेंट और एआई → चैट में दी गई आपकी कुंजी के साथ Anthropic को जाता है।",
+   "es": "Con Claude, la transcripción (nunca el audio) va a Anthropic con tu clave de Agentes e IA → Chat.",
+   "ar": "مع Claude، يذهب النص المكتوب (لا الصوت أبدًا) إلى Anthropic بمفتاحك من الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Avec Claude, la transcription (jamais l'audio) part chez Anthropic avec ta clé de Agents et IA → Chat.",
+   "bn": "Claude-এ, ট্রান্সক্রিপ্ট (অডিও কখনো নয়) এজেন্ট ও এআই → চ্যাট থেকে আপনার কী দিয়ে Anthropic-এ যায়।",
+   "pt-BR": "Com o Claude, a transcrição (nunca o áudio) vai para a Anthropic com sua chave de Agentes e IA → Chat.",
+   "ru": "С Claude расшифровка (но никогда не звук) уходит в Anthropic с вашим ключом из Агенты и ИИ → Чат.",
+   "id": "Dengan Claude, transkrip (tidak pernah audionya) dikirim ke Anthropic dengan kuncimu dari Agen dan AI → Obrolan."
   },
-  "The clean-up uses your Claude key. Add it in Island → Chat.": {
-   "zh-Hans": "清理功能使用你的 Claude 密钥。请在“岛 → 聊天”中添加。",
-   "hi": "सफ़ाई आपकी Claude कुंजी इस्तेमाल करती है। इसे आइलैंड → चैट में जोड़ें।",
-   "es": "La limpieza usa tu clave de Claude. Añádela en Isla → Chat.",
-   "ar": "يستخدم التنظيف مفتاح Claude الخاص بك. أضفه في الشريط ← الدردشة.",
-   "fr": "Le nettoyage utilise ta clé Claude. Ajoute-la dans Île → Chat.",
-   "bn": "পরিষ্কার করতে আপনার Claude কী লাগে। আইল্যান্ড → চ্যাট-এ যোগ করুন।",
-   "pt-BR": "A limpeza usa sua chave do Claude. Adicione-a em Ilha → Chat.",
-   "ru": "Для очистки нужен ваш ключ Claude. Добавьте его в Остров → Чат.",
-   "id": "Pembersihan memakai kunci Claude-mu. Tambahkan di Pulau → Obrolan."
+  "The clean-up uses your Claude key. Add it in Agents and AI → Chat.": {
+   "zh-Hans": "清理功能使用你的 Claude 密钥。请在“智能体与 AI → 聊天”中添加。",
+   "hi": "सफ़ाई आपकी Claude कुंजी इस्तेमाल करती है। इसे एजेंट और एआई → चैट में जोड़ें।",
+   "es": "La limpieza usa tu clave de Claude. Añádela en Agentes e IA → Chat.",
+   "ar": "يستخدم التنظيف مفتاح Claude الخاص بك. أضفه في الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Le nettoyage utilise ta clé Claude. Ajoute-la dans Agents et IA → Chat.",
+   "bn": "পরিষ্কার করতে আপনার Claude কী লাগে। এজেন্ট ও এআই → চ্যাট-এ যোগ করুন।",
+   "pt-BR": "A limpeza usa sua chave do Claude. Adicione-a em Agentes e IA → Chat.",
+   "ru": "Для очистки нужен ваш ключ Claude. Добавьте его в Агенты и ИИ → Чат.",
+   "id": "Pembersihan memakai kunci Claude-mu. Tambahkan di Agen dan AI → Obrolan."
   },
-  "The clean-up needs Claude or a local model: set one up in Island → Chat.": {
-   "zh-Hans": "清理功能需要 Claude 或本地模型：请在“岛 → 聊天”中设置一个。",
-   "hi": "सफ़ाई के लिए Claude या एक स्थानीय मॉडल चाहिए: आइलैंड → चैट में एक सेट करें।",
-   "es": "La limpieza necesita Claude o un modelo local: configura uno en Isla → Chat.",
-   "ar": "يحتاج التنظيف إلى Claude أو نموذج محلي: اضبط أحدهما في الشريط ← الدردشة.",
-   "fr": "Le nettoyage a besoin de Claude ou d'un modèle local : configure-en un dans Île → Chat.",
-   "bn": "পরিষ্কার করতে Claude বা একটি স্থানীয় মডেল লাগে: আইল্যান্ড → চ্যাট-এ একটি সেট আপ করুন।",
-   "pt-BR": "A limpeza precisa do Claude ou de um modelo local: configure um em Ilha → Chat.",
-   "ru": "Для очистки нужен Claude или локальная модель: настройте одно из них в Остров → Чат.",
-   "id": "Pembersihan butuh Claude atau model lokal: atur salah satunya di Pulau → Obrolan."
+  "The clean-up needs Claude or a local model: set one up in Agents and AI → Chat.": {
+   "zh-Hans": "清理功能需要 Claude 或本地模型：请在“智能体与 AI → 聊天”中设置一个。",
+   "hi": "सफ़ाई के लिए Claude या एक स्थानीय मॉडल चाहिए: एजेंट और एआई → चैट में एक सेट करें।",
+   "es": "La limpieza necesita Claude o un modelo local: configura uno en Agentes e IA → Chat.",
+   "ar": "يحتاج التنظيف إلى Claude أو نموذج محلي: اضبط أحدهما في الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Le nettoyage a besoin de Claude ou d'un modèle local : configure-en un dans Agents et IA → Chat.",
+   "bn": "পরিষ্কার করতে Claude বা একটি স্থানীয় মডেল লাগে: এজেন্ট ও এআই → চ্যাট-এ একটি সেট আপ করুন।",
+   "pt-BR": "A limpeza precisa do Claude ou de um modelo local: configure um em Agentes e IA → Chat.",
+   "ru": "Для очистки нужен Claude или локальная модель: настройте одно из них в Агенты и ИИ → Чат.",
+   "id": "Pembersihan butuh Claude atau model lokal: atur salah satunya di Agen dan AI → Obrolan."
   },
-  "Ciel answers with Claude: add your Claude key in Island → Chat.": {
-   "zh-Hans": "Ciel 用 Claude 回答：请在 岛 → 聊天 中添加你的 Claude 密钥。",
-   "hi": "Ciel Claude से जवाब देता है: आइलैंड → चैट में अपनी Claude कुंजी जोड़ें।",
-   "es": "Ciel responde con Claude: añade tu clave de Claude en Isla → Chat.",
-   "ar": "يجيب Ciel باستخدام Claude: أضف مفتاح Claude الخاص بك في الشريط ← الدردشة.",
-   "fr": "Ciel répond avec Claude : ajoute ta clé Claude dans Île → Chat.",
-   "bn": "Ciel Claude দিয়ে উত্তর দেয়: আইল্যান্ড → চ্যাট-এ আপনার Claude কী যোগ করুন।",
-   "pt-BR": "O Ciel responde com o Claude: adicione sua chave do Claude em Ilha → Chat.",
-   "ru": "Ciel отвечает с помощью Claude: добавьте свой ключ Claude в Остров → Чат.",
-   "id": "Ciel menjawab dengan Claude: tambahkan kunci Claude-mu di Pulau → Obrolan."
+  "Ciel answers with Claude: add your Claude key in Agents and AI → Chat.": {
+   "zh-Hans": "Ciel 用 Claude 回答：请在 智能体与 AI → 聊天 中添加你的 Claude 密钥。",
+   "hi": "Ciel Claude से जवाब देता है: एजेंट और एआई → चैट में अपनी Claude कुंजी जोड़ें।",
+   "es": "Ciel responde con Claude: añade tu clave de Claude en Agentes e IA → Chat.",
+   "ar": "يجيب Ciel باستخدام Claude: أضف مفتاح Claude الخاص بك في الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Ciel répond avec Claude : ajoute ta clé Claude dans Agents et IA → Chat.",
+   "bn": "Ciel Claude দিয়ে উত্তর দেয়: এজেন্ট ও এআই → চ্যাট-এ আপনার Claude কী যোগ করুন।",
+   "pt-BR": "O Ciel responde com o Claude: adicione sua chave do Claude em Agentes e IA → Chat.",
+   "ru": "Ciel отвечает с помощью Claude: добавьте свой ключ Claude в Агенты и ИИ → Чат.",
+   "id": "Ciel menjawab dengan Claude: tambahkan kunci Claude-mu di Agen dan AI → Obrolan."
   },
-  "Ciel needs a brain to answer: add your Claude key or connect a local model in Island → Chat.": {
-   "zh-Hans": "Ciel 需要一个大脑才能回答：请在 岛 → 聊天 中添加你的 Claude 密钥或连接本地模型。",
-   "hi": "जवाब देने के लिए Ciel को एक दिमाग चाहिए: आइलैंड → चैट में अपनी Claude कुंजी जोड़ें या एक स्थानीय मॉडल कनेक्ट करें।",
-   "es": "Ciel necesita un cerebro para responder: añade tu clave de Claude o conecta un modelo local en Isla → Chat.",
-   "ar": "يحتاج Ciel إلى عقل ليجيب: أضف مفتاح Claude الخاص بك أو صِل نموذجًا محليًا في الشريط ← الدردشة.",
-   "fr": "Ciel a besoin d'un cerveau pour répondre : ajoute ta clé Claude ou connecte un modèle local dans Île → Chat.",
-   "bn": "উত্তর দিতে Ciel-এর একটি মস্তিষ্ক দরকার: আইল্যান্ড → চ্যাট-এ আপনার Claude কী যোগ করুন বা একটি স্থানীয় মডেল সংযুক্ত করুন।",
-   "pt-BR": "O Ciel precisa de um cérebro para responder: adicione sua chave do Claude ou conecte um modelo local em Ilha → Chat.",
-   "ru": "Чтобы отвечать, Ciel нужен мозг: добавьте ключ Claude или подключите локальную модель в Остров → Чат.",
-   "id": "Ciel butuh otak untuk menjawab: tambahkan kunci Claude-mu atau hubungkan model lokal di Pulau → Obrolan."
+  "Ciel needs a brain to answer: add your Claude key or connect a local model in Agents and AI → Chat.": {
+   "zh-Hans": "Ciel 需要一个大脑才能回答：请在 智能体与 AI → 聊天 中添加你的 Claude 密钥或连接本地模型。",
+   "hi": "जवाब देने के लिए Ciel को एक दिमाग चाहिए: एजेंट और एआई → चैट में अपनी Claude कुंजी जोड़ें या एक स्थानीय मॉडल कनेक्ट करें।",
+   "es": "Ciel necesita un cerebro para responder: añade tu clave de Claude o conecta un modelo local en Agentes e IA → Chat.",
+   "ar": "يحتاج Ciel إلى عقل ليجيب: أضف مفتاح Claude الخاص بك أو صِل نموذجًا محليًا في الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Ciel a besoin d'un cerveau pour répondre : ajoute ta clé Claude ou connecte un modèle local dans Agents et IA → Chat.",
+   "bn": "উত্তর দিতে Ciel-এর একটি মস্তিষ্ক দরকার: এজেন্ট ও এআই → চ্যাট-এ আপনার Claude কী যোগ করুন বা একটি স্থানীয় মডেল সংযুক্ত করুন।",
+   "pt-BR": "O Ciel precisa de um cérebro para responder: adicione sua chave do Claude ou conecte um modelo local em Agentes e IA → Chat.",
+   "ru": "Чтобы отвечать, Ciel нужен мозг: добавьте ключ Claude или подключите локальную модель в Агенты и ИИ → Чат.",
+   "id": "Ciel butuh otak untuk menjawab: tambahkan kunci Claude-mu atau hubungkan model lokal di Agen dan AI → Obrolan."
   },
   "The history is off. Turn it on in Voice → Settings → Privacy.": {
    "zh-Hans": "历史记录已关闭。请在“声音”→“设置”→“隐私”中打开。",
@@ -11060,16 +11258,16 @@
    "ru": "Ciel записывает обе стороны звонка и предлагает ответ, когда вы снова нажимаете клавишу. Предупредите остальных, что звонок записывается.",
    "id": "Ciel merekam kedua sisi panggilan, dan menyarankan jawaban saat Anda menekan tombol lagi. Beri tahu yang lain bahwa panggilan ini direkam."
   },
-  "Ciel needs Claude or a local model for this: set one up in Island → Chat.": {
-   "zh-Hans": "这需要 Claude 或本地模型：请在“岛 → 聊天”中设置一个。",
-   "hi": "इसके लिए Ciel को Claude या लोकल मॉडल चाहिए: आइलैंड → चैट में सेट करें।",
-   "es": "Para esto Ciel necesita Claude o un modelo local: configura uno en Isla → Chat.",
-   "ar": "يحتاج Ciel إلى Claude أو نموذج محلي لهذا: اضبط أحدهما في الشريط ← الدردشة.",
-   "fr": "Pour cela, Ciel a besoin de Claude ou d'un modèle local : configurez-en un dans Île → Chat.",
-   "bn": "এর জন্য Ciel-এর Claude বা একটি লোকাল মডেল দরকার: আইল্যান্ড → চ্যাট-এ সেট করুন।",
-   "pt-BR": "Para isso, o Ciel precisa do Claude ou de um modelo local: configure um em Ilha → Chat.",
-   "ru": "Для этого Ciel нужен Claude или локальная модель: настройте её в разделе Остров → Чат.",
-   "id": "Untuk ini Ciel memerlukan Claude atau model lokal: atur di Pulau → Obrolan."
+  "Ciel needs Claude or a local model for this: set one up in Agents and AI → Chat.": {
+   "zh-Hans": "这需要 Claude 或本地模型：请在“智能体与 AI → 聊天”中设置一个。",
+   "hi": "इसके लिए Ciel को Claude या लोकल मॉडल चाहिए: एजेंट और एआई → चैट में सेट करें।",
+   "es": "Para esto Ciel necesita Claude o un modelo local: configura uno en Agentes e IA → Chat.",
+   "ar": "يحتاج Ciel إلى Claude أو نموذج محلي لهذا: اضبط أحدهما في الوكلاء والذكاء الاصطناعي ← الدردشة.",
+   "fr": "Pour cela, Ciel a besoin de Claude ou d'un modèle local : configurez-en un dans Agents et IA → Chat.",
+   "bn": "এর জন্য Ciel-এর Claude বা একটি লোকাল মডেল দরকার: এজেন্ট ও এআই → চ্যাট-এ সেট করুন।",
+   "pt-BR": "Para isso, o Ciel precisa do Claude ou de um modelo local: configure um em Agentes e IA → Chat.",
+   "ru": "Для этого Ciel нужен Claude или локальная модель: настройте её в разделе Агенты и ИИ → Чат.",
+   "id": "Untuk ini Ciel memerlukan Claude atau model lokal: atur di Agen dan AI → Obrolan."
   },
   "Ciel hasn't heard the others ask anything in the last minutes.": {
    "zh-Hans": "最近几分钟里，Ciel 没有听到其他人提问。",

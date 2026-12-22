@@ -1,3 +1,4 @@
+import type { PetFrame } from "../pets/types";
 import { lastTextStep } from "../core/diff";
 import type { SessionRow } from "../core/sessions";
 import type { ApprovalInfo } from "../core/state";
@@ -20,6 +21,8 @@ export interface PetSummary {
   recording: boolean;
   growth?: number;
   error?: boolean;
+  busy?: boolean;
+  weather?: PetFrame["weather"];
 }
 
 export const quiet: PetSummary = {

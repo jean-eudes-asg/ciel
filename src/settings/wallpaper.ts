@@ -205,7 +205,7 @@ function mainSection(
     h("div", { class: "row" }, h("label", { text: t("Desktop") }), desktop, sup.desktop ? null : unsupported()),
     h("div", { class: "row" }, h("label", { text: t("Lock screen") }), lock, sup.lockScreen || sup.lockNeedsExtension ? null : unsupported()),
     sup.lockNeedsExtension
-      ? h("div", { class: "hint", text: t("Needs Ciel's extension for GNOME Shell: Integrations → Notifications → Open in the app.") })
+      ? h("div", { class: "hint", text: t("Needs Ciel's extension for GNOME Shell: Preferences → Notifications → Open in the app.") })
       : null,
     h("div", { class: "row" }, h("label", { text: t("On the lock screen") }), lockStyle),
     skyHint,

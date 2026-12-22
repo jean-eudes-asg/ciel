@@ -157,7 +157,7 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
   const ai = status.ai;
   const local = ai.engine === "local" ? localName(ai) : null;
   const summaryNote = !local
-    ? t("With Claude, the transcript (never the audio) goes to Anthropic with your key from Island → Chat.")
+    ? t("With Claude, the transcript (never the audio) goes to Anthropic with your key from Agents and AI → Chat.")
     : staysHere(ai)
       ? t("With {model}, the transcript stays on this computer.", { model: local })
       : t("With {model}, the transcript (never the audio) goes to {url}, your model server.", { model: local, url: ai.url ?? "" });
@@ -166,12 +166,6 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
     h("div", { class: "hub-note", text: summaryNote }),
     divider(),
     h("div", { class: "hub-note", text: t("Everything stays on this computer. Tell the people in the call that you are recording.") }),
-  ));
-
-  // ── App ──
-  page.append(label(t("App")));
-  page.append(card(
-    row(t("Open this window when you open Ciel"), t("Not when Ciel starts with the computer."), toggle(prefs.openAtLaunch, (on) => void ctx.setPrefs((p) => (p.openAtLaunch = on)))),
   ));
 
   // ── Privacy ──

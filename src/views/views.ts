@@ -61,7 +61,7 @@ export interface ViewActions {
   toggleSound(): void;
   setVolume(v: number): void;
   setAutoClose(seconds: number): void;
-  openSettingsWindow(): void;
+  openSettingsWindow(page?: string): void;
   blip(): void;
 }
 
@@ -362,7 +362,7 @@ function buildDetailPane(actions: ViewActions): DetailPane {
       cardKey = "";
       State.notify();
     },
-    openSettings: () => actions.openSettingsWindow(),
+    openSettings: () => actions.openSettingsWindow("integrations"),
   };
 
   /** Puts `child` in the pane, unless it is there already. */

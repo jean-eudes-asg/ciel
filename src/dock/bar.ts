@@ -147,7 +147,8 @@ export function buildDockBar(actions: DockActions): DockBar {
   agents.addEventListener("click", () => {
     window.clearTimeout(agentsTimer);
     actions.hoverAgents("close");
-    actions.agents(snapshot.agents.asking > 0);
+    // A terminal handoff opens its session list, not an unrelated island view.
+    actions.agents(snapshot.crew.some((m) => m.phase === "asking" && !m.terminalRequest));
   });
   // Resting on Ciel opens the window of the agents, their requests and the plan over him.
   agents.addEventListener("pointerenter", () => {
@@ -221,7 +222,7 @@ export function buildDockBar(actions: DockActions): DockBar {
     const now = Date.now();
     const all = crewNow(snapshot.crew, now);
     const lines = all.length ? all.map((m) => {
-      const doing = m.phase === "asking" ? t("Asks you a question") : m.line;
+      const doing = m.terminalRequest ? t("Answer in terminal") : m.phase === "asking" ? t("Asks you a question") : m.line;
       return [m.agent, m.project, doing].filter(Boolean).join(" · ");
     }) : [t("No agent is running.")];
     const plan = snapshot.plan;

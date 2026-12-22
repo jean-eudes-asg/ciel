@@ -9,7 +9,7 @@
 import { CLICK_GUARD_MS } from "../core/approval";
 import { agentsHeight } from "../core/layout";
 import { State, type AgentTask } from "../core/state";
-import { Sessions, ageText, countSessions, type SessionPhase, type SessionRow } from "../core/sessions";
+import { Sessions, ageText, countSessions, displayPhase, type SessionPhase, type SessionRow } from "../core/sessions";
 import type { BotStateName } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../cloud/minibots";
 import { language, t, tl, tn } from "../i18n/i18n";
@@ -118,7 +118,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
 
   function build(row: SessionRow): HTMLElement {
     const mood: Pick<AgentTask, "id" | "name" | "color" | "state" | "stepIndex" | "steps" | "source" | "isIntegration"> = {
-      id: `session:${row.key}`, name: row.agent, color: row.color, state: MOOD[row.phase],
+      id: `session:${row.key}`, name: row.agent, color: row.color, state: MOOD[displayPhase(row)],
       stepIndex: 0, steps: [], source: "agent", isIntegration: false,
     };
     const age = h("span", { class: "session-age", text: ageText(Date.now() - row.since) });
@@ -141,7 +141,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
       // land on Allow as the row turns: its first moments are ignored.
       const answer = (d: "allow" | "deny") => (e: Event) => {
         e.stopPropagation();
-        if (performance.now() - askingSince < CLICK_GUARD_MS) return;
+        if (State.pendingApproval?.requestId !== waiting.requestId || performance.now() - askingSince < CLICK_GUARD_MS) return;
         actions.decide(d);
       };
       side.append(
@@ -154,7 +154,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
 
     const r = h(
       "div",
-      { class: `session-row ${row.phase}`, role: "button", tabindex: "0", title: where },
+      { class: `session-row ${displayPhase(row)}`, role: "button", tabindex: "0", title: where },
       createMiniBot(mood as AgentTask, 22),
       h("div", { class: "session-text" },
         h("div", { class: "session-title", text: row.title || row.agent }),
@@ -177,7 +177,7 @@ export function buildSessions(actions: ViewActions, onRows: () => void = () => {
       const waiting = State.pendingApproval;
       rows = Sessions.rows(waiting ? { pillId: waiting.pillId, sessionId: waiting.sessionId } : null, Date.now());
 
-      const asking = rows.find((r) => r.phase === "asking")?.key ?? "";
+      const asking = waiting?.requestId ?? "";
       if (asking !== askingKey) {
         askingKey = asking;
         askingSince = performance.now();

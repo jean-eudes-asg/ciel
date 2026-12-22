@@ -1,4 +1,5 @@
-import { adorn } from "../accessories";
+import { gesture, particles } from "../moments";
+import { adorn, iris, wearsPhones } from "../accessories";
 import { petWidgets } from "../widgets";
 import "./cloud.css";
 import type { Pet, PetFrame } from "../types";
@@ -33,7 +34,9 @@ class StandbyCloud implements Pet {
   private equalizer = h("div", { class: "cloud-eq" }, ...this.bars);
   private accessory = h("canvas", { class: "cloud-accessory", width: 448, height: 272 });
   private outfit = "";
-  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer, this.accessory);
+  private effects = h("canvas", { class: "cloud-accessory", width: 448, height: 272 });
+  private moving = false;
+  private pet = h("div", { class: "cloud-pet" }, this.shadow, this.body, this.sky, this.headphones, this.face, this.equalizer, this.accessory, this.effects);
   private shape: CloudShape = "classic";
   private color = "";
   readonly el = h("div", {},
@@ -69,10 +72,11 @@ class StandbyCloud implements Pet {
 
   private sync(frame: PetFrame) {
     const { options } = frame;
-    const outfit = String(options.accessory) + frame.playing;
+    const outfit = String(options.accessory) + frame.playing + String(options.eyes);
     if (this.outfit !== outfit) {
       this.outfit = outfit;
-      this.pet.classList.toggle("phones", options.accessory === "phones");
+      this.pet.classList.toggle("phones", wearsPhones(options));
+      this.face.style.setProperty("--iris", iris(options) ?? "#42619d");
       const c = this.accessory.getContext("2d")!;
       c.setTransform(2, 0, 0, 2, 224, 136);
       c.clearRect(-112, -68, 224, 136);
@@ -106,6 +110,21 @@ class StandbyCloud implements Pet {
     this.widgets.sync(this.el, frame, () => this.react());
   }
 
+  private animateMoment(moment: PetFrame["moment"]) {
+    if (!moment && !this.moving) return;
+    this.moving = !!moment;
+    const c = this.effects.getContext("2d")!;
+    c.setTransform(2, 0, 0, 2, 224, 136);
+    c.clearRect(-112, -68, 224, 136);
+    const pose = moment && gesture("cloud", moment);
+    this.pet.style.transform = pose
+      ? `translate(${pose.x}px, ${pose.y}px) rotate(${pose.roll}rad) scale(${1 - pose.stretch * 0.6}, ${1 + pose.stretch})`
+      : "";
+    this.face.style.setProperty("--blink", String(1 - (pose?.blink ?? 0) * 0.9));
+    if (moment) particles(c, "cloud", moment);
+    return pose?.joy;
+  }
+
   private land() {
     const across = Math.abs(this.turn.value) > Math.abs(this.nod.value);
     const squash = across ? ["0.91 1.07", "1.035 0.97"] : ["1.07 0.91", "0.97 1.035"];
@@ -121,9 +140,10 @@ class StandbyCloud implements Pet {
     this.sync(frame);
     this.music(frame);
     const { look: { x, y }, attention, velocity, strolling, dragging, flying } = frame;
+    const happy = this.animateMoment(this.reduced ? undefined : frame.moment);
     const look = attention === "approval" || attention === "question" ? attention
       : frame.notifying ? "surprised" : dragging ? "held" : flying ? "flying"
-      : frame.playing ? "music" : frame.hovered && !frame.reduced ? "curious" : frame.count ? "unread"
+      : happy || frame.playing ? "music" : frame.hovered && !frame.reduced ? "curious" : frame.count ? "unread"
       : strolling ? "gliding" : "calm";
     if (this.face.dataset.look !== look) {
       this.face.dataset.look = look;

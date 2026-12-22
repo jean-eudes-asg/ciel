@@ -73,6 +73,15 @@ const STALE_MS = 4 * 3600_000;
 const MAX_SESSIONS = 12;
 const MAX_TITLE = 160;
 
+// Terminal handoffs need attention but never own the island's action buttons.
+export function displayPhase(row: SessionRow) {
+  return row.terminalRequest ? "asking" : row.phase;
+}
+
+function priority(row: SessionRow) {
+  return row.terminalRequest && row.phase !== "asking" ? 0.5 : RANK[row.phase];
+}
+
 const WORKING = new Set([
   "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop",
   "PreCompact", "PermissionRequest",
@@ -169,7 +178,7 @@ export class SessionStore {
         ...s,
         phase: waiting && waiting.pillId === s.pillId && waiting.sessionId === s.sessionId ? "asking" : s.phase,
       }))
-      .sort((a, b) => RANK[a.phase] - RANK[b.phase] || b.since - a.since || a.key.localeCompare(b.key));
+      .sort((a, b) => priority(a) - priority(b) || b.since - a.since || a.key.localeCompare(b.key));
   }
 
   /** Swaps the whole list for another, and hands back the one that was there (the demo). */
@@ -183,7 +192,8 @@ export class SessionStore {
 export function countSessions(rows: readonly SessionRow[]): SessionCounts {
   const counts: SessionCounts = { asking: 0, working: 0, done: 0, error: 0 };
   for (const row of rows) {
-    if (row.phase !== "idle") counts[row.phase] += 1;
+    const phase = displayPhase(row);
+    if (phase !== "idle") counts[phase] += 1;
   }
   return counts;
 }
