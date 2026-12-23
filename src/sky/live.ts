@@ -1,5 +1,7 @@
 // What the island, the live wallpaper windows and Settings say to each other.
 
+import type { DesktopFrame } from "../desktop/layout";
+import type { Language } from "../i18n/i18n";
 import { Bridge } from "../core/bridge";
 import type { BotStateName } from "../core/layout";
 import type { Phase, Theme } from "./prefs";
@@ -15,10 +17,14 @@ export const WALLPAPER_EVENTS = {
   ready: "wallpaper-ready",
   /** Settings → island: "Apply now". */
   apply: "wallpaper-apply",
+  preview: "desktop-preview-request",
+  data: "desktop-preview-data",
 } as const;
 
 /** What a live window needs to draw the same sky as the stills. */
 export interface LiveScene {
+  desktop?: DesktopFrame;
+  language?: Language;
   mood: BotStateName;
   theme: Theme;
   phase: Phase;
@@ -33,7 +39,7 @@ export interface LiveScene {
 /** A cached photo as a bitmap (its bytes come through Rust; file URLs are refused). */
 export async function decodePhoto(path: string): Promise<ImageBitmap | null> {
   const bytes = await Bridge.wallpaperPhotoBytes(path);
-  if (!bytes) return null;
+  if (!bytes?.length) return null;
   try {
     return await createImageBitmap(new Blob([bytes as BlobPart]));
   } catch {

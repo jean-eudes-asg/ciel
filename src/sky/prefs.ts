@@ -4,6 +4,7 @@
 // Everything is off by default: nothing changes on anyone's PC until they
 // turn it on.
 
+import { studioPrefs, type Studio } from "../desktop/layout";
 import type { BotStateName } from "../core/layout";
 
 export type Theme = "clear" | "cloudy" | "golden" | "sunset" | "night" | "space" | "storm";
@@ -19,6 +20,8 @@ export const MOODS: readonly BotStateName[] = [
 ];
 
 export interface WallpaperPrefs {
+  /** Optional desktop composition. Never applied to the lock screen. */
+  studio?: Studio;
   /** Apply to the desktop. */
   desktop: boolean;
   /** Apply to the lock screen (always a still picture). */
@@ -92,6 +95,7 @@ export function wallpaperPrefs(raw: unknown): WallpaperPrefs {
   }
   return {
     ...r,
+    ...(r.studio === undefined ? {} : { studio: studioPrefs(r.studio) }),
     desktop: r.desktop === true,
     lockScreen: r.lockScreen === true,
     lockStyle: r.lockStyle === "clock" ? "clock" : "sky",

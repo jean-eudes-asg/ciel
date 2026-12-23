@@ -8,6 +8,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { DEFAULT_SETTINGS, type Settings } from "./state";
 import { PreferenceWriter } from "./preference-changes";
 import { t } from "../i18n/i18n";
+import type { Studio } from "../desktop/layout";
 import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { Frame as PetFrame, Point } from "../pet/view";
@@ -473,6 +474,12 @@ export const Bridge = {
   alertsDismiss: (key: string) => call<void>("alerts_dismiss", { key }),
 
   // ── Wallpapers (the Rust side of src/sky; island/wallpaper.ts drives it) ──
+  // The editor needs the write error in its dialog. Patch only the layout,
+  // leaving the rest of the current settings with Rust.
+  saveDesktopLayout: (studio: Studio) => callOrThrow<void>("save_settings", {
+    changes: [{ path: ["wallpaper", "studio"], value: studio }],
+  }),
+  wallpaperSessionLocked: () => call<boolean>("wallpaper_session_locked"),
   /** The displays, in physical pixels; `id` is what wallpaperSetDesktop takes. */
   wallpaperMonitors: () => call<WallpaperMonitor[]>("wallpaper_monitors"),
   /**
@@ -487,6 +494,15 @@ export const Bridge = {
   /** Puts back the wallpapers and lock screen saved before Ciel's first change; stops live mode. */
   wallpaperRestore: () => call<void>("wallpaper_restore"),
   /** The photos already downloaded for a theme. */
+  desktopImages: () => call<string[]>("wallpaper_desktop_images"),
+  romanImage: (id: string) => callOrThrow<string>("wallpaper_roman", { id }),
+  importDesktopImage: async (file: File): Promise<string> => {
+    const routed = gate?.command("wallpaper_import_image");
+    if (routed) return await routed.value as string;
+    if (!IS_TAURI) throw new Error("not running inside Ciel");
+    const name = file.name.replace(/\.[^.]+$/, "");
+    return invoke<string>("wallpaper_import_image", await file.arrayBuffer(), { headers: { name: encodeURIComponent(name) } });
+  },
   wallpaperPhotos: (theme: string) => call<WallpaperPhoto[]>("wallpaper_photos", { theme }),
   /** Downloads free photos for a theme (only ever from a click); how many are new. */
   wallpaperPhotosFetch: (theme: string, count: number) => callOrThrow<number>("wallpaper_photos_fetch", { theme, count }),

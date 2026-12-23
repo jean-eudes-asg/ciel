@@ -13,7 +13,9 @@ import { MOODS, THEMES, wallpaperPrefs, type Theme, type WallpaperPrefs } from "
 import { sceneSpec } from "../sky/scenes";
 import { placeFor, sunTimes } from "../sky/sun";
 import { SkyRenderer } from "../sky/render";
-import { WALLPAPER_EVENTS, type LiveScene } from "../sky/live";
+import { desktopFrame, layoutName, refreshPeriod, studioPrefs, type DesktopData } from "../desktop/layout";
+import { drawBackground, drawWidgets } from "../desktop/paint";
+import { WALLPAPER_EVENTS, decodePhoto, type LiveScene } from "../sky/live";
 
 /** How the page reads and saves the preferences (settings.json `wallpaper`). */
 export interface WallpaperStore {
@@ -41,6 +43,8 @@ const ALL_SUPPORTED: WallpaperStatus = {
 /** The page's sections. */
 export async function wallpaperSections(store: WallpaperStore, signal: AbortSignal): Promise<HTMLElement[]> {
   const status = (await Bridge.wallpaperStatus()) ?? ALL_SUPPORTED;
+  const mirrored = status.supported.lockNeedsExtension ||
+    (!status.supported.lockScreen && (await Bridge.gnomeExtensionStatus())?.available);
   const monitors = (await Bridge.wallpaperMonitors()) ?? [];
   if (signal.aborted) return [];
   const primary = monitors.find((m) => m.primary) ?? monitors[0];
@@ -56,8 +60,40 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
     preview.redraw();
   };
   const preview = previewCanvas(() => ({ ...prefs(), ...draft }), aspect, signal);
+  const layouts = h("select", { "aria-label": t("Desktop layout") });
+  const list = () => {
+    const studio = studioPrefs(prefs().studio);
+    layouts.replaceChildren(h("option", { text: t("Ciel's sky") }),
+      ...studio.layouts.map((layout, i) => h("option", { text: layoutName(layout, i) })));
+    layouts.selectedIndex = studio.enabled ? studio.active + 1 : 0;
+  };
+  layouts.onchange = () => change(p => {
+    const studio = studioPrefs(p.studio);
+    studio.enabled = layouts.selectedIndex > 0;
+    if (studio.enabled) studio.active = layouts.selectedIndex - 1;
+    p.studio = studio;
+  });
+  list();
+  const edit = h("button", { class: "primary", text: t("Edit desktop"), onclick: async () => {
+    const { editDesktop } = await import("../desktop/editor");
+    if (signal.aborted) return;
+    const dialog = editDesktop(prefs().studio, aspect, signal, async studio => {
+      const previous = prefs();
+      await Bridge.saveDesktopLayout(studio);
+      // A photo may have finished downloading for the already selected preset.
+      if (previous.desktop && JSON.stringify(previous.studio) === JSON.stringify(studio)) {
+        void emitToWindow("island", WALLPAPER_EVENTS.apply);
+      }
+    });
+    preview.editing(true);
+    dialog.addEventListener("close", () => preview.editing(false), { once: true });
+  } });
+  const controls = h("div", { class: "row" }, h("label", { text: t("Desktop layout") }), layouts, edit);
+  const explanation = h("div", { class: "hint", text: mirrored
+    ? t("Edit widgets here. The lock screen shows the desktop picture, including notes and calendar titles.")
+    : t("Edit widgets here. The desktop shows them without intercepting clicks. The lock screen stays separate.") });
   return [
-    mainSection(status, prefs, change, preview.el),
+    mainSection(status, prefs, change, h("div", { style: "display:grid;gap:10px" }, preview.el, controls, explanation)),
     locationSection(prefs, change),
     moodsSection(prefs, change),
     themesSection(prefs, change),
@@ -83,14 +119,47 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   let timer: number | null = null;
   let spec: ReturnType<typeof sceneSpec> | null = null;
   let minute = -1;
+  let editing = false;
+  let image = "";
+  let saved = prefs();
+  let photo: ImageBitmap | null = null;
+  let data: DesktopData | undefined;
+  const listener = onEvent<DesktopData>(WALLPAPER_EVENTS.data, snapshot => {
+    data = snapshot;
+    if (prefs().studio?.enabled) redraw();
+  });
   const draw = () => {
     timer = null;
     if (signal.aborted || document.hidden || !visible) return;
     const now = new Date();
+    const studio = saved.studio;
+    const id = studio?.enabled ? studio.layouts[studio.active].image : "";
+    if (id !== image) {
+      photo?.close();
+      photo = null;
+      image = id;
+      if (id) void decodePhoto("desktop:" + id).then(bitmap => {
+        if (signal.aborted || image !== id) return bitmap?.close();
+        photo?.close();
+        photo = bitmap;
+        if (bitmap) redraw();
+      });
+    }
+    if (studio?.enabled) {
+      const frame = desktopFrame(studio, data ?? { ...placeFor(saved.lat, saved.lon), agenda: [], agents: [] });
+      const ctx = el.getContext("2d");
+      if (ctx) {
+        drawBackground(ctx, frame.layout, photo);
+        drawWidgets(ctx, frame, now);
+      }
+      const period = refreshPeriod(frame.layout, frame.timer, now.getTime());
+      if (period) timer = window.setTimeout(draw, period - now.getTime() % period + 20);
+      return;
+    }
     const currentMinute = Math.floor(now.getTime() / 60_000);
     if (!spec || minute !== currentMinute) {
       minute = currentMinute;
-      spec = sceneSpec(now, mood, prefs());
+      spec = sceneSpec(now, mood, saved);
     }
     const ctx = el.getContext("2d");
     if (ctx) renderer.render(ctx, spec, performance.now() / 1000, { still: motion.matches });
@@ -101,8 +170,11 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
     timer = null;
   };
   const redraw = () => {
+    saved = prefs();
+    if (!photo) image = "";
     spec = null;
-    if (timer == null && !signal.aborted && !document.hidden) timer = window.setTimeout(draw, 0);
+    cancel();
+    if (!editing && !signal.aborted && !document.hidden) timer = window.setTimeout(draw, 0);
   };
   const subscription = onEvent<LiveScene>(WALLPAPER_EVENTS.scene, (s) => {
     if (s?.mood && s.mood !== mood) {
@@ -120,11 +192,20 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   signal.addEventListener("abort", () => {
     viewport.disconnect();
     cancel();
+    photo?.close();
+    void listener.then(unlisten => unlisten());
     void subscription.then((unlisten) => unlisten());
   }, { once: true });
   document.addEventListener("visibilitychange", () => document.hidden ? cancel() : redraw(), { signal });
+  void listener.then(() => {
+    if (!signal.aborted) void emitToWindow("island", WALLPAPER_EVENTS.preview);
+  });
   redraw();
-  return { el, redraw };
+  return { el, redraw, editing(open: boolean) {
+    editing = open;
+    if (open) cancel();
+    else redraw();
+  } };
 }
 
 // ── Desktop, lock screen, live or still ───────────────────────────────────────

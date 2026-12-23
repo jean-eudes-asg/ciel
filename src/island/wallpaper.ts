@@ -8,7 +8,10 @@
 // isn't. With the desktop and the lock screen both off it does nothing at
 // all: no timer, no rendering, no call.
 
-import { Bridge, onEvent, broadcast, type WallpaperMonitor, type WallpaperPhoto } from "../core/bridge";
+import { desktopFrame, refreshPeriod, type DesktopFrame } from "../desktop/layout";
+import { language } from "../i18n/i18n";
+import { desktopData } from "./desktop-data";
+import { Bridge, emitToWindow, onEvent, broadcast, type WallpaperMonitor, type WallpaperPhoto } from "../core/bridge";
 import { State } from "../core/state";
 import { HOST_OS } from "../core/pills";
 import type { BotStateName } from "../core/layout";
@@ -42,6 +45,7 @@ export interface WallpaperDeps {
   clearTimeout(id: number): void;
   setInterval(fn: () => void, ms: number): number;
   clearInterval(id: number): void;
+  sessionLocked(): Promise<boolean | null>;
   monitors(): Promise<WallpaperMonitor[] | null>;
   setDesktop(monitorId: string, png: Uint8Array): Promise<void>;
   setLockScreen(png: Uint8Array): Promise<void>;
@@ -50,7 +54,7 @@ export interface WallpaperDeps {
   emitScene(scene: LiveScene): void;
   photos(theme: Theme): Promise<WallpaperPhoto[] | null>;
   /** A PNG of `spec` at `width`×`height`; `photo` is a cached photo's path. */
-  render(spec: SceneSpec, width: number, height: number, t: number, photo: string | null): Promise<Uint8Array>;
+  render(spec: SceneSpec, width: number, height: number, t: number, photo: string | null, desktop?: DesktopFrame): Promise<Uint8Array>;
   /** A PNG of the screensaver's flip clock showing `now`, for the lock screen. */
   renderClock(width: number, height: number, now: Date): Promise<Uint8Array>;
   log(message: string): void;
@@ -75,6 +79,13 @@ export class WallpaperController {
     lock: { key: "", at: -Infinity },
   };
   private liveKey = "";
+  private sceneVersion = 0;
+  private liveVersion = 0;
+
+  private desktop(now: Date): DesktopFrame | undefined {
+    const studio = this.prefs.studio;
+    return this.prefs.desktop && studio?.enabled ? desktopFrame(studio, desktopData(this.prefs, now)) : undefined;
+  }
   private running: Record<Target, boolean> = { desktop: false, lock: false };
   private again: Record<Target, boolean> = { desktop: false, lock: false };
   /** The session, as the last lock or unlock said. */
@@ -104,6 +115,10 @@ export class WallpaperController {
     const prefs = wallpaperPrefs(raw);
     const key = JSON.stringify(prefs);
     const prefsChanged = key !== this.prefsKey;
+    if (prefsChanged) {
+      this.sceneVersion++;
+      this.liveVersion++;
+    }
     const moodChanged = mood !== this.mood;
     this.prefs = prefs;
     this.prefsKey = key;
@@ -123,20 +138,47 @@ export class WallpaperController {
         if (ok === false && wantLive && this.liveWanted) {
           this.deps.log("wallpaper: live unavailable, using a still picture");
           this.liveOn = false;
+          this.scheduleDesktop();
           this.refresh("desktop", true);
         }
       });
     }
     if (prefsChanged) {
+      this.cancel("desktop-minute");
+      this.scheduleDesktop();
       // New settings show at once (a slider saves when it is let go).
       this.later("prefs", 400, () => this.refreshAll(true));
       return;
     }
     if (moodChanged) {
       if (this.liveOn) this.later("live", TIMING.liveDebounceMs, () => void this.pushLive());
-      if (prefs.desktop && !this.liveOn) this.later("desktop", TIMING.stillDebounceMs, () => this.refresh("desktop", false));
+      if (prefs.desktop && !this.liveOn && !prefs.studio?.enabled) this.later("desktop", TIMING.stillDebounceMs, () => this.refresh("desktop", false));
       if (prefs.lockScreen && !this.clockOnLock) this.later("lock", TIMING.stillDebounceMs, () => this.refresh("lock", false));
     }
+  }
+
+  // A still desktop has no clock of its own. Align updates with the minute
+  // boundary. Live windows keep time locally and pause with the display.
+  private scheduleDesktop(retryIn = 0) {
+    if (this.liveOn || !this.prefs.desktop || !this.prefs.studio?.enabled) return;
+    const { layouts, active, timer } = this.prefs.studio;
+    const now = this.deps.now().getTime();
+    const period = refreshPeriod(layouts[active], timer, now);
+    if (!period && !retryIn) return;
+    const minute = 60_000 - now % 60_000;
+    const delay = (period === 1000 ? Math.min(minute, timer.end - now) : minute) + 100;
+    const version = this.sceneVersion;
+    this.later("desktop-minute", period ? delay : retryIn, async () => {
+      const locked = await this.deps.sessionLocked();
+      if (version !== this.sceneVersion) return;
+      if (locked === true || (this.prefs.lockScreen && this.locked)) {
+        // A countdown can finish while locked. Check again even if it was the last timer.
+        this.scheduleDesktop(TIMING.tickMs);
+        return;
+      }
+      this.scheduleDesktop();
+      this.refresh("desktop", false, true);
+    });
   }
 
   /** "Apply now": everything, at once. */
@@ -151,6 +193,7 @@ export class WallpaperController {
    */
   session(locked: boolean) {
     this.locked = locked;
+    if (!locked && this.prefs.studio?.enabled) this.refresh("desktop", false, true);
     if (!this.prefs.lockScreen) return;
     if (this.clockOnLock) {
       if (locked) this.clockMinute();
@@ -182,6 +225,7 @@ export class WallpaperController {
 
   /** Everything off: timers gone, live windows closed. */
   stop() {
+    this.sceneVersion++;
     if (this.ticker != null) this.deps.clearInterval(this.ticker);
     this.ticker = null;
     for (const id of this.timers.values()) this.deps.clearTimeout(id);
@@ -228,7 +272,7 @@ export class WallpaperController {
     if (this.liveOn) void this.pushLive();
     const refresh = this.prefs.refreshMinutes * 60_000;
     for (const target of ["desktop", "lock"] as const) {
-      if (target === "desktop" && (!this.prefs.desktop || this.liveOn)) continue;
+      if (target === "desktop" && (!this.prefs.desktop || this.liveOn || this.prefs.studio?.enabled)) continue;
       if (target === "lock" && !this.prefs.lockScreen) continue;
       // The flip clock keeps its own minutes, while locked (clockMinute).
       if (target === "lock" && this.clockOnLock) continue;
@@ -270,6 +314,10 @@ export class WallpaperController {
 
   /** What a target's picture shows: the scene, or for the flip clock its minute. */
   private keyFor(target: Target): string {
+    if (target === "desktop" && this.prefs.studio?.enabled) {
+      const now = this.deps.now().getTime();
+      return `layout|${Math.floor(now / 60_000)}|${this.prefs.studio.timer.end > now}|${this.prefsKey}`;
+    }
     if (target === "lock" && this.clockOnLock) {
       return `clock|${Math.floor(this.deps.now().getTime() / 60_000)}|${this.prefsKey}`;
     }
@@ -295,9 +343,11 @@ export class WallpaperController {
       return;
     }
     this.running[target] = true;
+    const version = this.sceneVersion;
     try {
       const now = this.deps.now();
       const key = this.keyFor(target);
+      const desktop = target === "desktop" ? this.desktop(now) : undefined;
       const monitors = (await this.deps.monitors()) ?? [];
       if (target === "lock" && this.clockOnLock) {
         const primary = monitors.find((m) => m.primary) ?? monitors[0];
@@ -306,7 +356,9 @@ export class WallpaperController {
         return;
       }
       const choice = chooseScene(now, this.mood, this.prefs);
-      const photo = await this.photoFor(choice.theme);
+      const photo = desktop ? (desktop.layout.image ? "desktop:" + desktop.layout.image : null)
+        : await this.photoFor(choice.theme);
+      if (version !== this.sceneVersion) return;
       const t = secondsOfDay(now);
       if (target === "lock") {
         const primary = monitors.find((m) => m.primary) ?? monitors[0];
@@ -315,21 +367,30 @@ export class WallpaperController {
         const spec = sceneSpec(now, this.mood, this.prefs, { choice, lockScreen: true });
         await this.deps.setLockScreen(await this.deps.render(spec, w, h, t, photo));
       } else {
+        if (!monitors.length) throw new Error("no monitors");
         const spec = sceneSpec(now, this.mood, this.prefs, { choice });
         for (const m of monitors) {
-          await this.deps.setDesktop(m.id, await this.deps.render(spec, m.width, m.height, t, photo));
+          const png = await this.deps.render(spec, m.width, m.height, t, photo, desktop);
+          if (version !== this.sceneVersion || this.liveOn) return;
+          await this.deps.setDesktop(m.id, png);
         }
       }
+      if (version !== this.sceneVersion) return;
       this.shown[target] = { key, at: this.deps.now().getTime() };
+      if (desktop && !refreshPeriod(desktop.layout, desktop.timer, now.getTime())) this.cancel("desktop-minute");
     } catch (err) {
+      if (version !== this.sceneVersion) return;
       this.deps.log(`wallpaper: the ${target} picture failed: ${String(err)}`);
-      // Tried: wait for the next tick rather than retrying at once.
+      if (target === "desktop" && this.prefs.studio?.enabled) {
+        this.shown.desktop.key = "";
+        this.scheduleDesktop(this.prefs.refreshMinutes * 60_000);
+      }
       this.shown[target].at = this.deps.now().getTime();
     } finally {
       this.running[target] = false;
       if (this.again[target]) {
         this.again[target] = false;
-        this.refresh(target, false);
+        this.refresh(target, false, !!this.prefs.studio?.enabled);
       }
     }
   }
@@ -337,9 +398,15 @@ export class WallpaperController {
   /** Tells the live windows what to draw, when it changed. */
   private async pushLive() {
     if (!this.liveOn) return;
-    const choice = chooseScene(this.deps.now(), this.mood, this.prefs);
-    const photoPath = await this.photoFor(choice.theme);
+    const version = ++this.liveVersion;
+    const now = this.deps.now();
+    const choice = chooseScene(now, this.mood, this.prefs);
+    const desktop = this.desktop(now);
+    const photoPath = desktop ? (desktop.layout.image ? "desktop:" + desktop.layout.image : null)
+      : await this.photoFor(choice.theme);
+    if (!this.liveOn || version !== this.liveVersion) return;
     const scene: LiveScene = {
+      ...(desktop ? { desktop, language: language() } : {}),
       mood: this.mood,
       theme: choice.theme,
       phase: choice.phase,
@@ -365,6 +432,7 @@ export function islandDeps(): WallpaperDeps {
     clearTimeout: (id) => window.clearTimeout(id),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (id) => window.clearInterval(id),
+    sessionLocked: Bridge.wallpaperSessionLocked,
     monitors: async () => {
       const list = await Bridge.wallpaperMonitors();
       // On Linux one picture covers every display: Rust applies the primary
@@ -378,10 +446,19 @@ export function islandDeps(): WallpaperDeps {
     live: (enabled) => Bridge.wallpaperLive(enabled),
     emitScene: (scene) => void broadcast(WALLPAPER_EVENTS.scene, scene),
     photos: (theme) => Bridge.wallpaperPhotos(theme),
-    render: async (spec, width, height, t, photo) => {
+    render: async (spec, width, height, t, photo, desktop) => {
       const { renderPng } = await import("../sky/render");
       const bitmap = photo ? await decodePhoto(photo) : null;
       try {
+        if (desktop) {
+          const { drawBackground, drawWidgets } = await import("../desktop/paint");
+          const { makeCanvas, context, toPng } = await import("../sky/canvas");
+          const canvas = makeCanvas(width, height);
+          const ctx = context(canvas);
+          drawBackground(ctx, desktop.layout, bitmap);
+          drawWidgets(ctx, desktop, new Date());
+          return await toPng(canvas);
+        }
         return await renderPng(spec, width, height, t, bitmap);
       } finally {
         bitmap?.close();
@@ -424,5 +501,8 @@ export async function registerWallpaper() {
   await onEvent<{ locked: boolean }>(WALLPAPER_EVENTS.session, (e) => controller.session(!!e?.locked));
   await onEvent<null>(WALLPAPER_EVENTS.ready, () => controller.liveReady());
   await onEvent<null>(WALLPAPER_EVENTS.apply, () => controller.applyNow());
+  await onEvent<null>(WALLPAPER_EVENTS.preview, () => {
+    void emitToWindow("settings", WALLPAPER_EVENTS.data, desktopData(wallpaperPrefs(State.settings.wallpaper), new Date()));
+  });
   return controller;
 }

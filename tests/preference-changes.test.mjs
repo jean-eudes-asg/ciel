@@ -85,3 +85,22 @@ test("the old floating shape becomes the cloud and preserves its appearance", ()
   const sky = { ...next, islandShape: "sky", pet: "other", petFollowsPointer: false };
   assert.deepEqual(receivePreferences(sky), sky);
 });
+
+test("saving a desktop layout reports failure and only patches the studio in the latest settings", async t => {
+  const { defaults } = await import("../src/desktop/layout.ts");
+  const studio = { ...defaults(), enabled: true };
+  const latest = { soundEnabled: false, wallpaper: { lockScreen: true, lat: 42 } };
+  let written;
+  t.mock.method(internals, "invoke", async (cmd, { changes }) => {
+    assert.equal(cmd, "save_settings");
+    assert.deepEqual(changes, [{ path: ["wallpaper", "studio"], value: studio }]);
+    if (!written) {
+      written = latest;
+      throw Error("Disk full");
+    }
+    written = overlayPreferences(written, changes);
+  });
+  await assert.rejects(Bridge.saveDesktopLayout(studio), /Disk full/);
+  await Bridge.saveDesktopLayout(studio);
+  assert.deepEqual(written, { ...latest, wallpaper: { ...latest.wallpaper, studio } });
+});
