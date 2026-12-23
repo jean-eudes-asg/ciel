@@ -1,4 +1,4 @@
-// Settings → Integrations → Notifications: Ciel for Chrome. The bridge is made
+// Settings → Preferences → Notifications: Ciel for Chrome. The bridge is made
 // known to the browsers only from here, after the user has seen every place
 // written (src-tauri/src/browser_bridge.rs); the extension itself is loaded by
 // hand from the release's Ciel-for-Chrome.zip. Gmail is a pill of its own. On
@@ -35,14 +35,13 @@ function durationRow(prefs: NotificationPrefs): HTMLElement {
   return h("div", { class: "row" }, h("label", { text: t("Show for") }), select);
 }
 
-export function notificationsSection(prefs: NotificationPrefs): HTMLElement {
+export async function notificationsSection(prefs: NotificationPrefs): Promise<HTMLElement> {
   const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
   const section = h("section", {}, h("h2", {}, h("span", { text: t("Notifications") })), body);
 
   async function draw() {
-    const status = await Bridge.browserBridgeStatus();
+    const [status, gnome] = await Promise.all([Bridge.browserBridgeStatus(), LINUX ? gnomeRows() : []]);
     const installed = status?.installed === true;
-    const gnome = LINUX ? await gnomeRows() : [];
     clear(body);
     body.append(durationRow(prefs));
     if (LINUX) {
@@ -131,6 +130,6 @@ export function notificationsSection(prefs: NotificationPrefs): HTMLElement {
     );
   }
 
-  void draw();
+  await draw();
   return section;
 }

@@ -35,11 +35,11 @@ import { FloatingIsland, PAD as PET_PAD, petGaze, placement, type Point } from "
 import { selectedPet } from "../pets/index";
 import { focusGrowth } from "../core/pet-focus";
 import type { Pet, PetDefinition, PetFrame, PetOptions } from "../pets/types";
-import { petOptions, dailySwitch } from "../core/pet-options";
-import { skyOf, stale } from "../core/weather";
+import { petName, petOptions, dailySwitch } from "../core/pet-options";
+import { PetLife, petWeather } from "../core/pet-life";
 import { Sessions } from "../core/sessions";
 import { moodName } from "../core/mood";
-import { t } from "../i18n/i18n";
+import { onLanguageChange, t } from "../i18n/i18n";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -151,6 +151,7 @@ export class Island {
   private pet?: Pet;
   private drawings = new Map<PetDefinition, Pet>();
   private options: PetOptions = {};
+  private petLife = new PetLife(() => this.ensureRunning());
   private petTime = new Date();
   private daily = dailySwitch(() => this.applySettings());
   private playing = false;
@@ -262,6 +263,7 @@ export class Island {
   private uploadDone = false;
 
   constructor(root: HTMLElement) {
+    onLanguageChange(() => this.petBox.setAttribute("aria-label", petName(this.selectedPet, this.options)));
     this.root = root;
     this.desktop = new DesktopLink({
       reveal: () => this.reveal(),
@@ -413,7 +415,7 @@ export class Island {
         void Bridge.saveSettings(State.settings);
         State.notify();
       },
-      openSettingsWindow: () => void Bridge.openSettingsWindow(),
+      openSettingsWindow: (page) => void Bridge.openSettingsWindow(page),
       blip: () => Sound.play("blip"),
     };
     this.viewActions = actions;
@@ -927,7 +929,7 @@ export class Island {
     return { w, h, r };
   }
 
-  /** The sky island (Preferences → General → Window → Shape): floating under the edge, not hung from it. */
+  /** The sky island (Island → Appearance and behavior → Shape): floating under the edge, not hung from it. */
   private get sky(): boolean {
     return !this.floating && State.settings.islandShape === "sky";
   }
@@ -1151,6 +1153,7 @@ export class Island {
     // the press, then from how far it went on screen. The window trails what was
     // asked of it, so its place read during the drag would shake the pet.
     let grab = { x: 0, y: 0 };
+    let pressedAt = 0;
     const screenPoint = (e: PointerEvent) => {
       const dpr = window.devicePixelRatio || 1;
       return { x: e.screenX * dpr, y: e.screenY * dpr };
@@ -1168,11 +1171,19 @@ export class Island {
       const start = { x: this.origin[0] + e.clientX * this.originScale, y: this.origin[1] + e.clientY * this.originScale };
       const screen = screenPoint(e);
       grab = { x: start.x - screen.x, y: start.y - screen.y };
+      pressedAt = e.timeStamp;
       f.start(e, State.mode === "expanded", start);
     });
     this.islandEl.addEventListener("pointermove", (e) => {
       const f = this.floating;
-      if (!f || !this.islandEl.hasPointerCapture(e.pointerId)) return;
+      if (!f) return;
+      // The portrait is transparent to pointer events. Its island owns both
+      // hover strokes and captured drags.
+      if (!f.active && !e.buttons && this.standby && !this.reduced.matches &&
+          !this.playing && this.canPlay() && !(e.target as Element).closest("button, .note-pop")) {
+        if (this.petLife.stroke(e.clientX, e.timeStamp, 16)) window.clearTimeout(this.floatHover);
+      }
+      if (!this.islandEl.hasPointerCapture(e.pointerId)) return;
       const wasDragging = f.dragging;
       const screen = screenPoint(e);
       f.move(e, { x: grab.x + screen.x, y: grab.y + screen.y });
@@ -1184,6 +1195,10 @@ export class Island {
       const f = this.floating;
       if (!f) return;
       if (f.release(e, e.type !== "pointerup")) {
+        if (this.standby && !this.reduced.matches && !this.playing && e.timeStamp - pressedAt > 500 && this.canPlay()) {
+          this.petLife.react("tickle", performance.now());
+          return;
+        }
         Sound.resume();
         if (State.mode === "expanded") this.collapse();
         else this.fsm.click();
@@ -1430,6 +1445,12 @@ export class Island {
     }, 3300);
   }
 
+  private canPlay() {
+    return !State.paused && !this.notes.active && !this.flowStrip.calling &&
+      this.attention === "idle" &&
+      !Tools.timers.some(t => t.kind === "focus" && t.phase === "focus");
+  }
+
   // ── Frame loop ──────────────────────────────────────────────────────────────
 
   ensureRunning() {
@@ -1450,6 +1471,8 @@ export class Island {
     // A file drag opens the island. Keep the countdown until it folds again.
     const blocked = !this.standby || this.wasInIsland || this.notes.hovered || State.fileDragOver;
     const moving = f?.step(nowMs, wander ? this.wakeStroll : undefined, blocked);
+    const play = this.standby && !this.reduced.matches && !this.playing && !f?.active && !f?.drifting && this.canPlay();
+    if (!play) this.petLife.stop();
     let petBusy = false;
     this.width.step(dt, nowMs);
     this.height.step(dt, nowMs);
@@ -1483,17 +1506,19 @@ export class Island {
       }
     } else if (f && this.standby) {
       this.petLook = this.gaze();
-      const w = Tools.weather;
+      const weather = petWeather(Tools.weather, this.petTime.getTime());
+      const moment = play
+        ? this.petLife.sample(nowMs, this.options, weather) : undefined;
       petBusy = this.pet?.step(dt, {
         now: this.petTime, count: State.notifications.length, notifying: this.notes.active,
-        weather: w && !stale(w, this.petTime.getTime()) ? { sky: skyOf(w.now.code), isDay: w.now.isDay } : null,
+        weather, moment,
         playing: this.playing, bands: this.bands, attention: this.attention, status: this.status,
         timer: this.islandEl.dataset.standby === "timer",
         growth: focusGrowth(Tools.timers, this.petTime.getTime()),
         velocity: { ...f.velocity }, dragging: f.dragging, flying: f.flying, strolling: f.drifting,
         landed: !!flying && !f.flying, look: this.petLook, hovered: this.wasInIsland && !f.active,
         reduced: this.reduced.matches, devicePixelRatio: window.devicePixelRatio || 1, options: this.options,
-      }) ?? false;
+      }) || !!moment;
     } else {
       // Kept running even while the drop canvas is up, so the island's own Ciel
       // is already in the right place the moment the canvas fades out.
@@ -1761,7 +1786,9 @@ export class Island {
     if (this.floating && State.mode === "compact") {
       const session = Sessions.rows(State.pendingApproval, Date.now())[0];
       const active = session?.phase === "working" || session?.phase === "asking";
-      if (active && !State.pendingApproval) {
+      const terminal = session?.terminalRequest && !State.pendingApproval;
+      if (terminal) mood = "approval";
+      else if (active && !State.pendingApproval) {
         const state = State.tasks.find(task => task.id === session.pillId)?.state;
         mood = state === "thinking" || state === "searching" ? state : "working";
       } else if (mood === "idle" || mood === "sleeping") {
@@ -1772,7 +1799,7 @@ export class Island {
       const kind = dictating ? "overlay" : !idle ? "status" : timer ? "timer" : "idle";
       this.attention = mood;
       const agent = active || (session && session.pillId === State.focusTask?.id) ? session.agent + " · " : "";
-      const label = mood === "approval" ? t("Permission") : mood === "question" ? t("Reply") : moodName(mood);
+      const label = terminal ? t("Answer in terminal") : mood === "approval" ? t("Permission") : mood === "question" ? t("Reply") : moodName(mood);
       this.status = kind === "status" ? agent + label : "";
       this.islandEl.dataset.standby = kind;
     }
@@ -1877,7 +1904,9 @@ export class Island {
     this.fsm.openOnHover = selected ? State.settings.petOpenOnHover : State.settings.openOnHover;
     if (!this.fsm.openOnHover) window.clearTimeout(this.floatHover);
     const shape = selected ? "floating" : State.settings.islandShape ?? "notch";
+    if (this.selectedPet !== selected) this.petLife.stop();
     this.options = selected ? petOptions(selected, State.settings) : {};
+    this.petBox.setAttribute("aria-label", petName(selected, this.options));
     if (this.islandEl.dataset.shape !== shape || this.selectedPet !== selected) {
       this.islandEl.dataset.shape = shape;
       delete this.islandEl.dataset.standby;

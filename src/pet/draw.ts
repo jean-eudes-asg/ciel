@@ -1,4 +1,5 @@
-import { petOptions } from "../core/pet-options";
+import type { PetDefinition, PetMoment, PetOptions } from "../pets/types";
+import { petName, petOptions } from "../core/pet-options";
 import type { Settings } from "../core/state";
 import { hasPortrait, selectedPet, portrait, type Pose } from "../pets/index";
 import { BALANCE_MS, smooth, unit, type Frame, type Motion } from "./motion";
@@ -40,17 +41,26 @@ function attention(mood: Personality, time: number): Pose["attention"] {
 }
 
 export class Companion {
-  private settings?: Settings;
-  private id = "";
+  private pet?: PetDefinition;
+  options: PetOptions = {};
   private color = "";
   private opacity = 1;
   private art?: ReturnType<typeof portrait>["draw"];
   private followsPointer = true;
 
+  get name() {
+    return petName(this.pet, this.options);
+  }
+
   configure(settings: Settings) {
-    this.settings = settings;
-    this.id = "";
+    const pet = selectedPet(settings.pet);
+    const next = pet ? petOptions(pet, settings) : {};
+    const changed = pet !== this.pet;
+    if (changed || JSON.stringify(next) !== JSON.stringify(this.options)) this.art = undefined;
+    this.pet = pet;
+    this.options = next;
     this.followsPointer = settings.petFollowsPointer;
+    return changed;
   }
 
   draw(
@@ -60,14 +70,12 @@ export class Companion {
     night: boolean,
     time: number,
     reduced: boolean,
-    mood: Personality
+    mood: Personality,
+    moment?: PetMoment
   ) {
-    if (!this.settings) return;
-    const pet = selectedPet(this.settings.pet);
+    const { pet, options } = this;
     if (!pet) return;
-    if (pet.id !== this.id || !this.art) {
-      const options = petOptions(pet, this.settings);
-      this.id = pet.id;
+    if (!this.art) {
       this.color = String(options.color ?? "#F5F6F8");
       this.opacity = Number(options.opacity ?? 100) / 100;
       if (hasPortrait(pet.id)) {
@@ -115,6 +123,7 @@ export class Companion {
     c.globalAlpha = this.opacity;
     this.art(c, {
       t: time / 1000,
+      moment,
       reduced,
       night,
       music: mood.summary.music.playing,

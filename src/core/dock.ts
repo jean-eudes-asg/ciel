@@ -4,7 +4,7 @@
 
 import type { CielNotification } from "./notifications";
 import type { CodexPlanUsage, PlanUsage } from "./plan";
-import type { SessionRow } from "./sessions";
+import { displayPhase, type SessionRow } from "./sessions";
 import { lineAt, type LyricLine } from "./lyrics";
 import type { SpotifyState } from "./spotify";
 import type { IntegrationInfo } from "./state";
@@ -113,6 +113,7 @@ export interface DockMusic {
 
 /** One agent's session, as the dock shows it: a dot under Ciel, a line of his label. */
 export interface CrewMate {
+  terminalRequest?: boolean;
   key: string;
   agent: string;
   project: string;
@@ -194,11 +195,13 @@ export function dockSnapshot(rows: readonly SessionRow[], music: DockMusic | nul
   const agents = { asking: 0, working: 0, done: 0, error: 0 };
   const crew: CrewMate[] = [];
   for (const row of rows) {
-    if (row.phase === "idle") continue;
-    agents[row.phase] += 1;
-    crew.push({ key: row.key, agent: row.agent, project: row.project, line: row.line, phase: row.phase, since: row.since });
+    const phase = displayPhase(row);
+    if (phase === "idle") continue;
+    agents[phase] += 1;
+    crew.push({ key: row.key, agent: row.agent, project: row.project, line: row.line, phase, since: row.since,
+      ...(row.terminalRequest && row.phase !== "asking" ? { terminalRequest: true } : {}) });
   }
-  const asker = rows.find((r) => r.phase === "asking")?.agent ?? null;
+  const asker = crew.find((r) => r.phase === "asking")?.agent ?? null;
   const s = music?.state;
   const track = s?.track;
   const playing = music && s && track && track.title && !track.id.startsWith("spotify:ad:")
@@ -228,12 +231,15 @@ export function dockLyric(p: DockPlaying, nowMs: number): { text: string; nextIn
 
 /** What the agents' tile says: who waits for the user first, then how many work. */
 export type AgentsLine =
-  | { kind: "asking"; agent: string }
+  | { kind: "asking"; agent: string; terminalRequest?: boolean }
   | { kind: "working"; count: number }
   | { kind: "quiet" };
 
 export function agentsLine(s: DockSnapshot): AgentsLine {
-  if (s.agents.asking > 0) return { kind: "asking", agent: s.asker ?? "" };
+  if (s.agents.asking > 0) {
+    const first = s.crew.find(m => m.phase === "asking");
+    return { kind: "asking", agent: s.asker ?? "", ...(first?.terminalRequest ? { terminalRequest: true } : {}) };
+  }
   if (s.agents.working > 0) return { kind: "working", count: s.agents.working };
   return { kind: "quiet" };
 }

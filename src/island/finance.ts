@@ -10,7 +10,7 @@
 
 import { Bridge } from "../core/bridge";
 import { FINANCE_ID, POLL_MS, pillText, readSummary, type FinancePoll, type NewExpense } from "../core/finance";
-import { pillDefinition } from "../core/pills";
+import { t } from "../i18n/i18n";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
 
@@ -80,7 +80,7 @@ export function syncFinancePill() {
   const task = State.tasks.find((x) => x.id === FINANCE_ID);
   if (!task) return;
   const text = pillText(readSummary(State.integrations[FINANCE_ID]?.data));
-  const name = text ?? pillDefinition(FINANCE_ID)?.name ?? "Finance";
+  const name = text ?? t("Finance");
   if (task.name !== name) task.name = name;
 }
 

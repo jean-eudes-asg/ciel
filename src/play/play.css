@@ -334,6 +334,13 @@ body.games-window .cl-canvas {
   gap: 10px;
 }
 
+/* Keep the evaluation bar beside the board at the hub's minimum width. */
+@media (max-width: 940px) {
+  .games-holder .cb { flex-wrap: wrap; }
+  .games-holder .cb-board { align-self: flex-start; }
+  .games-holder .cb-side { max-width: none; }
+}
+
 /* The rival, in his own sky. */
 .cb-face {
   position: relative;

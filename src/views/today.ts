@@ -8,7 +8,7 @@
 
 import type { ToolId } from "../core/tools";
 import { busyDays, dayKey, firstDayOfWeek, isoWeek, nextEvent, weekDays } from "../core/calendar";
-import { Sessions, countSessions, type SessionRow } from "../core/sessions";
+import { Sessions, countSessions, displayPhase, type SessionRow } from "../core/sessions";
 import { State, type AgentTask } from "../core/state";
 import { msLeft, clock, ordered, progress } from "../core/timers";
 import { SKY_TEXT, rainLine, skyOf, temp } from "../core/weather";
@@ -166,10 +166,10 @@ export function buildToday(actions: ViewActions): ViewHost {
     const clouds = h("span", { class: "today-clouds" });
     // The one that needs you stands alone, and its line has the room to say
     // so; otherwise up to three, side by side.
-    const shown = rows[0]?.phase === "asking" ? rows.slice(0, 1) : rows.slice(0, 3);
+    const shown = rows[0] && displayPhase(rows[0]) === "asking" ? rows.slice(0, 1) : rows.slice(0, 3);
     for (const row of shown) {
       clouds.append(createMiniBot({
-        id: `today:${row.key}`, name: row.agent, color: row.color, state: moods[row.phase],
+        id: `today:${row.key}`, name: row.agent, color: row.color, state: moods[displayPhase(row)],
         stepIndex: 0, steps: [], source: "agent", isIntegration: false,
       } as AgentTask, 15));
     }
@@ -209,7 +209,7 @@ export function buildToday(actions: ViewActions): ViewHost {
       const sig = [
         minute, lang, w?.at, Tools.prefs.weatherPlace, weatherUnits(),
         Tools.clip.items.length, Tools.prefs.clipboard, Tools.shelf.length,
-        rows.map((r) => `${r.key}:${r.phase}:${r.color}`).join(","),
+        rows.map((r) => `${r.key}:${displayPhase(r)}:${r.color}`).join(","),
         list.length, next ? `${next.start}:${next.title}` : "",
       ].join("|");
       if (sig === key) return;

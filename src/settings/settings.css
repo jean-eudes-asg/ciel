@@ -1,5 +1,4 @@
-/* The island's settings, as the Ciel window draws them (Island, Sky and
-   Preferences pages, and the steps of the setup that embed them): each
+/* Settings in the Ciel window and the setup steps that embed them. Each
    section a card, its title on top, then one row per setting — the name on
    the left, the control on the right, the explanation in grey beneath it.
    Colours and type come from the window (../hub/hub.css). */
@@ -459,7 +458,7 @@ button.keycap {
   border-color: var(--hi);
   color: var(--text);
 }
-.pet-choices button[aria-pressed="true"]::after {
+.pet-cards button[aria-pressed="true"]::after {
   content: "✓";
   position: absolute;
   inset-inline-end: 6px;
@@ -471,6 +470,46 @@ button.keycap {
 }
 
 .pet-details { display: contents; }
+.pet-details .pet-choices {
+  display: flex;
+  flex-wrap: wrap;
+}
+#settings-root .pet-details .pet-choices button {
+  padding: 8px 12px;
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.pet-details .pet-choices[data-option="accessory"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+}
+#settings-root .pet-details .pet-choices button[aria-pressed="true"] {
+  background: var(--hi);
+  color: var(--on-hi);
+}
+#settings-root .pet-details .pet-reset {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 6px;
+}
+#settings-root .pet-details .pet-reset button {
+  white-space: normal;
+  height: auto;
+  padding-block: 6px;
+}
+.pet-studio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 16px;
+  margin-block: 12px;
+  background: linear-gradient(115deg, #739bfc36, #b197ff12), var(--surface);
+}
+.pet-studio canvas { cursor: pointer; width: 34%; max-width: 178px; filter: drop-shadow(0 5px 5px #17245626); }
+.pet-scenes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pet-scenes .hint { flex-basis: 100%; color: var(--text-2); }
+.pet-details input[type="text"] { max-width: min(55%, 240px); }
 .pet-cards {
   grid-template-columns: repeat(auto-fill, minmax(max(108px, 18%), 1fr));
   flex: none;

@@ -91,8 +91,8 @@ export const YTMUSIC_PLAYER: PlayerSource = {
       case "notOpen":
         return { ok: true, status: t("Not open"), action: t("Open YouTube Music"), act: () => void Bridge.openUrl(YTMUSIC_URL) };
       case "noExtension":
-        // The bridge is set up in Settings → Integrations → Notifications.
-        return { ok: false, status: t("Needs Ciel for Chrome"), action: t("Set it up"), act: () => void Bridge.openSettingsWindow() };
+        // The bridge is set up in Preferences → Notifications.
+        return { ok: false, status: t("Needs Ciel for Chrome"), action: t("Set it up"), act: () => void Bridge.openSettingsWindow("notifications") };
     }
   },
 };

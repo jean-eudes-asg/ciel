@@ -7,6 +7,10 @@ import type { FlowKey } from "../core/flow";
 
 /** Stroke icons on a 24×24 grid, standing in for the Mac's SF Symbols. */
 export const HUB_ICONS: Record<string, string> = {
+  back: "M15 5l-7 7 7 7",
+  forward: "M9 5l7 7-7 7",
+  pin: "M8 3h8l-1 8 4 4H5l4-4zM12 15v6",
+  down: "M6 9l6 6 6-6",
   home: "M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z",
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4",
   island: "M8 4.5h8a3 3 0 0 1 0 6H8a3 3 0 0 1 0-6zM4 15h16M4 19h11",

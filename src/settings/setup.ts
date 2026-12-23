@@ -56,7 +56,7 @@ export interface SetupHost {
   change(apply: (s: Settings) => void): void;
   /** The language was changed: the window speaks it now. */
   languageChanged(): void;
-  /** The sections that install the main tool's hooks (Island → Agents), ready to show. */
+  /** The sections that install the main tool's hooks (Agents and AI → Agents), ready to show. */
   agentSections(mainPill: string): Promise<HTMLElement[]>;
   /** The pills' section (Island → Active pills). */
   pillsSection(): Promise<HTMLElement>;
@@ -306,7 +306,7 @@ const STEP_DRAW: Record<SetupStep, StepDraw> = {
       }
     }
     inner.append(
-      ...heading(env, t("What do you code with?"), t("Ciel follows its sessions in the island, and you answer it from there. Other agents can be added later in Island → Agents.")),
+      ...heading(env, t("What do you code with?"), t("Ciel follows its sessions in the island, and you answer it from there. Other agents can be added later in Agents and AI → Agents.")),
       body,
       env.foot(),
     );

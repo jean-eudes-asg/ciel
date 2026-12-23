@@ -1,7 +1,12 @@
+import { t } from "../i18n/i18n";
 import { clamp } from "./anim";
 import { normalizeHex, withPillColor } from "./pill-colors";
 import type { Settings } from "./state";
 import type { PetDefinition, PetOptions } from "../pets/types";
+
+export function petName(pet: PetDefinition | undefined, options: PetOptions) {
+  return String(options.nickname || (pet ? t(pet.name) : ""));
+}
 
 // Cloud appearance predates pets. Keep one source of truth for old and new builds.
 export function petOptions(pet: PetDefinition, settings: Settings): PetOptions {
@@ -17,6 +22,9 @@ export function petOptions(pet: PetDefinition, settings: Settings): PetOptions {
         break;
       case "range":
         options[control.key] = typeof value === "number" ? clamp(value, control.min, control.max) : control.default;
+        break;
+      case "text":
+        options[control.key] = typeof value === "string" ? value.trim().slice(0, 24) : control.default;
         break;
       case "color":
         options[control.key] = normalizeHex(value) ?? control.default;

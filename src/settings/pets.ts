@@ -1,14 +1,19 @@
+import { StrokeDetector } from "../core/pet-life";
 import { dailySwitch, petOptions, setPetOption } from "../core/pet-options";
 import type { Settings } from "../core/state";
 import { t } from "../i18n/i18n";
 import { hasPortrait, pets, selectedPet, portrait } from "../pets/index";
 import { displayKeys, effective, SHORTCUTS } from "../core/shortcuts";
-import type { PetDefinition, PetOptions } from "../pets/types";
+import type { PetDefinition, PetMoment, PetOptions } from "../pets/types";
 import { h } from "../views/dom";
 import { colorDot } from "./colors";
 import { toggle } from "./parts";
 
-function picture(pet: PetDefinition, options: PetOptions) {
+// Keep at most one clean thumbnail per pet. Each card gets a copy so hover
+// animations, opacity and replacement cannot affect another page or preview.
+const thumbnails = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+
+function renderPicture(pet: PetDefinition, options: PetOptions) {
   let canvas: HTMLCanvasElement;
   if (pet.id === "cloud" && options.accessory !== "none") {
     canvas = h("canvas", { width: 234, height: 196 });
@@ -16,6 +21,24 @@ function picture(pet: PetDefinition, options: PetOptions) {
     c.translate(117, 99);
     portrait(pet.id, options, true).draw(c, { t: 0, reduced: true });
   } else canvas = pet.preview(options);
+  return canvas;
+}
+
+function thumbnail(pet: PetDefinition, options: PetOptions) {
+  if (!hasPortrait(pet.id)) return pet.preview(options);
+  const key = [options.shape, options.color, options.eyes, options.markings, options.accessory].join();
+  let item = thumbnails.get(pet.id);
+  if (item?.key !== key) {
+    item = { key, canvas: renderPicture(pet, options) };
+    thumbnails.set(pet.id, item);
+  }
+  const canvas = h("canvas", { width: item.canvas.width, height: item.canvas.height });
+  canvas.getContext("2d")!.drawImage(item.canvas, 0, 0);
+  return canvas;
+}
+
+function picture(pet: PetDefinition, options: PetOptions) {
+  const canvas = thumbnail(pet, options);
   canvas.style.opacity = String(Number(options.opacity ?? 100) / 100);
   canvas.setAttribute("aria-hidden", "true");
   return canvas;
@@ -51,7 +74,8 @@ function animateCard(card: HTMLElement, pet: PetDefinition, settings: () => Sett
       c.clearRect(0, 0, 234, 196);
       c.save();
       c.translate(117, 99);
-      art.draw(c, { t: (now - start) / 1000, hover: true, walking: true, growth: (now - start) / 3000 });
+      const progress = (now - start) / 3000;
+      art.draw(c, { t: progress * 3, moment: { kind: "habit", progress } });
       c.restore();
       pending = requestAnimationFrame(tick);
     }
@@ -73,8 +97,64 @@ function switchRow(label: string, on: boolean, change: (next: boolean) => void) 
   return row(label, button);
 }
 
+function studio(pet: PetDefinition, values: () => PetOptions) {
+  const canvas = h("canvas", { width: 468, height: 392, "aria-hidden": "true" });
+  const ctx = canvas.getContext("2d")!;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let pending = 0;
+  let art: ReturnType<typeof portrait>;
+  function paint(moment?: PetMoment) {
+    ctx.setTransform(2, 0, 0, 2, 234, 198);
+    ctx.clearRect(-117, -99, 234, 196);
+    art.draw(ctx, { t: (moment?.progress ?? 0) * 1.85, moment, reduced: !moment });
+  }
+  function refresh() {
+    if (pending) cancelAnimationFrame(pending);
+    const options = values();
+    canvas.style.opacity = String(Number(options.opacity) / 100);
+    art = portrait(pet.id, options, true);
+    paint();
+  }
+  function play(kind: PetMoment["kind"]) {
+    if (pending) cancelAnimationFrame(pending);
+    if (reduced?.matches) return paint({ kind, progress: 0.45 });
+    const start = performance.now();
+    const duration = kind === "tickle" ? 1050 : 1850;
+    function tick(now: number) {
+      if (!canvas.isConnected) return;
+      const progress = Math.max(0, (now - start) / duration);
+      if (progress >= 1 || reduced?.matches) return paint();
+      paint({ kind, progress });
+      pending = requestAnimationFrame(tick);
+    }
+    pending = requestAnimationFrame(tick);
+  }
+  function tryIt(kind: PetMoment["kind"], label: string) {
+    return h("button", { type: "button", text: label, onclick: () => play(kind) });
+  }
+  const strokes = new StrokeDetector();
+  let pressed = 0;
+  canvas.addEventListener("pointermove", (e) => {
+    if (!e.buttons && strokes.sample(e.clientX, e.timeStamp, 14)) play("pet");
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    pressed = e.timeStamp;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (canvas.hasPointerCapture(e.pointerId)) play(e.timeStamp - pressed > 500 ? "tickle" : "pet");
+  });
+  refresh();
+  const el = h("div", { class: "pet-studio" }, canvas,
+    h("div", { class: "pet-scenes" },
+      tryIt("habit", t("Preview")), tryIt("pet", t("Petting")), tryIt("rain", t("Rain")), tryIt("snow", t("Snow")),
+      h("div", { class: "hint", text: t("Stroke your pet with the pointer or press and hold to tickle it.") })));
+  return { el, refresh };
+}
+
 // A save can replace the settings object while these controls stay on screen.
-function optionRows(pet: PetDefinition, settings: () => Settings, save: () => void, card: HTMLElement) {
+function optionRows(pet: PetDefinition, settings: () => Settings, save: () => void, card: HTMLElement, refresh?: () => void) {
   const values = () => petOptions(pet, settings());
   const pictures: ((changed: string) => void)[] = [];
   return (pet.options ?? []).map(control => {
@@ -83,11 +163,21 @@ function optionRows(pet: PetDefinition, settings: () => Settings, save: () => vo
     const value = values()[key];
     const change = (next: PetOptions[string]) => {
       setPetOption(pet, settings(), key, next);
-      card.replaceChildren(picture(pet, values()), t(pet.name));
+      const current = values();
+      card.replaceChildren(picture(pet, current), String(current.nickname || t(pet.name)));
+      refresh?.();
       for (const paint of pictures) paint(key);
       save();
     };
     switch (control.type) {
+      case "text": {
+        const input = h("input", { type: "text", value, maxlength: 24, placeholder: t(pet.name), "aria-label": label });
+        input.onchange = () => {
+          input.value = input.value.trim();
+          change(input.value);
+        };
+        return row(label, input);
+      }
       case "toggle":
         return switchRow(label, Boolean(value), change);
       case "range": {
@@ -102,7 +192,7 @@ function optionRows(pet: PetDefinition, settings: () => Settings, save: () => vo
         return row(label, colorDot({ id: key, name: label, color: control.default },
           "width:24px;height:24px;box-shadow:0 0 0 1px #8888", values, next => change(next[key] ?? control.default)));
       case "choice": {
-        const group = h("div", { class: "pet-choices", role: "group", "aria-label": label });
+        const group = h("div", { class: "pet-choices", "data-option": key, role: "group", "aria-label": label });
         for (const [id, name] of Object.entries(control.choices)) {
           const button = h("button", { type: "button", "aria-pressed": String(id === value) }, t(name));
           if (control.pictures) {
@@ -130,7 +220,17 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
     details.replaceChildren();
     if (!pet || !supported) return;
     if (pet.options?.length) {
-      details.append(h("section", {}, h("h2", { text: t(pet.name) }), ...optionRows(pet, settings, save, card)));
+      const preview = hasPortrait(pet.id) ? studio(pet, () => petOptions(pet, settings())) : null;
+      const reset = h("button", { type: "button", text: t("Reset to defaults"), onclick: () => {
+        const current = settings();
+        for (const c of pet.options ?? []) setPetOption(pet, current, c.key, c.default);
+        card.replaceChildren(picture(pet, petOptions(pet, current)), t(pet.name));
+        if (current.pet === "daily") selectDaily();
+        else select(pet, card);
+        save();
+      } });
+      details.append(h("section", {}, h("h2", { text: t(pet.name) }), preview?.el,
+        ...optionRows(pet, settings, save, card, preview?.refresh), h("div", { class: "pet-reset" }, reset)));
     }
     function behavior(key: "petOpenOnHover" | "petWander" | "petFollowsPointer" | "petMusicMeter", label: string) {
       return switchRow(label, settings()[key], next => { settings()[key] = next; save(); });
@@ -148,9 +248,10 @@ export function petsPage(settings: () => Settings, save: () => void, supported: 
   signal?.addEventListener("abort", () => schedule(false), { once: true });
   const buttons = new Map<string, HTMLElement>();
   for (const pet of [undefined, ...pets]) {
+    const options = pet ? petOptions(pet, settings()) : {};
     const card = h("button", { type: "button", disabled: !supported, "aria-pressed": "false" },
-      pet ? picture(pet, petOptions(pet, settings())) : h("span", { class: "pet-none", "aria-hidden": "true" }),
-      pet ? t(pet.name) : t("None"));
+      pet ? picture(pet, options) : h("span", { class: "pet-none", "aria-hidden": "true" }),
+      pet ? String(options.nickname || t(pet.name)) : t("None"));
     card.onclick = () => {
       if (!supported) return;
       settings().pet = pet?.id ?? "";

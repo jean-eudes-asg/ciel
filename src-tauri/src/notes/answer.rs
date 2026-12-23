@@ -696,7 +696,7 @@ fn finish(app: &AppHandle, taker: &NoteTaker, seq: u64, result: Result<String, F
             }
             Err(Failure::NoBrain) => {
                 crate::log::line("notes: the answer key has no brain (no Claude key, no local model, and no signed-in claude of the user's)");
-                job.failed = Some(t("Ciel needs Claude or a local model for this: set one up in Island → Chat."));
+                job.failed = Some(t("Ciel needs Claude or a local model for this: set one up in Agents and AI → Chat."));
             }
             Err(Failure::Declined) => {
                 crate::log::line("notes: the brain declined the question");

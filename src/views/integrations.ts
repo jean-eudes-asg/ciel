@@ -309,7 +309,7 @@ function alertsCard(): HTMLElement {
     }
     rows.append(row);
   });
-  return h("div", { class: "int-card" }, header("#F97316", "Alerts", t("Monitoring"), extra), rows);
+  return h("div", { class: "int-card" }, header("#F97316", t("Alerts"), t("Monitoring"), extra), rows);
 }
 
 // ── GitHub ────────────────────────────────────────────────────────────────────

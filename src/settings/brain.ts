@@ -75,7 +75,7 @@ function readsBlock(reads: { get(): BrainReads; set(reads: BrainReads): void }):
     // The pills' own names.
     row("Calendar", "calendar"),
     row(t("Call notes"), "notes"),
-    row("Finance", "finance"),
+    row(t("Finance"), "finance"),
     h("div", { class: "hint", text: t("With Claude, what « OK Ciel » reads to answer you goes to Anthropic. A local model reads all of it, on this computer. A pill's data also needs its pill on.") }),
   );
 }

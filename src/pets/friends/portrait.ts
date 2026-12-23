@@ -1,4 +1,5 @@
-import { adorn } from "../accessories";
+import { gesture, particles } from "../moments";
+import { adorn, iris, wearsPhones } from "../accessories";
 import { model, type Expression, type Model } from "./models";
 import {
   type Context,
@@ -62,7 +63,7 @@ function headphones(c: Context, pet: Model, front: boolean) {
     c.restore();
   }
 }
-function expression(c: Context, pet: Model, s: Expression, id: string) {
+function expression(c: Context, pet: Model, s: Expression, id: string, eye?: string) {
   if (pet.display) return pet.display(c, s);
   const cat = id === "noir",
     boo = id === "boo",
@@ -81,8 +82,8 @@ function expression(c: Context, pet: Model, s: Expression, id: string) {
       line(c, "M-6 2 C-4 -5 4 -5 6 2", ink, 3.5);
     } else {
       c.scale(1, open);
-      if (cat) {
-        oval(c, 0, 0, 8.4, 10.1, ramp(c, 0, -9, 0, 10, "#ffe590", "#ffc466"));
+      if (cat || eye) {
+        oval(c, 0, 0, 8.4, 10.1, eye ?? ramp(c, 0, -9, 0, 10, "#ffe590", "#ffc466"));
         oval(c, 0, 0, 5.8, 8.3, "#131832");
       } else {
         oval(c, 0, 0.9, 5.78, 7.9, "#ffffff86");
@@ -127,6 +128,7 @@ function expression(c: Context, pet: Model, s: Expression, id: string) {
 
 export interface Pose {
   t: number;
+  moment?: PetFrame["moment"];
   attention?: PetFrame["attention"];
   night?: boolean;
   music?: boolean;
@@ -164,6 +166,7 @@ const rhythms: Record<string, [number, number]> = {
 
 export function portrait(id: string, options: PetOptions, thumbnail = false) {
   const pet = model(id, options, thumbnail);
+  const eye = iris(options);
   const [tempo, lift] = rhythms[id];
   const energy = options.personality === "calm" ? 0.58 : options.personality === "playful" ? 1.38 : 1;
   function draw(c: Context, pose: Pose) {
@@ -180,14 +183,16 @@ export function portrait(id: string, options: PetOptions, thumbnail = false) {
       flying = !!pose.flying && !still;
     const working = state === "thinking" || state === "working" || state === "searching";
     const blink = still ? 0 : pose.blink ?? clamp(1 - abs((t % 4.8) - 2.2) * 12);
+    const moment = !still && !alert && !error && !sleep ? pose.moment : undefined;
+    const move = moment && gesture(id, moment);
     const s = {
       t,
       sleep,
       music,
-      joy,
-      beat,
+      joy: move?.joy ? 1 : joy,
+      beat: beat + (move?.beat ?? 0),
       night: !!pose.night,
-      blink,
+      blink: Math.max(blink, move?.blink ?? 0),
       working,
       error,
       alert,
@@ -202,6 +207,12 @@ export function portrait(id: string, options: PetOptions, thumbnail = false) {
     if (!still) jump += joy * abs(sin(t * 4)) * 10 + beat * 4;
     let roll = (pet.sway ?? 0) * floating + 0.075 * beat + (sleep ? -0.085 : 0);
     c.save();
+    if (move) {
+      c.translate(move.x, move.y);
+      c.rotate(move.roll);
+      c.scale(1 - move.stretch * 0.6, 1 + move.stretch);
+      if (id === "boo" && moment?.kind === "habit") c.globalAlpha *= 1 - 0.6 * sin(moment.progress * Math.PI) ** 2;
+    }
     if (!still && music) {
       const rhythm = sin(t * (4 + tempo));
       if (id === "pip" || id === "pico" || id === "sprout") jump += abs(rhythm) * 6;
@@ -252,13 +263,13 @@ export function portrait(id: string, options: PetOptions, thumbnail = false) {
     c.rotate(roll);
     c.scale(1 + 0.68 * squash - 0.024 * beat, 1 - squash + 0.04 * beat - sleep * 0.095);
     pet.behind?.(c, s);
-    const phones = music || options.accessory === "phones";
+    const phones = music || wearsPhones(options);
     if (phones) headphones(c, pet, false);
     pet.body(c);
     pet.extra?.(c, s);
     c.save();
     c.translate((pose.x ?? 0) * (pet.mouth ? 3 : 6), pet.faceY + (pose.y ?? 0) * 4);
-    expression(c, pet, s, id);
+    expression(c, pet, s, id, eye);
     if (options.markings === "stars") {
       for (const d of [-1, 1]) star(c, d * (pet.spacing + 9), 12, 5, "#fff4a5");
     } else if (options.markings === "freckles") {
@@ -300,6 +311,7 @@ export function portrait(id: string, options: PetOptions, thumbnail = false) {
       for (const d of [-1, 1]) oval(c, d * 90, 48 - pose.landed * 26, 5, 7, "#42d9d5");
     }
     c.restore();
+    if (moment) particles(c, id, moment);
   }
   return { draw, bubbles: pet.bubbles };
 }

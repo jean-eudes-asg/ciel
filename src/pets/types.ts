@@ -4,7 +4,7 @@ import type { Sky } from "../core/weather";
 export type PetOptions = Record<string, string | number | boolean>;
 export type PetControl = { key: string; label: string } & (
   | { type: "choice"; default: string; choices: Record<string, string>; pictures?: boolean }
-  | { type: "color"; default: string }
+  | { type: "color" | "text"; default: string }
   | { type: "range"; default: number; min: number; max: number; unit?: string }
   | { type: "toggle"; default: boolean }
 );
@@ -18,11 +18,17 @@ export interface PetDefinition {
   load(): Promise<{ create(): Pet }>;
 }
 
+export interface PetMoment {
+  kind: "habit" | "glance" | "pet" | "tickle" | "rain" | "snow" | "cold" | "hot" | "dawn" | "dusk";
+  progress: number;
+}
+
 export interface PetFrame {
+  moment?: PetMoment;
   now: Date;
   count: number;
   notifying: boolean;
-  weather: { sky: Sky; isDay: boolean } | null;
+  weather: { sky: Sky; isDay: boolean; feels?: number } | null;
   playing: boolean;
   bands: readonly number[];
   attention: BotStateName;

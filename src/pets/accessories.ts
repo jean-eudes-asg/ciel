@@ -1,5 +1,15 @@
 import type { PetOptions } from "./types";
 
+const eyes: Record<string, string> = { blue: "#2589ed", green: "#159c7d", amber: "#de9032", violet: "#9065ea" };
+
+export function iris(options: PetOptions) {
+  return eyes[String(options.eyes)];
+}
+
+export function wearsPhones(options: PetOptions) {
+  return options.accessory === "phones" || options.accessory === "cozy";
+}
+
 export function adorn(
   c: CanvasRenderingContext2D,
   options: PetOptions,
@@ -20,10 +30,11 @@ export function adorn(
     c.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
     c.fill();
   }
-  if (options.accessory === "scarf") {
+  if (["scarf", "winter", "cozy"].includes(String(options.accessory))) {
     line(c, "M-41 33 Q-4 53 39 33 M24 39 Q27 51 37 59", "#b23761", 15);
     line(c, "M-41 31 Q-4 51 39 31 M24 37 Q27 49 37 57", "#ff7191", 11);
-  } else if (options.accessory === "hat" && !phones) {
+  }
+  if ((options.accessory === "hat" || options.accessory === "winter") && !phones) {
     c.save();
     c.translate(-14, y - 49);
     c.rotate(-0.16);

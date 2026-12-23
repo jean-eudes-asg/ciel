@@ -54,7 +54,7 @@ export function standby(id: string): Pet {
 
   function step(dt: number, frame: PetFrame) {
     const { options, attention, playing, weather, look, velocity, reduced } = frame;
-    const key = [options.color, options.opacity, options.personality, options.accessory, options.markings].join();
+    const key = [options.color, options.opacity, options.personality, options.accessory, options.markings, options.eyes].join();
     if (settings !== key) {
       settings = key;
       art = portrait(id, options);
@@ -97,6 +97,7 @@ export function standby(id: string): Pet {
     c.scale(size, size);
     art.draw(c, {
       t: elapsed,
+      moment: frame.moment,
       blink: remaining > 0 ? undefined : 0,
       reduced,
       attention,

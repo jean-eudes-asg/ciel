@@ -164,3 +164,12 @@ test("the sound icon: off when muted or silent, then three steps", () => {
   assert.equal(volumeLevel(0.5, false), 2);
   assert.equal(volumeLevel(1, false), 3);
 });
+
+test("the first waiting session determines whether to answer in the terminal", () => {
+  const terminal = row("working", "Codex", { terminalRequest: true });
+  const question = row("asking", "Claude Code");
+  assert.deepEqual(agentsLine(dockSnapshot([terminal, question], null)),
+    { kind: "asking", agent: "Codex", terminalRequest: true });
+  assert.deepEqual(agentsLine(dockSnapshot([question, terminal], null)),
+    { kind: "asking", agent: "Claude Code" });
+});

@@ -139,7 +139,7 @@ function buildAgents(): ToolPanel {
   function paintList(now: number) {
     const all = crewNow(island.crew, now);
     list.replaceChildren(...(all.length ? all.slice(0, CREW_MAX * 2).map((m) => {
-      const doing = m.phase === "asking" ? t("Asks you a question") : m.line;
+      const doing = m.terminalRequest ? t("Answer in terminal") : m.phase === "asking" ? t("Asks you a question") : m.line;
       return h("div", { class: `ag-row ${m.phase}` },
         h("i", { class: "ag-pip" }),
         h("div", { class: "ag-text" },

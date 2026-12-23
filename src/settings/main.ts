@@ -22,7 +22,7 @@ import {
 import { h, clear } from "../views/dom";
 import { DEFAULT_TOOL_PREFS, type ToolPrefs } from "../core/tools";
 import type { DockPrefs } from "../core/dock";
-import { applyTheme, startHub, type PageId, type WindowTheme } from "../hub/shell";
+import { applyTheme, startHub, type HubContext, type PageId, type WindowTheme } from "../hub/shell";
 import { renderSetup, setupFirstTime, setupProgress, type SetupHost } from "./setup";
 import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { agentsSection } from "./agents";
@@ -98,7 +98,7 @@ function dockSection(): HTMLElement {
       needs.hidden = false;
       needs.textContent = !ext?.available ? t("On Linux, the dock needs GNOME.")
         : ext.installed ? t("Restart GNOME Shell to turn it on: Alt+F2, then r (or log out and back in).")
-        : t("Needs Ciel's extension for GNOME Shell: Integrations → Notifications → Open in the app.");
+        : t("Needs Ciel's extension for GNOME Shell: Preferences → Notifications → Open in the app.");
     });
   }
   return h("section", {},
@@ -157,6 +157,7 @@ function dockSection(): HTMLElement {
         ? t("While Ciel's dock shows, the Ubuntu Dock (or Dash to Dock) is turned off, as in Extensions. Turn this off or quit Ciel and it comes back.")
         : t("While the dock shows, it takes the taskbar's place on the main screen. Turn this off or quit Ciel and the taskbar comes back as it was. The arrow on the dock shows it for a moment, for the icons in its corner."),
     }),
+    gnomePanelRows(),
   );
 }
 
@@ -1018,7 +1019,6 @@ const CLOUD: CloudDef[] = [
 
 function chatProvidersSection(
   present: Record<string, boolean>,
-  keyChanged: (key: string, on: boolean) => void,
 ): HTMLElement {
   const list = h("div", { style: "display:flex;flex-direction:column;gap:8px" });
   for (const def of CLOUD) {
@@ -1046,7 +1046,6 @@ function chatProvidersSection(
         await Bridge.secretSet(key, value);
         present[key] = true;
         input.value = "";
-        keyChanged(key, true);
       } catch {
         dotEl.style.background = "#f5a524";
         return;
@@ -1057,7 +1056,6 @@ function chatProvidersSection(
       try {
         await Bridge.secretClear(key);
         present[key] = false;
-        keyChanged(key, false);
       } catch {
         dotEl.style.background = "#f5a524";
         return;
@@ -1287,9 +1285,9 @@ const INTEGRATIONS: IntegrationDef[] = [
   // Nothing to enter: Spotify is read from the OS (src-tauri/src/spotify.rs).
   { id: "integration_spotify", name: "Spotify", color: "#1DB954", fields: [] },
   // No key either: a folder on this computer (src-tauri/src/finance.rs).
-  { id: "integration_finance", name: "Finance", color: "#10B981", fields: [] },
+  { id: "integration_finance", get name() { return t("Finance"); }, color: "#10B981", fields: [] },
   // An address to give monitoring tools; its token is made by Ciel (src-tauri/src/alerts.rs).
-  { id: "integration_alerts", name: "Alerts", color: "#F97316", fields: [] },
+  { id: "integration_alerts", get name() { return t("Alerts"); }, color: "#F97316", fields: [] },
   // Nothing to enter: this computer, read by Ciel (src-tauri/src/system.rs).
   { id: "integration_system", name: "System", color: "#22D3EE", fields: [] },
 ];
@@ -1480,7 +1478,7 @@ function declaredChanged() {
   void save();
 }
 
-function integrationsSection(present: Record<string, boolean>): HTMLElement {
+function integrationsSection(present: Record<string, boolean>, offered: IntegrationDef[]): HTMLElement {
   const note = h("div", { class: "hint" });
   const list = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
 
@@ -1490,8 +1488,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
   }
   declaredViews.push(updateNote);
 
-  const offered = new Set(availablePills().map((p) => p.id));
-  for (const def of INTEGRATIONS.filter((d) => offered.has(d.id))) {
+  for (const def of offered) {
     const active = settings.activeIntegrations.includes(def.id);
     const sw = h("button", { class: active ? "switch on" : "switch", "aria-label": def.name, "aria-pressed": active });
     sw.addEventListener("click", () => {
@@ -1572,7 +1569,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
         h("div", { style: "display:flex;align-items:center;gap:8px;min-width:132px;padding-top:4px" },
           sw,
           colorDot(def, "", () => settings.pillColors, pickColor),
-          h("span", { style: "font-size:12.5px", text: def.name }),
+          h("span", { class: "name", style: "font-size:12.5px", text: def.name }),
         ),
         rows,
       ),
@@ -1585,7 +1582,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
 
 // ── General section ───────────────────────────────────────────────────────────
 
-function generalSection(): HTMLElement {
+function soundSection(): HTMLElement {
   const volume = h("input", {
     type: "range", min: "0", max: "0.2", step: "0.005", "aria-label": t("Volume"),
     value: String(settings.soundVolume),
@@ -1609,6 +1606,19 @@ function generalSection(): HTMLElement {
     onclick: () => void Bridge.reloadSounds().then(() => window.setTimeout(countCustom, 300)),
   });
 
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("Sound") })),
+    h("div", { class: "row" },
+      h("label", { text: t("Sound") }),
+      toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),
+      volume,
+    ),
+    h("div", { class: "row" }, soundsFolder, reloadSounds, customCount),
+    h("div", { class: "hint", text: t("Drop a file named like one of Ciel's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload.") }),
+  );
+}
+
+function behaviorSection(): HTMLElement {
   // Seconds after the pointer leaves the open island, or 0: never. A value set
   // before (any 5…120) stays on the list.
   const autoClose = h("select", {}) as HTMLSelectElement;
@@ -1648,17 +1658,8 @@ function generalSection(): HTMLElement {
     void save();
   });
 
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: t("General") })),
-    h("div", { class: "row" },
-      h("label", { text: t("Sound") }),
-      toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),
-      volume,
-    ),
-    h("div", { class: "row" }, soundsFolder, reloadSounds, customCount),
-    h("div", { class: "hint", text: t("Drop a file named like one of Ciel's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload.") }),
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("Behavior") })),
     h("div", { class: "row" },
       h("label", { text: t("Open on hover") }),
       toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); }),
@@ -1688,15 +1689,28 @@ function generalSection(): HTMLElement {
       h("label", { text: t("Island lives on") }),
       screen,
     ),
-    gnomePanelRows(),
-    ...screenSharingRows(),
+  );
+}
+
+function generalSection(ctx: HubContext): HTMLElement {
+  const setup = h("button", { text: setupProgress(settings) ? t("Continue the setup") : t("Go through the setup again"), onclick: () => hub?.show("setup") });
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("Window") })),
+    h("div", { class: "row" }, h("label", { text: t("Colours") }), themePicker("windowTheme", applyTheme)),
+    languageRow(),
+    clockRow(),
+    h("h2", {}, h("span", { text: t("App") })),
     h("div", { class: "row" },
       h("label", { text: t("Launch at startup") }),
       toggle(settings.autostart, (v) => { settings.autostart = v; void save(); }),
     ),
-    ...recapRows(),
-    languageRow(),
-    clockRow(),
+    h("div", { class: "row" },
+      h("label", { text: t("Open this window when you open Ciel") }),
+      toggle(ctx.status.prefs.openAtLaunch, (on) => void ctx.setPrefs((p) => (p.openAtLaunch = on))),
+    ),
+    h("div", { class: "hint", text: t("Not when Ciel starts with the computer.") }),
+    h("div", { class: "row" }, h("label", { text: t("Setup") }), setup),
+    h("div", { class: "hint", text: t("The questions of the first launch: what Ciel follows, how the island opens, your tools, your voice.") }),
     ...demoRows(),
   );
 }
@@ -1791,7 +1805,7 @@ function gnomePanelRows(): HTMLElement {
         class: "hint",
         text: ready
           ? t("The island takes the top of the screen; the bar still shows in the Activities overview.")
-          : t("Needs Ciel's extension for GNOME Shell: Integrations → Notifications → Open in the app."),
+          : t("Needs Ciel's extension for GNOME Shell: Preferences → Notifications → Open in the app."),
       }),
     );
   });
@@ -1891,16 +1905,18 @@ const SHORTCUTS_UI = {
   get refused() { return t("Not set by your desktop"); },
 };
 
-function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
+function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal): HTMLElement {
   let report = initial;
   const list = h("div", { class: "shortcut-list" });
   const feedback = h("div", {});
   const blockedNote = h("div", {});
 
   let stopRecording: (() => void) | null = null;
+  signal.addEventListener("abort", () => stopRecording?.(), { once: true });
 
   function store(id: string, binding: Binding) {
     settings.shortcuts = { ...settings.shortcuts, [id]: binding };
+    draw();
     void save();
   }
 
@@ -1923,6 +1939,8 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
   function record(id: string, binding: Binding, button: HTMLButtonElement) {
     stopRecording?.();
     clear(feedback);
+    const previous = button.textContent;
+    button.focus();
     button.classList.add("recording");
     button.textContent = SHORTCUTS_UI.recording;
     void Bridge.shortcutsSuspend(true);
@@ -1960,24 +1978,32 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
           return;
       }
     };
-    const onBlur = () => finish();
+    const outside = (e: PointerEvent) => {
+      if (e.target !== button) finish();
+    };
 
     function finish() {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", onKey, { capture: true });
+      window.removeEventListener("pointerdown", outside, { capture: true });
+      window.removeEventListener("blur", finish);
+      button.removeEventListener("blur", finish);
+      button.classList.remove("recording");
+      button.textContent = previous;
       stopRecording = null;
       // Takes the global shortcuts back, from what is saved by now.
       void Bridge.shortcutsSuspend(false);
-      draw();
     }
     stopRecording = finish;
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", finish);
+    button.addEventListener("blur", finish);
   }
 
+  const tags = new Map<string, HTMLElement>();
   function draw() {
     clear(list);
-    const dups = duplicates(activeKeys(settings.shortcuts));
+    tags.clear();
     for (const d of SHORTCUTS) {
       if (!d.ported) continue;
       const binding = effective(d, settings.shortcuts);
@@ -1989,15 +2015,26 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
       keycap.addEventListener("click", () => record(d.id, binding, keycap));
       const sw = toggle(binding.enabled, (on) => store(d.id, { keys: binding.keys, enabled: on }));
       sw.setAttribute("aria-label", t(SHORTCUT_TEXT[d.id]));
-      const tag = binding.enabled ? tagFor(d.id, dups) : null;
+      const tag = h("span", { style: "display:contents" });
+      if (binding.enabled) tags.set(d.id, tag);
       list.append(h("div", { class: binding.enabled ? "row shortcut" : "row shortcut off" },
         sw,
         h("span", { class: "shortcut-name", text: t(SHORTCUT_TEXT[d.id]) }),
-        ...(tag ? [tag] : []),
-        keycap,
+        tag, keycap,
       ));
     }
 
+    drawReport();
+  }
+
+  // Restoring shortcuts can report back between pointerdown and click.
+  // Keep the keycaps in place when only the status changed.
+  function drawReport() {
+    const dups = duplicates(activeKeys(settings.shortcuts));
+    for (const [id, slot] of tags) {
+      const tag = tagFor(id, dups);
+      slot.replaceChildren(...(tag ? [tag] : []));
+    }
     clear(blockedNote);
     const commands = (command: string) => {
       const list = h("div", { class: "diff" });
@@ -2048,7 +2085,7 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
   shortcutsListener = {
     report(fresh) {
       report = fresh;
-      if (!stopRecording) draw();
+      drawReport();
     },
     settingsChanged() {
       if (!stopRecording) draw();
@@ -2071,7 +2108,7 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
   );
 }
 
-/** Settings → General → Weekly recap. The prefs live with the history in Rust. */
+/** Preferences → Updates and privacy → Weekly recap. The prefs live with the history in Rust. */
 function recapRows(): HTMLElement[] {
   const T = {
     label: t("Weekly recap"),
@@ -2205,33 +2242,29 @@ const setupHost: SetupHost = {
   },
   async pillsSection() {
     settings = { ...settings, ...sanitizeDeclared(settings) };
-    const connected: Record<string, boolean> = { ...((await Bridge.agentHooksStatus()) ?? {}) };
-    for (const def of availablePills()) {
-      if (def.connect.kind === "key") connected[def.id] = (await Bridge.secretPresent(def.connect.key)) ?? false;
-    }
+    const connected = await pillConnections();
     declaredViews.length = 0;
     return activePillsSection(connected);
   },
 };
 
-/** Preferences → General → Window: pitch black, white, or as the system, for the window and for the island. */
-function windowSection(): HTMLElement {
+function themePicker(key: "windowTheme" | "islandTheme", picked?: (value: WindowTheme) => void) {
   const choices: [WindowTheme, string][] = [["black", t("Black")], ["white", t("White")], ["system", t("System")]];
-  const picker = (key: "windowTheme" | "islandTheme", picked?: (value: WindowTheme) => void) => {
-    const group = h("div", { class: "hub-segmented" });
-    for (const [value, label] of choices) {
-      const b = h("button", { class: (settings[key] ?? "black") === value ? "on" : "", text: label });
-      b.addEventListener("click", () => {
-        for (const other of group.querySelectorAll("button")) other.classList.toggle("on", other === b);
-        settings[key] = value;
-        picked?.(value);
-        void save();
-      });
-      group.append(b);
-    }
-    return group;
-  };
-  const group = picker("windowTheme", applyTheme);
+  const group = h("div", { class: "hub-segmented" });
+  for (const [value, label] of choices) {
+    const b = h("button", { class: (settings[key] ?? "black") === value ? "on" : "", text: label });
+    b.addEventListener("click", () => {
+      for (const other of group.querySelectorAll("button")) other.classList.toggle("on", other === b);
+      settings[key] = value;
+      picked?.(value);
+      void save();
+    });
+    group.append(b);
+  }
+  return group;
+}
+
+function appearanceSection(): HTMLElement {
   const shape = h("div", { class: "hub-segmented" });
   for (const [value, label] of [["notch", t("Notch")], ["sky", t("Sky island")]] as const) {
     const b = h("button", { class: (settings.islandShape ?? "notch") === value ? "on" : "", text: label });
@@ -2256,116 +2289,116 @@ function windowSection(): HTMLElement {
     });
     replies.append(b);
   }
-  const setup = h("button", { text: setupProgress(settings) ? t("Continue the setup") : t("Go through the setup again"), onclick: () => hub?.show("setup") });
   return h("section", {},
-    h("h2", {}, h("span", { text: t("Window") })),
-    h("div", { class: "row" }, h("label", { text: t("Colours") }), group),
-    h("div", { class: "row" }, h("label", { text: t("Island") }), picker("islandTheme")),
+    h("h2", {}, h("span", { text: t("Island") })),
+    h("div", { class: "row" }, h("label", { text: t("Colours") }), themePicker("islandTheme")),
     h("div", { class: "row" }, h("label", { text: t("Shape") }), shape),
     h("div", { class: "hint", text: t("A notch hangs from the top of the screen. The sky island floats under it, and draws in to a dot when it hides.") }),
     h("div", { class: "row" }, h("label", { text: t("Replies") }), replies),
     h("div", { class: "hint", text: t("In the sky island, what an agent answers shows in a bubble under it; a click opens the island. A permission or a question always opens it.") }),
-    h("div", { class: "row" }, h("label", { text: t("Setup") }), setup),
-    h("div", { class: "hint", text: t("The questions of the first launch: what Ciel follows, how the island opens, your tools, your voice.") }),
   );
 }
 
-/** Reads what the sections of the Notch page show and draws them. */
-async function render(notchPage: PageId, root: HTMLElement, signal: AbortSignal) {
-  const status = (await Bridge.hooksStatus()) ?? {
-    installed: false, planRelayInstalled: false, settingsPath: "", hookPath: "", hookReady: false,
-  };
-  const agents = await Bridge.agentHooksList();
-
-  const hasKey = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
-  const shortcutReport = await Bridge.shortcutsStatus();
-
-  const keys = [
-    "stripe-api-key", "github-token", "vercel-token",
-    "n8n-url", "n8n-api-key", "resend-api-key", "notion-api-key", "calcom-api-key",
-    "calendar-ics-1", "calendar-ics-2", "calendar-ics-3",
-  ];
+async function presentKeys(keys: string[], signal?: AbortSignal) {
   const present: Record<string, boolean> = {};
-  for (const k of keys) present[k] = (await Bridge.secretPresent(k)) ?? false;
-
-  // A main pill this build can run, and no pill declared twice.
-  settings = { ...settings, ...sanitizeDeclared(settings) };
-  const connected: Record<string, boolean> = { ...((await Bridge.agentHooksStatus()) ?? {}) };
-  for (const def of availablePills()) {
-    if (def.connect.kind === "key") {
-      connected[def.id] = present[def.connect.key] ?? (await Bridge.secretPresent(def.connect.key)) ?? false;
-    }
+  for (const key of new Set(keys)) {
+    if (signal?.aborted) break;
+    present[key] = (await Bridge.secretPresent(key)) ?? false;
   }
-  /** A chat provider's key was saved or removed: its pill's row says so at once. */
-  const keyChanged = (key: string, on: boolean) => {
-    for (const def of availablePills()) {
-      if (def.connect.kind === "key" && def.connect.key === key) connected[def.id] = on;
-    }
-    for (const redraw of declaredViews) redraw();
+  return present;
+}
+
+async function pillConnections(signal?: AbortSignal) {
+  const connected: Record<string, boolean> = { ...await Bridge.agentHooksStatus() };
+  const pills = availablePills();
+  const keys = await presentKeys(pills.flatMap(({ connect }) => connect.kind === "key" ? [connect.key] : []), signal);
+  for (const { id, connect } of pills) {
+    if (connect.kind === "key") connected[id] = keys[connect.key];
+  }
+  return connected;
+}
+
+// Build just the requested page. Leaving it stops keychain reads and detaches
+// the callbacks that could otherwise redraw a discarded page.
+async function render(page: PageId, root: HTMLElement, signal: AbortSignal, ctx: HubContext) {
+  const reset = () => {
+    declaredViews.length = 0;
+    localRedraw = null;
+    shortcutsListener = null;
   };
-  const chatKeys: Record<string, boolean> = {};
-  for (const def of CLOUD) {
-    const key = providerDef(def.id).key!;
-    chatKeys[key] = (await Bridge.secretPresent(key)) ?? false;
-  }
-  const customKey = (await Bridge.secretPresent(CUSTOM_SERVER_KEY)) ?? false;
-  const wallpaper = notchPage === "wallpaper"
-    ? await wallpaperSections({
-      get: () => settings.wallpaper,
-      set: (next) => {
-        settings.wallpaper = next;
-        void save();
-      },
-    }, signal)
-    : [];
-  if (signal.aborted) return;
-
-  declaredViews.length = 0;
-  localRedraw = null;
-  shortcutsListener = null;
-  clear(root);
-  const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
-    general: () => [windowSection(), generalSection()],
-    pets: () => petsPage(() => settings, save, floatingSupported, signal),
-    screensaver: () => [screensaverSection()],
-    updates: () => [
+  reset();
+  signal.addEventListener("abort", reset, { once: true });
+  settings = { ...settings, ...sanitizeDeclared(settings) };
+  switch (page) {
+    case "general": return root.append(generalSection(ctx));
+    case "appearance": return root.append(appearanceSection(), behaviorSection());
+    case "sound": return root.append(soundSection());
+    case "pets": return root.append(...petsPage(() => settings, save, floatingSupported, signal));
+    case "screensaver": return root.append(screensaverSection());
+    case "tools": return root.append(toolsSection());
+    case "dock": return root.append(dockSection());
+    case "work": return root.append(workSection(), companyFolderSection());
+    case "speak": return root.append(speakSection());
+    case "notifications": {
+      const section = await notificationsSection({
+        seconds: settings.notificationSeconds,
+        setSeconds: (s) => { settings.notificationSeconds = s; void save(); },
+        desktop: settings.desktopNotifications,
+        setDesktop: (on) => { settings.desktopNotifications = on; void save(); },
+      });
+      if (!signal.aborted) root.append(section);
+      return;
+    }
+    case "updates": return root.append(
       updatesSection({
         auto: settings.checkUpdates,
-        setAuto: (on) => {
-          settings.checkUpdates = on;
-          void save();
-        },
+        setAuto: (on) => { settings.checkUpdates = on; void save(); },
       }),
-    ],
-    pills: () => [activePillsSection(connected)],
-    agents: () => [claudeSection(status), agentsSection(agents), rulesSection(), planSection(status)],
-    chat: () => [apiSection(hasKey), brain(), workSection(), speakSection(), companyFolderSection(), chatProvidersSection(chatKeys, keyChanged), localSection(customKey)],
-    integrations: () => [
-      notificationsSection({
-        seconds: settings.notificationSeconds,
-        setSeconds: (s) => {
-          settings.notificationSeconds = s;
-          void save();
-        },
-        desktop: settings.desktopNotifications,
-        setDesktop: (on) => {
-          settings.desktopNotifications = on;
-          void save();
-        },
-      }),
-      integrationsSection(present),
-    ],
-    tools: () => [toolsSection()],
-    dock: () => [dockSection()],
-    shortcuts: () => [shortcutsSection(shortcutReport)],
-    wallpaper: () => wallpaper,
-  };
-  root.append(...(sections[notchPage]?.() ?? []));
-  if (notchPage === "updates") {
-    root.append(h("div", {
-      class: "hint",
-      text: t("No telemetry. Network requests only go to the services you configure yourself."),
-    }));
+      h("section", {},
+        h("h2", {}, h("span", { text: t("Privacy") })),
+        ...screenSharingRows(), ...recapRows(),
+        h("div", { class: "hint", text: t("No telemetry. Network requests only go to the services you configure yourself.") }),
+      ),
+    );
+    case "pills": {
+      const connected = await pillConnections(signal);
+      if (!signal.aborted) root.append(activePillsSection(connected));
+      return;
+    }
+    case "agents": {
+      const [hooks, agents] = await Promise.all([Bridge.hooksStatus(), Bridge.agentHooksList()]);
+      if (signal.aborted) return;
+      const status = hooks ?? {
+        installed: false, planRelayInstalled: false, settingsPath: "", hookPath: "", hookReady: false,
+      };
+      return root.append(claudeSection(status), agentsSection(agents), rulesSection(), planSection(status));
+    }
+    case "chat": {
+      const keys = await presentKeys([
+        "anthropic-api-key", ...CLOUD.map(({ id }) => providerDef(id).key!), CUSTOM_SERVER_KEY,
+      ], signal);
+      if (!signal.aborted) root.append(apiSection(keys["anthropic-api-key"]), brain(), chatProvidersSection(keys), localSection(keys[CUSTOM_SERVER_KEY]));
+      return;
+    }
+    case "integrations": {
+      const ids = new Set(availablePills().map((p) => p.id));
+      const offered = INTEGRATIONS.filter((d) => ids.has(d.id));
+      const keys = await presentKeys(offered.flatMap((d) => d.fields.map((f) => f.key)), signal);
+      if (!signal.aborted) root.append(integrationsSection(keys, offered));
+      return;
+    }
+    case "shortcuts": {
+      const report = await Bridge.shortcutsStatus();
+      if (!signal.aborted) root.append(shortcutsSection(report, signal));
+      return;
+    }
+    case "wallpaper": {
+      const sections = await wallpaperSections({
+        get: () => settings.wallpaper,
+        set: (next) => { settings.wallpaper = next; void save(); },
+      }, signal);
+      if (!signal.aborted) root.append(...sections);
+    }
   }
 }
 
