@@ -234,12 +234,7 @@ export function buildClipboard(actions: ViewActions): ToolPanel {
   return {
     el,
     shown() {
-      void Bridge.clipboardState().then((s) => {
-        if (s) {
-          Tools.clip = s;
-          State.notify();
-        }
-      });
+      void Tools.refreshClipboard();
     },
     sync() {
       const enabled = Tools.prefs.clipboard;

@@ -76,7 +76,6 @@ class DesktopCloud {
   }
 
   async start() {
-    void Sound.preload(Bridge);
     const info = await Bridge.desktopInfo();
     if (info) {
       this.mode = info.mode;
@@ -111,6 +110,7 @@ class DesktopCloud {
     this.informed = true;
     Sound.setEnabled(s.soundEnabled);
     Sound.setVolume(s.soundVolume);
+    if (this.visible && s.soundEnabled) void Sound.preload(Bridge);
     if (agentActive(s.state)) this.lastAgentActive = performance.now();
     if (!this.asleep) this.engine.setState(s.state);
     this.updateSleep(performance.now());
@@ -120,6 +120,8 @@ class DesktopCloud {
   private setVisible(on: boolean) {
     this.visible = on;
     if (on) {
+      // The desktop window is created at launch even if it never appears.
+      if (this.informed && this.snap.soundEnabled) void Sound.preload(Bridge);
       // The two pages may have started in either order: ask again if needed.
       if (!this.informed) void emitToWindow(ISLAND, DESKTOP_EVENTS.ready);
       // Landing counts as something going on: he looks around for a while.

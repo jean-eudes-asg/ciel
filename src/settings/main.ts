@@ -33,7 +33,7 @@ import { colorDot } from "./colors";
 import { demoRows } from "./demo";
 import { notificationsSection } from "./notifications";
 import { updatesSection } from "./updates";
-import { renderDiff, statusDot, toggle } from "./parts";
+import { linkLabels, renderDiff, statusDot, toggle } from "./parts";
 import { wallpaperSections } from "./wallpaper";
 import { setClockFormat } from "../views/flipclock";
 import {
@@ -820,8 +820,8 @@ function speakSection(): HTMLElement {
     void save();
   };
   const dayName = new Intl.DateTimeFormat(language(), { weekday: "short", timeZone: "UTC" });
-  const time = (value: string, change: (v: string) => void) => {
-    const input = h("input", { type: "time", value, style: "width:110px" }) as HTMLInputElement;
+  const time = (label: string, value: string, change: (v: string) => void) => {
+    const input = h("input", { type: "time", "aria-label": label, value, style: "width:110px" }) as HTMLInputElement;
     input.addEventListener("change", () => { if (input.value) change(input.value); });
     return input;
   };
@@ -857,9 +857,9 @@ function speakSection(): HTMLElement {
           h("label", { text: i === 0 ? t("At your desk") : "" }), days),
         h("div", { class: "row" },
           h("label", {}),
-          time(period.from, (from) => change(i, { from })),
+          time(t("Start time"), period.from, (from) => change(i, { from })),
           h("span", { class: "hint", text: "→" }),
-          time(period.to, (to) => change(i, { to })),
+          time(t("End time"), period.to, (to) => change(i, { to })),
           ...(all.length > 1
             ? [h("button", { class: "danger", text: t("Remove"), onclick: () => setPeriods(all.filter((_, j) => j !== i)) })]
             : [])),
@@ -940,7 +940,7 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
     }
     const why = hint(def);
     el.append(h("span", { class: "state", text: why ?? "" }));
-    const sw = h("button", { class: on ? "switch on" : "switch" }) as HTMLButtonElement;
+    const sw = h("button", { class: on ? "switch on" : "switch", "aria-label": def.name, "aria-pressed": on });
     sw.disabled = full;
     sw.addEventListener("click", () => {
       const next = toggleDeclared(settings, def.id);
@@ -1490,7 +1490,7 @@ function integrationsSection(present: Record<string, boolean>, offered: Integrat
 
   for (const def of offered) {
     const active = settings.activeIntegrations.includes(def.id);
-    const sw = h("button", { class: active ? "switch on" : "switch" });
+    const sw = h("button", { class: active ? "switch on" : "switch", "aria-label": def.name, "aria-pressed": active });
     sw.addEventListener("click", () => {
       const on = settings.activeIntegrations.includes(def.id);
       if (on) {
@@ -1500,6 +1500,7 @@ function integrationsSection(present: Record<string, boolean>, offered: Integrat
         settings.activeIntegrations = [...settings.activeIntegrations, def.id];
       }
       sw.classList.toggle("on", !on);
+      sw.setAttribute("aria-pressed", String(!on));
       declaredChanged();
     });
 
@@ -1726,8 +1727,8 @@ function screensaverSection(): HTMLElement {
     });
     return select;
   };
-  const time = (value: string, set: (v: string) => void) => {
-    const input = h("input", { type: "time", value, style: "width:110px" }) as HTMLInputElement;
+  const time = (label: string, value: string, set: (v: string) => void) => {
+    const input = h("input", { type: "time", "aria-label": label, value, style: "width:110px" }) as HTMLInputElement;
     input.addEventListener("change", () => {
       if (!input.value) return;
       set(input.value);
@@ -1775,9 +1776,9 @@ function screensaverSection(): HTMLElement {
     ),
     h("div", { class: "row" },
       h("label", { text: t("Night") }),
-      time(settings.nightFrom, (v) => { settings.nightFrom = v; }),
+      time(t("Start time"), settings.nightFrom, (v) => { settings.nightFrom = v; }),
       h("span", { class: "hint", text: "→" }),
-      time(settings.nightUntil, (v) => { settings.nightUntil = v; }),
+      time(t("End time"), settings.nightUntil, (v) => { settings.nightUntil = v; }),
     ),
     h("div", { class: "row" },
       h("label", { text: t("Once the clock has shown") }),
@@ -2119,7 +2120,7 @@ function recapRows(): HTMLElement[] {
   const feedback = h("span", { class: "hint" });
   const sw = toggle(true, (v) => { void Bridge.recapSetEnabled(v); });
   void Bridge.recapPrefs().then((prefs) => {
-    if (prefs) sw.classList.toggle("on", prefs.enabled);
+    if (prefs) sw.set(prefs.enabled);
   });
   const clearBtn = h("button", {
     class: "danger",
@@ -2188,7 +2189,11 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
-    renderNotch: render,
+    renderNotch: async (...args) => {
+      await render(...args);
+      const [, root, signal] = args;
+      if (!signal.aborted) linkLabels(root);
+    },
     renderSetup: (container, ctx) => renderSetup(container, ctx, setupHost),
     setupProgress: () => setupProgress(settings),
     firstPage: setupFirstTime(settings) ? "setup" : "home",

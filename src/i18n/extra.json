@@ -12805,6 +12805,28 @@
    "ru": "выучено из ваших ответов",
    "id": "dipelajari dari jawaban Anda"
   },
+  "Start time": {
+   "zh-Hans": "开始时间",
+   "hi": "शुरू होने का समय",
+   "es": "Hora de inicio",
+   "ar": "وقت البدء",
+   "fr": "Heure de début",
+   "bn": "শুরুর সময়",
+   "pt-BR": "Hora de início",
+   "ru": "Время начала",
+   "id": "Waktu mulai"
+  },
+  "End time": {
+   "zh-Hans": "结束时间",
+   "hi": "समाप्ति का समय",
+   "es": "Hora de fin",
+   "ar": "وقت الانتهاء",
+   "fr": "Heure de fin",
+   "bn": "শেষের সময়",
+   "pt-BR": "Hora de término",
+   "ru": "Время окончания",
+   "id": "Waktu selesai"
+  },
   "Add hours": {
    "zh-Hans": "添加时间段",
    "hi": "घंटे जोड़ें",

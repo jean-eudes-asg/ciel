@@ -3,6 +3,7 @@
 // here, and then only for that place (src-tauri/src/weather.rs).
 
 import { Bridge } from "../core/bridge";
+import { placeSearch } from "./places";
 import { State } from "../core/state";
 import type { Place, Weather } from "../core/tools";
 import { SKY_TEXT, rainLine, skyOf, stale, temp, unitsFor, unitsOnPick, wind } from "../core/weather";
@@ -33,6 +34,8 @@ export function buildWeather(actions: ViewActions): ToolPanel {
   const results = h("div", { class: "tool-list weather-places" });
   const cancelPick = h("button", { class: "tool-link", text: tl("Cancel"), onclick: () => {
     picking = false;
+    reset();
+    search.value = "";
     State.notify();
   } });
   const picker = h("div", { class: "weather-pick" },
@@ -42,28 +45,11 @@ export function buildWeather(actions: ViewActions): ToolPanel {
     results,
   );
   let picking = false;
-  let searchTimer = 0;
-  let searchSeq = 0;
-  search.addEventListener("input", () => {
-    window.clearTimeout(searchTimer);
-    const q = search.value.trim();
-    if (q.length < 2) {
-      results.replaceChildren();
-      return;
-    }
-    searchTimer = window.setTimeout(() => {
-      const seq = ++searchSeq;
-      results.replaceChildren(h("div", { class: "tool-hint", text: t("Looking…") }));
-      Bridge.weatherSearch(q, language())
-        .then((places) => {
-          if (seq !== searchSeq) return;
-          results.replaceChildren(...(places.length ? places.map(placeRow) : [h("div", { class: "tool-hint", text: t("No place by that name.") })]));
-        })
-        .catch(() => {
-          if (seq === searchSeq) results.replaceChildren(h("div", { class: "tool-hint bad", text: t("Open-Meteo can't be reached right now.") }));
-        });
-    }, 350);
-  });
+  const reset = placeSearch(search, results, places => {
+    const message = places ? t("No place by that name.") : t("Open-Meteo can't be reached right now.");
+    results.replaceChildren(...(places?.length ? places.map(placeRow)
+      : [h("div", { class: places ? "tool-hint" : "tool-hint bad", text: message })]));
+  }, () => results.replaceChildren(h("div", { class: "tool-hint", text: t("Looking…") })));
 
   function placeRow(p: Place): HTMLElement {
     return h("button", {
@@ -72,13 +58,11 @@ export function buildWeather(actions: ViewActions): ToolPanel {
         actions.blip();
         picking = false;
         search.value = "";
-        results.replaceChildren();
+        reset();
         Tools.setPrefs({
           weatherPlace: p.detail ? `${p.name}, ${p.detail.split(", ").pop()}` : p.name, weatherLat: p.lat, weatherLon: p.lon,
           ...unitsOnPick(Tools.prefs.weatherUnits, p.countryCode),
         });
-        Tools.weather = null;
-        window.setTimeout(() => void Tools.refreshWeather(true), 300);
       },
     }, h("b", { text: p.name }), h("span", { text: p.detail }));
   }
@@ -123,7 +107,12 @@ export function buildWeather(actions: ViewActions): ToolPanel {
     foot,
   );
   const waiting = h("div", { class: "tool-empty", text: tl("Asking Open-Meteo…") });
-  const el = h("div", { class: "tool tool-weather" }, picker, forecast, waiting);
+  const failed = h("div", { class: "tool-empty" },
+    h("span", { text: tl("Open-Meteo can't be reached right now.") }),
+    h("button", { class: "tool-link", text: tl("Retry"), onclick: () => void Tools.refreshWeather(true) }),
+    h("button", { class: "tool-link", text: tl("Change the place"), onclick: () => { picking = true; State.notify(); search.focus(); } }),
+  );
+  const el = h("div", { class: "tool tool-weather" }, picker, forecast, waiting, failed);
 
   function hourText(ms: number): string {
     const lang = language();
@@ -178,6 +167,11 @@ export function buildWeather(actions: ViewActions): ToolPanel {
     shown() {
       void Tools.refreshWeather(false);
     },
+    hidden() {
+      reset();
+      search.value = "";
+      picking = false;
+    },
     sync() {
       const has = !!Tools.prefs.weatherPlace;
       const w = Tools.weather;
@@ -185,7 +179,8 @@ export function buildWeather(actions: ViewActions): ToolPanel {
       picker.style.display = showPicker ? "" : "none";
       cancelPick.style.display = has ? "" : "none";
       forecast.style.display = !showPicker && w ? "" : "none";
-      waiting.style.display = !showPicker && !w ? "" : "none";
+      waiting.style.display = !showPicker && !w && !Tools.weatherFailed ? "" : "none";
+      failed.style.display = !showPicker && !w && Tools.weatherFailed ? "" : "none";
       rainSwitch.set(Tools.prefs.rainWarnings);
       skySwitch.set(Tools.prefs.skyWeather);
       if (!w || showPicker) return;

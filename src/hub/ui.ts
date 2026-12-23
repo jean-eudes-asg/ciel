@@ -77,7 +77,11 @@ export function row(title: string, detail: string | null, ...trailing: (HTMLElem
   const text = h("div", { class: "text" }, h("div", { class: "title", text: title }));
   if (detail) text.append(h("div", { class: "detail", text: detail }));
   const el = h("div", { class: "hub-row" }, text);
-  for (const t of trailing) if (t) el.append(t);
+  for (const control of trailing) {
+    if (!control) continue;
+    if (control.classList.contains("switch") || control.tagName === "SELECT") control.setAttribute("aria-label", title);
+    el.append(control);
+  }
   return el;
 }
 
@@ -108,9 +112,12 @@ export function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement
 export function segmented<T extends string>(options: [T, string][], value: T, onChange: (v: T) => void): HTMLElement {
   const el = h("div", { class: "hub-segmented" });
   for (const [id, text] of options) {
-    const b = h("button", { class: id === value ? "on" : "", text });
+    const b = h("button", { class: id === value ? "on" : "", text, "aria-pressed": id === value });
     b.addEventListener("click", () => {
-      for (const other of el.querySelectorAll("button")) other.classList.toggle("on", other === b);
+      for (const other of el.querySelectorAll("button")) {
+        other.classList.toggle("on", other === b);
+        other.setAttribute("aria-pressed", String(other === b));
+      }
       onChange(id);
     });
     el.append(b);

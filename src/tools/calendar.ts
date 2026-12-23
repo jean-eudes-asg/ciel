@@ -6,7 +6,8 @@
 
 import { Bridge } from "../core/bridge";
 import { State } from "../core/state";
-import type { Place, WorldClock } from "../core/tools";
+import { placeSearch } from "./places";
+import type { WorldClock } from "../core/tools";
 import { busyDays, dayKey, eventsOn, firstDayOfWeek, hoursApart, monthGrid, validZone, type CalendarEvent } from "../core/calendar";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -70,7 +71,7 @@ export function buildCalendar(actions: ViewActions): ToolPanel {
     actions.blip();
     isAdding = !isAdding;
     search.value = "";
-    found.replaceChildren();
+    reset();
     State.notify();
     if (isAdding) window.setTimeout(() => search.focus(), 30);
   } }, svg(ICONS.plus, 11));
@@ -84,39 +85,24 @@ export function buildCalendar(actions: ViewActions): ToolPanel {
 
   const setClocks = (list: WorldClock[]) => Tools.setPrefs({ worldClocks: list });
 
-  let timer = 0;
-  let seq = 0;
-  search.addEventListener("keydown", (e) => {
+  const reset = placeSearch(search, found, places => {
+    const usable = places?.filter(p => validZone(p.timezone)) ?? [];
+    const message = places ? t("No place by that name.") : t("Open-Meteo can't be reached right now.");
+    found.replaceChildren(...(usable.length ? usable.slice(0, 4).map(p =>
+      h("button", { class: "cal-place", onclick: () => {
+        actions.blip();
+        isAdding = false;
+        reset();
+        setClocks([...Tools.prefs.worldClocks.filter(c => c.name !== p.name || c.tz !== p.timezone), { name: p.name, tz: p.timezone }]);
+      } }, h("b", { text: p.name }), h("span", { text: p.detail })))
+      : [h("div", { class: places ? "tool-hint" : "tool-hint bad", text: message })]));
+  });
+  search.addEventListener("keydown", e => {
     if (e.key === "Escape") {
+      reset();
       isAdding = false;
       State.notify();
     }
-  });
-  search.addEventListener("input", () => {
-    window.clearTimeout(timer);
-    const query = search.value.trim();
-    if (query.length < 2) {
-      found.replaceChildren();
-      return;
-    }
-    const mine = ++seq;
-    timer = window.setTimeout(() => {
-      Bridge.weatherSearch(query, language())
-        .then((places: Place[]) => {
-          if (mine !== seq) return;
-          const usable = places.filter((p) => validZone(p.timezone));
-          found.replaceChildren(...(usable.length ? usable.slice(0, 4).map((p) =>
-            h("button", { class: "cal-place", onclick: () => {
-              actions.blip();
-              isAdding = false;
-              setClocks([...Tools.prefs.worldClocks.filter((c) => c.name !== p.name || c.tz !== p.timezone), { name: p.name, tz: p.timezone }]);
-            } }, h("b", { text: p.name }), h("span", { text: p.detail })))
-            : [h("div", { class: "tool-hint", text: t("No place by that name.") })]));
-        })
-        .catch(() => {
-          if (mine === seq) found.replaceChildren(h("div", { class: "tool-hint bad", text: t("Open-Meteo can't be reached right now.") }));
-        });
-    }, 350);
   });
 
   const lang = () => language();
@@ -210,6 +196,10 @@ export function buildCalendar(actions: ViewActions): ToolPanel {
       picked = today();
       shown = new Date(picked.getFullYear(), picked.getMonth(), 1);
       isAdding = false;
+    },
+    hidden() {
+      reset();
+      window.clearTimeout(minuteTimer);
     },
     sync() {
       const on = State.view === "tools" && State.mode === "expanded" && Tools.tab === "calendar";

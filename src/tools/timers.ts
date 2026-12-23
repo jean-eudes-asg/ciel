@@ -203,12 +203,7 @@ export function buildTimers(actions: ViewActions): ToolPanel {
   return {
     el,
     shown() {
-      void Bridge.timersList().then((l) => {
-        if (l) {
-          Tools.timers = l;
-          State.notify();
-        }
-      });
+      void Tools.refreshTimers();
     },
     sync() {
       const now = Date.now();

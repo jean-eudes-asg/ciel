@@ -23,18 +23,20 @@ import { sceneSpec, secondsOfDay, type SceneSpec } from "../../sky/scenes";
 import { moonPhase, placeFor, sunTimes, type Place } from "../../sky/sun";
 import type { HubContext } from "../shell";
 import { icon, iconButton, keyLabel, number, shortCount } from "../ui";
-import { buildFlipClock, tick } from "../../views/flipclock";
+import { watchVisibility } from "../visibility";
+import { buildFlipClock } from "../../views/flipclock";
 import { duration } from "./insights";
 
 const FPS = 24;
-/** Where Ciel floats: right of the words, above the sea of clouds. */
+/** Keep Ciel opposite the greeting, above the sea of clouds. */
 const CIEL_SPOTS = [0.64, 0.84];
 
 /** Ciel keeps his distance from the sun (or the moon), wherever it is in the day. */
 function cielFor(spec: SceneSpec): SceneSpec["ciel"] {
   const light = spec.sun.elevation > -4 ? spec.sun : spec.moon;
   const lx = light ? toScreen(light.elevation, light.azimuth, spec.facing).x : 0;
-  const x = CIEL_SPOTS.reduce((best, c) => (Math.abs(c - lx) > Math.abs(best - lx) ? c : best));
+  const spots = document.documentElement.dir === "rtl" ? CIEL_SPOTS.map(x => 1 - x) : CIEL_SPOTS;
+  const x = spots.reduce((best, c) => (Math.abs(c - lx) > Math.abs(best - lx) ? c : best));
   return { size: 0.3, x, y: 0.52 };
 }
 
@@ -91,72 +93,11 @@ interface Sky {
 function buildSky(prefs: WallpaperPrefs, ctx: HubContext, main: string | undefined, onTone: (dark: boolean) => void): Sky {
   const canvas = h("canvas", { class: "home-sky-canvas" }) as HTMLCanvasElement;
   const renderer = new SkyRenderer();
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let spec: SceneSpec;
-  let place: Place;
-  let specAt = 0;
-  let frame: number | null = null;
-  let last = 0;
-  let stopped = false;
-
-  const refresh = (now: Date) => {
-    place = placeFor(prefs.lat, prefs.lon, now);
-    const base = sceneSpec(now, "idle", prefs, { place });
-    spec = { ...base, ciel: cielFor(base) };
-    specAt = now.getTime();
-    const l = lightFor(spec.theme, spec.sun.elevation, spec.afterglow);
-    onTone(luma(mix(mix(l.upper, l.mid, 0.5), l.zenith, 0.3)) < 150);
-  };
-  refresh(new Date());
-
-  const fit = () => {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.round(canvas.clientWidth * dpr);
-    const hgt = Math.round(canvas.clientHeight * dpr);
-    if (w > 1 && hgt > 1 && (canvas.width !== w || canvas.height !== hgt)) {
-      canvas.width = w;
-      canvas.height = hgt;
-    }
-  };
-
-  const draw = (now: number) => {
-    frame = null;
-    if (stopped || !canvas.isConnected) return;
-    if (document.visibilityState === "visible") {
-      if (now - last >= 1000 / FPS || still) {
-        last = now;
-        const date = new Date();
-        // The sun moves: a new sky every minute.
-        if (date.getTime() - specAt > 60_000) refresh(date);
-        fit();
-        const c = canvas.getContext("2d");
-        if (c) renderer.render(c, spec, secondsOfDay(date), { still });
-      }
-      if (!still) frame = requestAnimationFrame(draw);
-    }
-  };
-  const wake = () => {
-    if (!stopped && frame === null && document.visibilityState === "visible") frame = requestAnimationFrame(draw);
-  };
-  // A resize rebuilds the sky's still layers: once, when it settles.
-  let settle: number | null = null;
-  const resized = new ResizeObserver(() => {
-    if (settle != null) window.clearTimeout(settle);
-    settle = window.setTimeout(() => {
-      settle = null;
-      if (still) wake();
-    }, 120);
-  });
-  resized.observe(canvas);
-  document.addEventListener("visibilitychange", wake);
-  // Built before it is in the window: the first frame waits for it.
-  requestAnimationFrame(wake);
-
-  const words = h("div", { class: "home-words" },
-    h("div", { class: "home-date", text: new Date().toLocaleDateString(lang(), { weekday: "long", day: "numeric", month: "long" }) }),
-    h("h1", { class: "home-hello", text: greeting(new Date().getHours()) }),
-    h("p", { class: "home-skyline", text: skyLine(new Date(), place!) }),
-  );
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const date = h("div", { class: "home-date" });
+  const hello = h("h1", { class: "home-hello" });
+  const line = h("p", { class: "home-skyline" });
+  const words = h("div", { class: "home-words" }, date, hello, line);
   const status = ctx.status;
   const key = keyLabel(status.keys === "wayland" ? "wayland" : status.prefs.key, status.platform);
   const dictate = h("button", { class: "home-glass", onclick: () => ctx.navigate("dictation") },
@@ -185,22 +126,82 @@ function buildSky(prefs: WallpaperPrefs, ctx: HubContext, main: string | undefin
   if (!main) actions.append(record);
 
   const flip = buildFlipClock("home-flip");
-  const stopClock = tick(flip);
+  const foot = h("div", { class: "home-sky-foot" }, actions);
   const el = h("section", { class: "home-sky" },
-    canvas,
-    h("div", { class: "home-sky-shade" }),
-    words,
-    flip.el,
-    h("div", { class: "home-sky-foot" }, actions, dayLine(new Date(), place!)),
+    canvas, h("div", { class: "home-sky-shade" }), words, flip.el, foot,
   );
+
+  let visible = false;
+  let frame = 0;
+  let minute = 0;
+  let last = -Infinity;
+  let spec: SceneSpec;
+  const draw = (now: number) => {
+    frame = 0;
+    if (!visible) return;
+    if (now - last >= 1000 / FPS) {
+      last = now;
+      const c = canvas.getContext("2d");
+      if (c) renderer.render(c, spec, secondsOfDay(new Date()), { still: motion.matches });
+    }
+    if (!motion.matches) frame = requestAnimationFrame(draw);
+  };
+  const repaint = () => {
+    if (!visible) return;
+    last = -Infinity;
+    if (!frame) frame = requestAnimationFrame(draw);
+  };
+  const fit = () => {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(canvas.clientWidth * dpr);
+    const hgt = Math.round(canvas.clientHeight * dpr);
+    if (w > 1 && hgt > 1 && (canvas.width !== w || canvas.height !== hgt)) {
+      canvas.width = w;
+      canvas.height = hgt;
+      repaint();
+    }
+  };
+
+  // Keep the clock, date, greeting and daylight position on the same minute,
+  // including after sleep and when the sky itself is still.
+  const refresh = () => {
+    const now = new Date();
+    const place = placeFor(prefs.lat, prefs.lon, now);
+    const base = sceneSpec(now, "idle", prefs, { place });
+    spec = { ...base, ciel: cielFor(base) };
+    const l = lightFor(spec.theme, spec.sun.elevation, spec.afterglow);
+    onTone(luma(mix(mix(l.upper, l.mid, 0.5), l.zenith, 0.3)) < 150);
+    date.textContent = now.toLocaleDateString(lang(), { weekday: "long", day: "numeric", month: "long" });
+    hello.textContent = greeting(now.getHours());
+    line.textContent = skyLine(now, place);
+    foot.querySelector(".home-day")?.remove();
+    const day = dayLine(now, place);
+    if (day) foot.append(day);
+    flip.set(now);
+    repaint();
+    minute = window.setTimeout(refresh, 60_000 - now.getTime() % 60_000 + 20);
+  };
+  const resized = new ResizeObserver(fit);
+  motion.addEventListener("change", repaint);
+  const disconnect = watchVisibility(canvas, active => {
+    visible = active;
+    if (active) {
+      refresh();
+      fit();
+      resized.observe(canvas);
+    } else {
+      resized.disconnect();
+      window.clearTimeout(minute);
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  });
   return {
     el,
     stop() {
-      stopped = true;
-      stopClock();
-      if (frame != null) cancelAnimationFrame(frame);
-      resized.disconnect();
-      document.removeEventListener("visibilitychange", wake);
+      disconnect();
+      motion.removeEventListener("change", repaint);
+      flip.dispose();
     },
   };
 }
@@ -280,12 +281,15 @@ function panel(title: string, more: () => void, body: HTMLElement): HTMLElement 
 
 export async function homePage(page: HTMLElement, ctx: HubContext) {
   page.classList.add("home");
+  let left = false;
+  ctx.onLeave = () => { left = true; };
   const [boot, stats, history, notes] = await Promise.all([
     Bridge.boot().catch(() => null),
     FlowBridge.stats(),
     FlowBridge.history(),
     FlowBridge.notes(),
   ]);
+  if (left) return;
   const prefs = boot?.settings?.wallpaper ?? DEFAULT_WALLPAPER;
   const main = boot?.settings.mainPill;
   const sky = buildSky(prefs, ctx, main, (dark) => page.classList.toggle("home-dark-sky", dark));

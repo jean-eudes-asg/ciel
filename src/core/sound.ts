@@ -57,6 +57,8 @@ class SoundEngine {
       master.gain.value = this.volume;
       master.connect(ctx.destination);
       this.master = master;
+      ctx.onstatechange = () => this.idle();
+      this.idle();
       await this.loadAll(ctx);
     })();
     return this.loading;
@@ -100,11 +102,7 @@ class SoundEngine {
 
   /** WebView2 can hand us a suspended context; call after any user input. */
   resume() {
-    if (this.idleTimer != null) {
-      window.clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    void this.ctx?.resume();
+    if (this.enabled && this.ctx?.state === "suspended") void this.ctx.resume();
   }
 
   /**
@@ -112,13 +110,14 @@ class SoundEngine {
    * thread and its render quantum alive even with nothing playing, which shows
    * up as a steady trickle of CPU on a machine that is supposed to be idle.
    *
-   * The delay covers the tail of whatever just played — suspending mid-sound
-   * would clip it — and `play()` resumes the context on its own.
+   * Wait out short gaps between effects. Long or overlapping sounds keep
+   * playing until the last source ends, even if a window goes to sleep.
    */
   idle() {
     if (!this.ctx || this.ctx.state !== "running" || this.idleTimer != null) return;
     this.idleTimer = window.setTimeout(() => {
       this.idleTimer = null;
+      if (this.playing.size) return;
       void this.ctx?.suspend();
     }, 1500);
   }
@@ -157,6 +156,8 @@ class SoundEngine {
     src.onended = () => {
       voices.delete(voice);
       gain.disconnect();
+      if (!voices.size) this.playing.delete(name);
+      if (!this.playing.size) this.idle();
     };
     src.start();
   }

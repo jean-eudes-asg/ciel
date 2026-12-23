@@ -3,6 +3,7 @@
 
 import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
+import { watchVisibility } from "../visibility";
 import { onEvent } from "../../core/bridge";
 import { FlowBridge, clock, speakerColor, type Note, type NotesState } from "../../core/flow";
 import type { HubContext } from "../shell";
@@ -17,8 +18,30 @@ function minutes(note: Note): number {
   return Math.max(1, Math.round((end - note.start) / 60_000));
 }
 
+function editName(original: HTMLElement, input: HTMLInputElement, save: (value: string) => void) {
+  const before = input.value;
+  input.addEventListener("keydown", e => {
+    if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+    e.preventDefault();
+    if (e.key === "Escape") input.value = before;
+    input.blur();
+  });
+  input.addEventListener("blur", () => {
+    input.replaceWith(original);
+    if (input.value !== before) save(input.value);
+  }, { once: true });
+  original.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
 export async function notesPage(page: HTMLElement, ctx: HubContext) {
+  let left = false;
+  let revision = 0;
+  let stopClock: (() => void) | undefined;
+  ctx.onLeave = () => { left = true; };
   let state: NotesState = (await FlowBridge.notes()) ?? { notes: [], recording: null, working: [] };
+  if (left) return;
   let selected: string | null = state.recording ?? state.notes[0]?.id ?? null;
   let tab: "summary" | "transcript" = "summary";
   let startError = "";
@@ -38,7 +61,11 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   page.append(h("div", { class: "hub-notes" }, listEl, detail));
 
   const reload = async () => {
-    state = (await FlowBridge.notes()) ?? state;
+    if (left) return;
+    const request = ++revision;
+    const next = await FlowBridge.notes();
+    if (left || request !== revision || !next) return;
+    state = next;
     if (selected && !state.notes.some((n) => n.id === selected)) selected = state.notes[0]?.id ?? null;
     drawList();
     drawDetail();
@@ -47,8 +74,17 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   function recordButton(): HTMLElement {
     if (state.recording) {
       const rec = state.notes.find((n) => n.id === state.recording);
-      const b = button(`■  ${t("Stop")} · ${clock((Date.now() - (rec?.start ?? Date.now())) / 1000)}`, () => void FlowBridge.stopNote(), "danger");
-      b.dataset.ticking = "1";
+      const start = rec?.start ?? Date.now();
+      const label = () => `■  ${t("Stop")} · ${clock((Date.now() - start) / 1000)}`;
+      const b = button(label(), () => void FlowBridge.stopNote(), "danger");
+      let timer = 0;
+      stopClock = watchVisibility(b, visible => {
+        window.clearInterval(timer);
+        if (!visible) return;
+        const update = () => { b.textContent = label(); };
+        update();
+        timer = window.setInterval(update, 1000);
+      });
       return b;
     }
     const b = button(t("Record a call"), () => {
@@ -66,6 +102,9 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   }
 
   function drawList() {
+    if (left) return;
+    stopClock?.();
+    stopClock = undefined;
     clear(listEl);
     const rb = recordButton();
     rb.style.width = "100%";
@@ -112,15 +151,7 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
     title.addEventListener("click", () => {
       const input = h("input", { class: "hub-input", style: "font:600 20px var(--font);width:100%" }) as HTMLInputElement;
       input.value = note.title;
-      const done = () => void FlowBridge.renameNote(note.id, input.value);
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") done();
-        if (e.key === "Escape") drawDetail();
-      });
-      input.addEventListener("blur", done);
-      title.replaceWith(input);
-      input.focus();
-      input.select();
+      editName(title, input, value => void FlowBridge.renameNote(note.id, value));
     });
     const when = new Date(note.start).toLocaleString(lang(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
     const copied = h("span", { class: "hub-note" });
@@ -169,12 +200,7 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
           const input = h("input", { class: "hub-input", placeholder: t("Name"), style: "width:150px" }) as HTMLInputElement;
           if (guests.length) input.setAttribute("list", `guests-${note.id}`);
           input.value = s.name;
-          const done = () => void FlowBridge.renameSpeaker(note.id, s.id, input.value);
-          input.addEventListener("keydown", (e) => e.key === "Enter" && done());
-          input.addEventListener("blur", done);
-          chip.replaceWith(input);
-          input.focus();
-          input.select();
+          editName(chip, input, value => void FlowBridge.renameSpeaker(note.id, s.id, value));
         });
         people.append(chip);
       }
@@ -266,18 +292,10 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
 
   drawList();
   drawDetail();
-  const unlisten = await onEvent<string>("notes-changed", () => void reload());
-  // The recording's clock in the list.
-  const timer = window.setInterval(() => {
-    if (!state.recording) return;
-    const b = listEl.querySelector<HTMLElement>("[data-ticking]");
-    if (!b) return;
-    const next = recordButton();
-    next.style.width = "100%";
-    b.replaceWith(next);
-  }, 1000);
+  const subscription = onEvent<string>("notes-changed", () => void reload());
   ctx.onLeave = () => {
-    unlisten();
-    window.clearInterval(timer);
+    left = true;
+    stopClock?.();
+    void subscription.then(stop => stop());
   };
 }

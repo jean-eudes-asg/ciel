@@ -1330,7 +1330,12 @@ html[dir="rtl"] .hub-window .switch.on::after {
   --glass: rgba(255, 255, 255, 0.55);
   --glass-line: rgba(255, 255, 255, 0.7);
   position: relative;
-  height: clamp(300px, 48vh, 440px);
+  min-height: clamp(300px, 48vh, 440px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 30px 14px;
+  padding: 28px 28px 24px;
   border-radius: 20px;
   overflow: hidden;
   isolation: isolate;
@@ -1341,7 +1346,7 @@ html[dir="rtl"] .hub-window .switch.on::after {
 .home-dark-sky .home-sky {
   --ink: #fff;
   --ink-soft: rgba(255, 255, 255, 0.8);
-  --glass: rgba(0, 0, 0, 0.45);
+  --glass: rgba(0, 0, 0, 0.58);
   --glass-line: rgba(255, 255, 255, 0.18);
 }
 
@@ -1358,14 +1363,20 @@ html[dir="rtl"] .hub-window .switch.on::after {
 }
 
 .home-sky-shade {
-  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  --shade: 255 255 255;
+  background: linear-gradient(to bottom, rgb(var(--shade) / 58%), transparent 64%, rgb(var(--shade) / 30%));
+}
+
+.home-dark-sky .home-sky-shade {
+  --shade: 8 18 36;
 }
 
 .home-words {
-  position: absolute;
-  top: 32px;
-  inset-inline-start: 36px;
-  max-width: 54%;
+  max-width: 460px;
+  overflow-wrap: anywhere;
   color: var(--ink);
 }
 
@@ -1387,11 +1398,10 @@ html[dir="rtl"] .hub-window .switch.on::after {
 }
 
 .home-sky-foot {
-  position: absolute;
-  inset-inline: 28px;
-  bottom: 24px;
+  grid-column: 1 / -1;
+  align-self: end;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
 }
@@ -1406,7 +1416,8 @@ html[dir="rtl"] .hub-window .switch.on::after {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  min-height: 36px;
+  text-align: start;
   padding: 0 16px 0 12px;
   border: 1px solid var(--glass-line);
   border-radius: 10px;
@@ -1436,17 +1447,33 @@ html[dir="rtl"] .hub-window .switch.on::after {
 /* The flip clock (views/flipclock.ts), in the sky's top corner. Two
    classes: over the clock's own defaults, loaded after. */
 .flip-clock.home-flip {
-  position: absolute;
-  top: 28px;
-  inset-inline-end: 32px;
+  direction: ltr;
+  justify-self: end;
   --flip-size: clamp(26px, 3.4vw, 40px);
   --flip-card: #000;
   --flip-ink: #f4f4f4;
 }
 
+.home-flip .flip-period {
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 100%;
+  text-align: center;
+  color: var(--ink);
+  font: 750 11px/1.2 var(--font);
+  opacity: 1;
+}
+
 /* Sunrise, the sun now, sunset. */
 .home-day {
-  flex: 0 1 300px;
+  flex: 0 1 272px;
+  min-width: 190px;
+  direction: ltr;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1663,14 +1690,30 @@ html[dir="rtl"] .hub-window .switch.on::after {
   .home-panels {
     grid-template-columns: 1fr;
   }
+}
 
-  .home-words {
-    max-width: 80%;
+@media (max-width: 1010px) {
+  .hub-scroll {
+    padding: 24px 24px 48px;
+  }
+
+  .home-sky {
+    padding: 20px;
+    gap: 24px 12px;
+  }
+
+  .home-hello {
+    font-size: 34px;
   }
 
   .home-sky-foot {
     flex-direction: column;
     align-items: stretch;
+    gap: 10px;
+  }
+
+  .home-day {
+    flex: none;
   }
 }
 

@@ -4,7 +4,7 @@
 
 import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
-import { onEvent } from "../../core/bridge";
+import { mountedEvent } from "../events";
 import { FlowBridge, type Edge, type FlowKey, type ModelState, type ModelsStatus } from "../../core/flow";
 import { localName, staysHere } from "../../core/brain";
 import type { HubContext } from "../shell";
@@ -49,6 +49,8 @@ export const KOKORO: ModelKind = {
   removeLabel: () => t("Remove the voice"),
 };
 
+const onModels = mountedEvent<ModelsStatus>("speech-models");
+
 /** Download / progress / installed, for a model (Parakeet unless told). Redraws itself. */
 export function modelsControl(ctx: HubContext, onReady?: () => void, kind: ModelKind = PARAKEET): HTMLElement {
   const el = h("div", { style: "display:flex;align-items:center;gap:8px" });
@@ -86,8 +88,7 @@ export function modelsControl(ctx: HubContext, onReady?: () => void, kind: Model
     }
   };
   draw(ctx.status.models);
-  void onEvent<ModelsStatus>("speech-models", (models) => {
-    if (!el.isConnected) return;
+  onModels(el, (models) => {
     const wasReady = previous === "ready";
     previous = kind.pick(models).state;
     ctx.status.models = models;

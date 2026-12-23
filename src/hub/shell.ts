@@ -206,7 +206,10 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     const dialog = modal();
     // Repeated requests attach the same listener only once.
     if (dialog) dialog.addEventListener("close", redraw, { once: true });
-    else void show(current);
+    else {
+      drawStatus();
+      void show(current);
+    }
   }
 
   window.addEventListener("keydown", (e) => {

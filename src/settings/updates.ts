@@ -4,11 +4,13 @@
 // only on "Install and restart"; a .deb or .rpm, which can't replace itself,
 // gets the release page.
 
-import { Bridge, onEvent, type UpdateStatus } from "../core/bridge";
+import { mountedEvent } from "../hub/events";
+import { Bridge, type UpdateStatus } from "../core/bridge";
 import { toggle } from "../hub/ui";
 import { t } from "../i18n/i18n";
 import { clear, h } from "../views/dom";
 
+const onStatus = mountedEvent<UpdateStatus>("update-status");
 const RELEASES = "https://github.com/jean-eudes-asg/ciel/releases/latest";
 
 export interface UpdatePrefs {
@@ -33,11 +35,15 @@ export function updatesSection(prefs: UpdatePrefs): HTMLElement {
   const section = h("section", {}, h("h2", {}, h("span", { text: t("Updates") })), body);
   let status: UpdateStatus | null = null;
 
-  const current = h("span");
+  const current = h("span", { text: t("Loading…") });
   const check = h("button", { text: t("Check now") }) as HTMLButtonElement;
   check.addEventListener("click", () => {
-    void Bridge.updateCheck().then((s) => {
+    const before = status;
+    check.disabled = true;
+    void Bridge.updateCheck().then(s => {
+      if (status !== before) return;
       if (s) show(s);
+      else check.disabled = false;
     });
   });
   const line = h("div", { class: "hint" });
@@ -50,6 +56,8 @@ export function updatesSection(prefs: UpdatePrefs): HTMLElement {
   const notes = h("button", { text: t("What's new") });
   notes.addEventListener("click", () => void Bridge.openUrl(RELEASES));
   const offer = h("div", { class: "row" }, install, notes);
+  check.disabled = true;
+  offer.style.display = line.style.display = "none";
 
   function show(s: UpdateStatus) {
     status = s;
@@ -76,9 +84,14 @@ export function updatesSection(prefs: UpdatePrefs): HTMLElement {
       text: t("Once a day, Ciel asks its latest release on GitHub whether a newer version is out. Nothing else is sent, and nothing installs without your click."),
     }),
   );
-  void onEvent<UpdateStatus>("update-status", show);
-  void Bridge.updateStatus().then((s) => {
+  onStatus(section, show);
+  void Bridge.updateStatus().then(s => {
+    if (status) return;
     if (s) show(s);
+    else {
+      current.textContent = t("Not available");
+      check.disabled = false;
+    }
   });
   return section;
 }
