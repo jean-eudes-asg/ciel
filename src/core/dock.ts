@@ -231,12 +231,15 @@ export function dockLyric(p: DockPlaying, nowMs: number): { text: string; nextIn
 
 /** What the agents' tile says: who waits for the user first, then how many work. */
 export type AgentsLine =
-  | { kind: "asking"; agent: string }
+  | { kind: "asking"; agent: string; terminalRequest?: boolean }
   | { kind: "working"; count: number }
   | { kind: "quiet" };
 
 export function agentsLine(s: DockSnapshot): AgentsLine {
-  if (s.agents.asking > 0) return { kind: "asking", agent: s.asker ?? "" };
+  if (s.agents.asking > 0) {
+    const first = s.crew.find(m => m.phase === "asking");
+    return { kind: "asking", agent: s.asker ?? "", ...(first?.terminalRequest ? { terminalRequest: true } : {}) };
+  }
   if (s.agents.working > 0) return { kind: "working", count: s.agents.working };
   return { kind: "quiet" };
 }

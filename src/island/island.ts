@@ -35,11 +35,11 @@ import { FloatingIsland, PAD as PET_PAD, petGaze, placement, type Point } from "
 import { selectedPet } from "../pets/index";
 import { focusGrowth } from "../core/pet-focus";
 import type { Pet, PetDefinition, PetFrame, PetOptions } from "../pets/types";
-import { petOptions, dailySwitch } from "../core/pet-options";
+import { petName, petOptions, dailySwitch } from "../core/pet-options";
 import { PetLife, petWeather } from "../core/pet-life";
 import { Sessions } from "../core/sessions";
 import { moodName } from "../core/mood";
-import { t } from "../i18n/i18n";
+import { onLanguageChange, t } from "../i18n/i18n";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -263,6 +263,7 @@ export class Island {
   private uploadDone = false;
 
   constructor(root: HTMLElement) {
+    onLanguageChange(() => this.petBox.setAttribute("aria-label", petName(this.selectedPet, this.options)));
     this.root = root;
     this.desktop = new DesktopLink({
       reveal: () => this.reveal(),
@@ -1905,7 +1906,7 @@ export class Island {
     const shape = selected ? "floating" : State.settings.islandShape ?? "notch";
     if (this.selectedPet !== selected) this.petLife.stop();
     this.options = selected ? petOptions(selected, State.settings) : {};
-    this.petBox.setAttribute("aria-label", String(this.options.nickname || selected?.name || ""));
+    this.petBox.setAttribute("aria-label", petName(selected, this.options));
     if (this.islandEl.dataset.shape !== shape || this.selectedPet !== selected) {
       this.islandEl.dataset.shape = shape;
       delete this.islandEl.dataset.standby;

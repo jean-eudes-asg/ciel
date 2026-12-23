@@ -93,3 +93,26 @@ test("switching idle animations off cancels a scheduled habit without losing del
   assert.equal(wakes, 2);
   life.stop();
 });
+
+test("the pet window names the actual daily pet and follows language and nickname changes", async () => {
+  const { PetView } = await import("../src/pet/view.ts");
+  const { selectedPet } = await import("../src/pets/index.ts");
+  const { t, setLanguage } = await import("../src/i18n/i18n.ts");
+  document.getElementById = () => document.createElement("div");
+  document.addEventListener = window.addEventListener = () => {};
+  window.matchMedia = () => ({ matches: true, addEventListener() {} });
+  const view = new PetView();
+  const name = () => view.root.getAttribute("aria-label");
+  try {
+    view.configure({ ...DEFAULT_SETTINGS, pet: "daily" });
+    assert.equal(name(), selectedPet("daily").name);
+    view.configure({ ...DEFAULT_SETTINGS, pet: "cloud" });
+    await setLanguage("fr");
+    assert.equal(name(), t("Cloud"));
+    view.configure({ ...DEFAULT_SETTINGS, pet: "cloud", petOptions: { cloud: { nickname: "Luna" } } });
+    assert.equal(name(), "Luna");
+  } finally {
+    view.configure(DEFAULT_SETTINGS);
+    await setLanguage("en");
+  }
+});

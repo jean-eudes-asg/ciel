@@ -99,7 +99,7 @@ const controls: Partial<Record<PageId, string[]>> = {
     N_("Open on hover"), N_("Auto-close"), N_("Close when I click outside"), N_("Island lives on"), N_("Step aside for what is under the island")],
   pills: [N_("Main tool"), N_("Colours")],
   tools: [N_("Clipboard"), N_("Keep what I copy"), N_("Music"), N_("Lyrics"), N_("Weather"), N_("Rain alerts"), N_("Place"), N_("Units")],
-  integrations: ["GitHub", "Vercel", "Stripe", "n8n", "Gmail", "Notion", "Cal.com", "Resend", "Spotify", N_("Calendar"), "Finance", "Alerts", N_("Calendar link")],
+  integrations: ["GitHub", "Vercel", "Stripe", "n8n", "Gmail", "Notion", "Cal.com", "Resend", "Spotify", N_("Calendar"), N_("Finance"), N_("Alerts"), N_("Calendar link")],
   agents: [N_("Plan usage"), N_("Remembered answers"), "Claude Code", "Codex", "Cursor", "Gemini CLI"],
   chat: [N_("Chat providers"), N_("Ciel's brain"), N_("Engine"), N_("API key"), N_("Model"), "Claude", "OpenAI", "Google AI", "OpenRouter", "Ollama", "LM Studio"],
   work: [N_("Company folder"), N_("Prepare answers ahead"), N_("Remember what we say"), N_("Claude's scheduled tasks")],
@@ -116,13 +116,23 @@ const controls: Partial<Record<PageId, string[]>> = {
   updates: [N_("Version"), N_("Check for updates automatically"), N_("Show answers in screen shares"), N_("Weekly recap"), N_("Keep a history of my coding sessions")],
 };
 
-const aliases: Partial<Record<PageId, string>> = {
-  pets: "companion cloud blob noir lumi boo ember pico yuki sprout orbit inky byte pip outfit hat stroke tickle", dock: "taskbar launcher", wallpaper: "background lock screen",
-  appearance: "theme color monitor display position behaviour behavior autoclose", pills: "order colors",
-  integrations: "tokens ics webhook", agents: "hooks rules permissions approvals", chat: "brain local provider server",
-  notes: "meeting recording transcript", voice: "wake word speech", flowsettings: "parakeet audio mic history",
-  general: "theme dark light color time 12h 24h autostart", notifications: "duration alerts chrome edge brave extension gnome",
-  sound: "volume audio mute custom", shortcuts: "hotkeys keyboard keys",
+const aliases: Partial<Record<PageId, string[]>> = {
+  pets: [N_("Companion"), N_("Cloud"), "Blob Noir Lumi Boo Ember Pico Yuki Sprout Orbit Inky Byte Pip",
+    N_("Outfit"), N_("Stroke"), N_("Tickle")],
+  dock: [N_("Taskbar"), N_("Launcher")],
+  wallpaper: [N_("Desktop background"), N_("Lock screen")],
+  appearance: [N_("Themes"), N_("Color"), N_("Monitor"), N_("Main display"), N_("Position"), N_("Behavior"), "behaviour autoclose"],
+  pills: [N_("Order"), N_("Colours"), "colors"],
+  integrations: [N_("Tokens"), "ICS", N_("Webhook")],
+  agents: [N_("Hooks"), N_("Rules"), N_("Permissions"), N_("Approvals")],
+  chat: [N_("Ciel's brain"), N_("Local models"), N_("Provider"), N_("Custom server")],
+  notes: [N_("Meeting"), N_("Recording"), N_("Transcript")],
+  voice: [N_("Wake word"), N_("Speech")],
+  flowsettings: ["Parakeet", N_("Audio"), N_("Microphone"), N_("History")],
+  general: [N_("Themes"), N_("Dark theme"), N_("Light theme"), N_("Color"), N_("Time"), "12h 24h", N_("Autostart")],
+  notifications: [N_("Duration"), N_("Alerts"), "Chrome Edge Brave GNOME", N_("Extension")],
+  sound: [N_("Volume"), N_("Audio"), N_("Mute"), N_("Custom")],
+  shortcuts: [N_("Hotkey"), "hotkeys", N_("Keyboard"), N_("Keys")],
 };
 
 function fold(text: string) {
@@ -139,7 +149,7 @@ export function searchPages(query: string) {
     const title = terms(page.name);
     const labels = controls[page.id] ?? [];
     const group = spaceOf(page.id).name;
-    const text = [title, terms(group), aliases[page.id] ?? "", ...labels.map(terms)].join(" ");
+    const text = [title, terms(group), ...(aliases[page.id] ?? []).map(terms), ...labels.map(terms)].join(" ");
     if (!words.every((word) => text.includes(word))) continue;
     const exact = [fold(page.name), fold(t(page.name))].includes(q);
     const exactLabel = labels.find((key) => fold(key) === q || fold(t(key)) === q);

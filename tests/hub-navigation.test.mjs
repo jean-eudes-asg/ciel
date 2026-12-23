@@ -66,3 +66,19 @@ test("redraws and setup do not fill history, and a new destination replaces the 
   assert.equal(h.move(-1), "home");
   assert.equal(h.move(-1), undefined);
 });
+
+test("search indexes translated aliases and integration names alongside English", async () => {
+  try {
+    for (const [lang, term, page] of [
+      ["es", "Volumen", "sound"], ["fr", "Ecran de verrouillage", "wallpaper"],
+      ["tr", "Ses düzeyi", "sound"], ["es", "Finanzas", "integrations"], ["fr", "Alertes", "integrations"],
+    ]) {
+      await setLanguage(lang);
+      assert.equal(searchPages(term)[0]?.page.id, page, term);
+      assert.equal(searchPages("volume")[0].page.id, "sound");
+      if (page === "integrations") assert.equal(searchPages(term)[0].target, term);
+    }
+  } finally {
+    await setLanguage("en");
+  }
+});

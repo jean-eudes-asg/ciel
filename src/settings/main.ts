@@ -1285,9 +1285,9 @@ const INTEGRATIONS: IntegrationDef[] = [
   // Nothing to enter: Spotify is read from the OS (src-tauri/src/spotify.rs).
   { id: "integration_spotify", name: "Spotify", color: "#1DB954", fields: [] },
   // No key either: a folder on this computer (src-tauri/src/finance.rs).
-  { id: "integration_finance", name: "Finance", color: "#10B981", fields: [] },
+  { id: "integration_finance", get name() { return t("Finance"); }, color: "#10B981", fields: [] },
   // An address to give monitoring tools; its token is made by Ciel (src-tauri/src/alerts.rs).
-  { id: "integration_alerts", name: "Alerts", color: "#F97316", fields: [] },
+  { id: "integration_alerts", get name() { return t("Alerts"); }, color: "#F97316", fields: [] },
   // Nothing to enter: this computer, read by Ciel (src-tauri/src/system.rs).
   { id: "integration_system", name: "System", color: "#22D3EE", fields: [] },
 ];
@@ -1583,7 +1583,7 @@ function integrationsSection(present: Record<string, boolean>, offered: Integrat
 
 function soundSection(): HTMLElement {
   const volume = h("input", {
-    type: "range", min: "0", max: "0.2", step: "0.005", "aria-label": t("Sound"),
+    type: "range", min: "0", max: "0.2", step: "0.005", "aria-label": t("Volume"),
     value: String(settings.soundVolume),
   }) as HTMLInputElement;
   volume.addEventListener("input", () => {
@@ -1915,6 +1915,7 @@ function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal):
 
   function store(id: string, binding: Binding) {
     settings.shortcuts = { ...settings.shortcuts, [id]: binding };
+    draw();
     void save();
   }
 
@@ -1937,6 +1938,8 @@ function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal):
   function record(id: string, binding: Binding, button: HTMLButtonElement) {
     stopRecording?.();
     clear(feedback);
+    const previous = button.textContent;
+    button.focus();
     button.classList.add("recording");
     button.textContent = SHORTCUTS_UI.recording;
     void Bridge.shortcutsSuspend(true);
@@ -1974,24 +1977,32 @@ function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal):
           return;
       }
     };
-    const onBlur = () => finish();
+    const outside = (e: PointerEvent) => {
+      if (e.target !== button) finish();
+    };
 
     function finish() {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("keydown", onKey, { capture: true });
+      window.removeEventListener("pointerdown", outside, { capture: true });
+      window.removeEventListener("blur", finish);
+      button.removeEventListener("blur", finish);
+      button.classList.remove("recording");
+      button.textContent = previous;
       stopRecording = null;
       // Takes the global shortcuts back, from what is saved by now.
       void Bridge.shortcutsSuspend(false);
-      draw();
     }
     stopRecording = finish;
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", finish);
+    button.addEventListener("blur", finish);
   }
 
+  const tags = new Map<string, HTMLElement>();
   function draw() {
     clear(list);
-    const dups = duplicates(activeKeys(settings.shortcuts));
+    tags.clear();
     for (const d of SHORTCUTS) {
       if (!d.ported) continue;
       const binding = effective(d, settings.shortcuts);
@@ -2002,15 +2013,27 @@ function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal):
       keycap.disabled = !binding.enabled;
       keycap.addEventListener("click", () => record(d.id, binding, keycap));
       const sw = toggle(binding.enabled, (on) => store(d.id, { keys: binding.keys, enabled: on }));
-      const tag = binding.enabled ? tagFor(d.id, dups) : null;
+      sw.setAttribute("aria-label", t(SHORTCUT_TEXT[d.id]));
+      const tag = h("span", { style: "display:contents" });
+      if (binding.enabled) tags.set(d.id, tag);
       list.append(h("div", { class: binding.enabled ? "row shortcut" : "row shortcut off" },
         sw,
         h("span", { class: "shortcut-name", text: t(SHORTCUT_TEXT[d.id]) }),
-        ...(tag ? [tag] : []),
-        keycap,
+        tag, keycap,
       ));
     }
 
+    drawReport();
+  }
+
+  // Restoring shortcuts can report back between pointerdown and click.
+  // Keep the keycaps in place when only the status changed.
+  function drawReport() {
+    const dups = duplicates(activeKeys(settings.shortcuts));
+    for (const [id, slot] of tags) {
+      const tag = tagFor(id, dups);
+      slot.replaceChildren(...(tag ? [tag] : []));
+    }
     clear(blockedNote);
     const commands = (command: string) => {
       const list = h("div", { class: "diff" });
@@ -2061,7 +2084,7 @@ function shortcutsSection(initial: ShortcutsReport | null, signal: AbortSignal):
   shortcutsListener = {
     report(fresh) {
       report = fresh;
-      if (!stopRecording) draw();
+      drawReport();
     },
     settingsChanged() {
       if (!stopRecording) draw();

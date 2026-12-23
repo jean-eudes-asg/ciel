@@ -259,7 +259,7 @@ export function buildDockBar(actions: DockActions): DockBar {
     agentsText.hidden = line.kind !== "asking";
     if (line.kind === "asking") {
       agentsTop.textContent = line.agent || t("Agents");
-      agentsMain.textContent = t("Asks you a question");
+      agentsMain.textContent = line.terminalRequest ? t("Answer in terminal") : t("Asks you a question");
     }
     agents.setAttribute("aria-label", labels.get(agents)!().replace(/\n/g, ", "));
   }

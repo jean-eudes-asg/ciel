@@ -1,7 +1,12 @@
+import { t } from "../i18n/i18n";
 import { clamp } from "./anim";
 import { normalizeHex, withPillColor } from "./pill-colors";
 import type { Settings } from "./state";
 import type { PetDefinition, PetOptions } from "../pets/types";
+
+export function petName(pet: PetDefinition | undefined, options: PetOptions) {
+  return String(options.nickname || (pet ? t(pet.name) : ""));
+}
 
 // Cloud appearance predates pets. Keep one source of truth for old and new builds.
 export function petOptions(pet: PetDefinition, settings: Settings): PetOptions {

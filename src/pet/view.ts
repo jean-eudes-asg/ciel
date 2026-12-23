@@ -1,3 +1,4 @@
+import { onLanguageChange } from "../i18n/i18n";
 import { PetLife } from "../core/pet-life";
 import { lightFor, type Light } from "../sky/palette";
 import { DEFAULT_WALLPAPER, type WallpaperPrefs } from "../sky/prefs";
@@ -31,7 +32,7 @@ export class PetView {
     this.settings = settings;
     this.daily(settings.pet === "daily");
     if (this.companion.configure(settings)) this.life.stop();
-    this.root.setAttribute("aria-label", String(this.companion.options.nickname || settings.pet));
+    this.root.setAttribute("aria-label", this.companion.name);
     this.wake();
   }
   mood = new Personality();
@@ -62,6 +63,7 @@ export class PetView {
 
   constructor() {
     this.root.append(this.canvas, this.content);
+    onLanguageChange(() => this.root.setAttribute("aria-label", this.companion.name));
     this.root.addEventListener("pointerenter", (event) => {
       if (this.reduced.matches) return;
       if (this.small) {

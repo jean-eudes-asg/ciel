@@ -16,7 +16,6 @@ import {
   FINANCE_GREEN, FINANCE_ID, MAX_NOTE, checkExpense, financeView, localDate, readSummary,
   type FinanceSummary,
 } from "../core/finance";
-import { pillDefinition } from "../core/pills";
 import { addExpense } from "../island/finance";
 import { language, t, tl } from "../i18n/i18n";
 
@@ -53,14 +52,13 @@ export function buildFinanceCard(): FinanceCardHost {
   let drawnKey = "";
 
   // ── Summary ────────────────────────────────────────────────────────────────
-  const name = pillDefinition(FINANCE_ID)?.name ?? "Finance";
   const headDot = dot(FINANCE_GREEN, 7);
   const subtitle = h("span", { text: tl("Spending") });
   const head = h(
     "div",
     { class: "int-head fin-head" },
     headDot,
-    h("b", { text: name }),
+    h("b", { text: tl("Finance") }),
     subtitle,
     h("i", { class: "fin-grow" }),
     iconButton(ICONS.ellipsis, tl("Recent"), () => show("entries")),

@@ -1,5 +1,5 @@
 import type { PetDefinition, PetMoment, PetOptions } from "../pets/types";
-import { petOptions } from "../core/pet-options";
+import { petName, petOptions } from "../core/pet-options";
 import type { Settings } from "../core/state";
 import { hasPortrait, selectedPet, portrait, type Pose } from "../pets/index";
 import { BALANCE_MS, smooth, unit, type Frame, type Motion } from "./motion";
@@ -47,6 +47,10 @@ export class Companion {
   private opacity = 1;
   private art?: ReturnType<typeof portrait>["draw"];
   private followsPointer = true;
+
+  get name() {
+    return petName(this.pet, this.options);
+  }
 
   configure(settings: Settings) {
     const pet = selectedPet(settings.pet);

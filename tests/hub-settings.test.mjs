@@ -10,9 +10,22 @@ document.documentElement.style.removeProperty = () => {};
 document.getElementById = () => hub;
 document.addEventListener = document.removeEventListener = () => {};
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-window.addEventListener = window.removeEventListener = () => {};
+const events = new EventTarget();
+window.addEventListener = events.addEventListener.bind(events);
+window.removeEventListener = events.removeEventListener.bind(events);
+let modal;
+document.querySelector = selector => selector === "dialog:modal" ? modal : null;
+
+function press(key, modifiers = {}) {
+  const event = Object.assign(new Event("keydown", { cancelable: true }), { key, ...modifiers });
+  events.dispatchEvent(event);
+  return event.defaultPrevented;
+}
 window.ResizeObserver = class { observe() {} disconnect() {} };
 window.cancelAnimationFrame = () => {};
+Object.getPrototypeOf(hub).removeEventListener = function (type, fn) {
+  this.listeners.set(type, this.listeners.get(type).filter(listener => listener !== fn));
+};
 Object.getPrototypeOf(hub).toggleAttribute = function (key, on) {
   if (on) this.setAttribute(key, "");
   else this.removeAttribute(key);
@@ -86,4 +99,52 @@ test("changing a nickname or resetting a pet leaves other pets and global behavi
   assert.deepEqual(settings.petOptions.pico, { nickname: "Snowy" });
   assert.equal(settings.petWander, false);
   assert.equal(changes, 2);
+});
+
+test("a modal owns the keyboard and postpones all redraws until it closes", async () => {
+  await show("sound");
+  await show("general");
+  const page = () => hub.querySelector(".hub-page");
+  const before = page();
+  const dialog = modal = new EventTarget();
+  try {
+    assert.equal(press("ArrowLeft", { altKey: true }), false);
+    assert.equal(press("k", { ctrlKey: true }), false);
+    emit("hub-page", "dock");
+    emit("settings-changed", { soundVolume: 0.07 });
+    emit("settings-changed", { soundVolume: 0.08 });
+    await flush();
+    assert.equal(page(), before);
+  } finally {
+    modal = null;
+    dialog.dispatchEvent(new Event("close"));
+  }
+  await flush();
+  assert.notEqual(page(), before);
+  assert.equal(press("ArrowLeft", { altKey: true }), true);
+  await flush();
+  assert.match(page().textContent, /Reload sounds/);
+});
+
+test("leaving a recorder releases Backspace and keeps the next keycap attached", async () => {
+  await show("shortcuts");
+  const [first, second] = hub.find(".keycap").filter(el => el.tagName === "BUTTON" && !el.disabled);
+  calls.length = 0;
+  first.fire("click");
+  events.dispatchEvent(new Event("pointerdown"));
+  // Resuming global shortcuts can report their status before the next click.
+  emit("shortcuts-status", { actions: [] });
+  assert.ok(hub.find(".keycap").includes(second));
+  second.fire("click");
+  assert.ok(hub.find(".keycap").includes(second));
+  assert.ok(!first.classList.contains("recording"));
+  assert.ok(second.classList.contains("recording"));
+  second.fire("blur");
+  assert.equal(press("Backspace"), false);
+  first.fire("click");
+  second.fire("click");
+  assert.ok(hub.find(".keycap").includes(second));
+  events.dispatchEvent(new Event("pointerdown"));
+  assert.equal(press("Backspace"), false);
+  assert.deepEqual(sent("shortcuts_suspend").map(x => x.suspended), [true, false, true, false, true, false, true, false]);
 });

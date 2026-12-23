@@ -201,8 +201,16 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     } else return;
     e.preventDefault();
   });
+  const modal = () => document.querySelector("dialog:modal");
+  function redraw() {
+    const dialog = modal();
+    // Repeated requests attach the same listener only once.
+    if (dialog) dialog.addEventListener("close", redraw, { once: true });
+    else void show(current);
+  }
+
   window.addEventListener("keydown", (e) => {
-    if (current === "setup" || e.defaultPrevented || e.isComposing) return;
+    if (current === "setup" || e.defaultPrevented || e.isComposing || modal()) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       search.focus();
       search.select();
@@ -355,6 +363,7 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
   await show(current);
 
   void onEvent<string>("hub-page", (page) => {
+    if (modal()) return;
     const id = (page === "settings" ? "flowsettings" : page) as PageId;
     if (id === "setup" || ALL.some((p) => p.id === id)) void show(id);
   });
@@ -367,7 +376,7 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     drawStatus();
   });
   return {
-    redraw: () => void show(current),
+    redraw,
     current: () => current,
     show: (page: PageId) => void show(page),
   };
