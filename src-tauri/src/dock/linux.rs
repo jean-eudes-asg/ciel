@@ -330,7 +330,7 @@ pub fn shutdown() {
     let _one_at_a_time = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
     ON.store(false, Ordering::SeqCst);
     stop_watch();
-    restore_system_dock();
+    restore_system_dock_after_quit();
 }
 
 /// The dock's windows, one a screen: "dock", "dock-1", "dock-2"…
@@ -1316,14 +1316,52 @@ fn hide_system_dock() {
 /// screen. One that never comes up (already failed) is turned off all the
 /// same, so the next Shell start leaves it off.
 fn settled(uuid: &str) {
-    // ponytail: fixed waits, a signal from Ciel's extension if 1 s falls short.
     for _ in 0..20 {
-        if gnome_extensions(&["info", uuid]).is_some_and(|info| info.contains("State: ACTIVE")) {
-            // What it sets up right after turning on.
-            std::thread::sleep(Duration::from_secs(1));
+        let info = gnome_extensions(&["info", uuid]).unwrap_or_default();
+        if info.contains("State: ACTIVE") {
+            // What it sets up after saying ACTIVE: turned off at once, it
+            // failed in a bare Shell, and a busy desktop takes longer.
+            // ponytail: a fixed wait, a signal from Ciel's extension if 5 s falls short.
+            std::thread::sleep(Duration::from_secs(5));
+            return;
+        }
+        if info.contains("State: ERROR") {
+            crate::log::line(format!("dock: {uuid} failed earlier in this GNOME session and can stay on screen until the next login"));
             return;
         }
         std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// At quit, GNOME's dock comes back only once Ciel stays closed: started
+/// again at once (a reinstall, an update), Ciel would turn it off while it is
+/// still coming up. Waits in a unit of its own, which outlives Ciel's.
+fn restore_system_dock_after_quit() {
+    let file = system_dock_file();
+    let Ok(bytes) = std::fs::read(&file) else { return };
+    let turned_off: Vec<String> = serde_json::from_slice(&bytes).unwrap_or_default();
+    let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done
+sleep 10
+pgrep -u "$(id -u)" -x ciel >/dev/null && exit 0
+file=$2
+shift 2
+[ -f "$file" ] || exit 0
+for uuid; do gnome-extensions enable "$uuid"; done
+rm -f "$file""#;
+    let waiting = Command::new("systemd-run")
+        .args(["--user", "--collect", "--quiet", "/bin/sh", "-c", script, "sh"])
+        .arg(std::process::id().to_string())
+        .arg(&file)
+        .args(&turned_off)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if waiting {
+        crate::log::line(format!("dock: {} comes back once Ciel stays closed", turned_off.join(", ")));
+    } else {
+        restore_system_dock();
     }
 }
 
