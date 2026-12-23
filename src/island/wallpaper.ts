@@ -45,6 +45,7 @@ export interface WallpaperDeps {
   clearTimeout(id: number): void;
   setInterval(fn: () => void, ms: number): number;
   clearInterval(id: number): void;
+  sessionLocked(): Promise<boolean | null>;
   monitors(): Promise<WallpaperMonitor[] | null>;
   setDesktop(monitorId: string, png: Uint8Array): Promise<void>;
   setLockScreen(png: Uint8Array): Promise<void>;
@@ -158,17 +159,25 @@ export class WallpaperController {
 
   // A still desktop has no clock of its own. Align updates with the minute
   // boundary. Live windows keep time locally and pause with the display.
-  private scheduleDesktop() {
+  private scheduleDesktop(retryIn = 0) {
     if (this.liveOn || !this.prefs.desktop || !this.prefs.studio?.enabled) return;
     const { layouts, active, timer } = this.prefs.studio;
     const now = this.deps.now().getTime();
     const period = refreshPeriod(layouts[active], timer, now);
-    if (!period) return;
+    if (!period && !retryIn) return;
     const minute = 60_000 - now % 60_000;
     const delay = (period === 1000 ? Math.min(minute, timer.end - now) : minute) + 100;
-    this.later("desktop-minute", delay, () => {
-      if (!this.locked) this.refresh("desktop", false, true);
+    const version = this.sceneVersion;
+    this.later("desktop-minute", period ? delay : retryIn, async () => {
+      const locked = await this.deps.sessionLocked();
+      if (version !== this.sceneVersion) return;
+      if (locked === true || (this.prefs.lockScreen && this.locked)) {
+        // A countdown can finish while locked. Check again even if it was the last timer.
+        this.scheduleDesktop(TIMING.tickMs);
+        return;
+      }
       this.scheduleDesktop();
+      this.refresh("desktop", false, true);
     });
   }
 
@@ -334,10 +343,10 @@ export class WallpaperController {
       return;
     }
     this.running[target] = true;
+    const version = this.sceneVersion;
     try {
       const now = this.deps.now();
       const key = this.keyFor(target);
-      const version = this.sceneVersion;
       const desktop = target === "desktop" ? this.desktop(now) : undefined;
       const monitors = (await this.deps.monitors()) ?? [];
       if (target === "lock" && this.clockOnLock) {
@@ -358,6 +367,7 @@ export class WallpaperController {
         const spec = sceneSpec(now, this.mood, this.prefs, { choice, lockScreen: true });
         await this.deps.setLockScreen(await this.deps.render(spec, w, h, t, photo));
       } else {
+        if (!monitors.length) throw new Error("no monitors");
         const spec = sceneSpec(now, this.mood, this.prefs, { choice });
         for (const m of monitors) {
           const png = await this.deps.render(spec, m.width, m.height, t, photo, desktop);
@@ -365,10 +375,16 @@ export class WallpaperController {
           await this.deps.setDesktop(m.id, png);
         }
       }
+      if (version !== this.sceneVersion) return;
       this.shown[target] = { key, at: this.deps.now().getTime() };
+      if (desktop && !refreshPeriod(desktop.layout, desktop.timer, now.getTime())) this.cancel("desktop-minute");
     } catch (err) {
+      if (version !== this.sceneVersion) return;
       this.deps.log(`wallpaper: the ${target} picture failed: ${String(err)}`);
-      // Tried: wait for the next tick rather than retrying at once.
+      if (target === "desktop" && this.prefs.studio?.enabled) {
+        this.shown.desktop.key = "";
+        this.scheduleDesktop(this.prefs.refreshMinutes * 60_000);
+      }
       this.shown[target].at = this.deps.now().getTime();
     } finally {
       this.running[target] = false;
@@ -416,6 +432,7 @@ export function islandDeps(): WallpaperDeps {
     clearTimeout: (id) => window.clearTimeout(id),
     setInterval: (fn, ms) => window.setInterval(fn, ms),
     clearInterval: (id) => window.clearInterval(id),
+    sessionLocked: Bridge.wallpaperSessionLocked,
     monitors: async () => {
       const list = await Bridge.wallpaperMonitors();
       // On Linux one picture covers every display: Rust applies the primary

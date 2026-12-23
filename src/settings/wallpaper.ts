@@ -43,6 +43,8 @@ const ALL_SUPPORTED: WallpaperStatus = {
 /** The page's sections. */
 export async function wallpaperSections(store: WallpaperStore, signal: AbortSignal): Promise<HTMLElement[]> {
   const status = (await Bridge.wallpaperStatus()) ?? ALL_SUPPORTED;
+  const mirrored = status.supported.lockNeedsExtension ||
+    (!status.supported.lockScreen && (await Bridge.gnomeExtensionStatus())?.available);
   const monitors = (await Bridge.wallpaperMonitors()) ?? [];
   if (signal.aborted) return [];
   const primary = monitors.find((m) => m.primary) ?? monitors[0];
@@ -74,18 +76,22 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
   list();
   const edit = h("button", { class: "primary", text: t("Edit desktop"), onclick: async () => {
     const { editDesktop } = await import("../desktop/editor");
-    if (!signal.aborted) editDesktop(prefs().studio, aspect, signal, studio => {
+    if (signal.aborted) return;
+    const dialog = editDesktop(prefs().studio, aspect, signal, async studio => {
       const previous = prefs();
+      await Bridge.saveDesktopLayout(studio);
       // A photo may have finished downloading for the already selected preset.
       if (previous.desktop && JSON.stringify(previous.studio) === JSON.stringify(studio)) {
         void emitToWindow("island", WALLPAPER_EVENTS.apply);
       }
-      change(p => { p.studio = studio; });
-      list();
     });
+    preview.editing(true);
+    dialog.addEventListener("close", () => preview.editing(false), { once: true });
   } });
   const controls = h("div", { class: "row" }, h("label", { text: t("Desktop layout") }), layouts, edit);
-  const explanation = h("div", { class: "hint", text: t("Edit widgets here. The desktop shows them without intercepting clicks. The lock screen stays separate.") });
+  const explanation = h("div", { class: "hint", text: mirrored
+    ? t("Edit widgets here. The lock screen shows the desktop picture, including notes and calendar titles.")
+    : t("Edit widgets here. The desktop shows them without intercepting clicks. The lock screen stays separate.") });
   return [
     mainSection(status, prefs, change, h("div", { style: "display:grid;gap:10px" }, preview.el, controls, explanation)),
     locationSection(prefs, change),
@@ -111,6 +117,7 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   let timer: number | null = null;
   let spec: ReturnType<typeof sceneSpec> | null = null;
   let minute = -1;
+  let editing = false;
   let image = "";
   let saved = prefs();
   let photo: ImageBitmap | null = null;
@@ -165,7 +172,7 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
     if (!photo) image = "";
     spec = null;
     cancel();
-    if (!signal.aborted && !document.hidden) timer = window.setTimeout(draw, 0);
+    if (!editing && !signal.aborted && !document.hidden) timer = window.setTimeout(draw, 0);
   };
   const subscription = onEvent<LiveScene>(WALLPAPER_EVENTS.scene, (s) => {
     if (s?.mood && s.mood !== mood) {
@@ -184,7 +191,11 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
     if (!signal.aborted) void emitToWindow("island", WALLPAPER_EVENTS.preview);
   });
   redraw();
-  return { el, redraw };
+  return { el, redraw, editing(open: boolean) {
+    editing = open;
+    if (open) cancel();
+    else redraw();
+  } };
 }
 
 // ── Desktop, lock screen, live or still ───────────────────────────────────────

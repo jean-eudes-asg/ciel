@@ -7,7 +7,7 @@ import { placeFor } from "../sky/sun";
 import { h } from "../views/dom";
 import {
   box, clamp, defaults, desktopFrame, framing, layoutName, photoBox, roman, source, studioPrefs,
-  timeLeft, widget, widgets, zones, type DesktopData, type Kind, type Studio, type Widget,
+  timeLeft, widget, widgets, zoneNames, zones, type DesktopData, type Kind, type Studio, type Widget,
 } from "./layout";
 import { drawBackground, drawWidgets, sounds } from "./paint";
 import { playSound } from "./sound";
@@ -26,8 +26,8 @@ function group(...children: HTMLElement[]) {
   return h("div", { class: "ds-row" }, ...children);
 }
 
-function select(options: readonly string[], current: number, change: (i: number) => void) {
-  const el = h("select", {}, ...options.map(text => h("option", { text })));
+function select(label: string, options: string[], current: number, change: (i: number) => void, values = options) {
+  const el = h("select", { "aria-label": label }, ...options.map((text, i) => h("option", { text, value: values[i] })));
   el.selectedIndex = current;
   el.onchange = () => change(el.selectedIndex);
   return el;
@@ -37,7 +37,7 @@ const heading = (text: string) => h("strong", { text });
 const hint = (text: string) => h("p", { text });
 const percent = (n: number) => Math.round(100 * n) + "%";
 
-export function editDesktop(raw: Studio | undefined, aspect: number, signal: AbortSignal, save: (s: Studio) => void) {
+export function editDesktop(raw: Studio | undefined, aspect: number, signal: AbortSignal, save: (s: Studio) => Promise<void>) {
   let draft = studioPrefs(raw);
   const current = () => draft.layouts[draft.active];
   const bounds = clamp(aspect, .45, 4);
@@ -59,10 +59,12 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   let photo: ImageBitmap | null = null;
   let requested = "";
   let version = 0;
-  let library: string[] = [];
+  const library = new Set<string>();
   let busy = false;
   let audio: AudioContext | null = null;
   let tick = 0;
+  let poll = 0;
+  let paused = document.hidden;
   let notifyTimer = 0;
   let preview = false;
   let timerRunning = false;
@@ -75,14 +77,14 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   }
 
   function paint() {
-    if (!alive()) return;
+    if (!alive() || paused) return;
     drawBackground(ctx, current(), photo);
     drawWidgets(ctx, desktopFrame(draft, data), new Date());
   }
 
   function refreshClock() {
     window.clearTimeout(tick);
-    if (!alive() || document.hidden) return;
+    if (!alive() || paused) return;
     paint();
     const running = draft.timer.end > Date.now();
     if (timerRunning && !running && selected?.kind === "focus") inspector();
@@ -188,10 +190,10 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     const x = (rect.x + rect.w * entry.point[0]) / width;
     const y = (rect.y + rect.h * entry.point[1]) / height;
     if (x < .03 || x > .97 || y < .06 || y > .94) return;
-    const card = h("section", { class: "ds-caption" }, heading(entry.name), hint(t(entry.caption)), sourceButton(entry.slug));
+    const card = h("section", { class: "ds-caption" }, heading(t(entry.name)), hint(t(entry.caption)), sourceButton(entry.slug));
     card.hidden = true;
     card.style[x > .5 ? "left" : "right"] = "4%";
-    const mark = button(entry.name, () => {
+    const mark = button(t(entry.name), () => {
       card.hidden = !card.hidden;
       mark.setAttribute("aria-expanded", String(!card.hidden));
     }, undefined, true);
@@ -250,10 +252,17 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     const redo = button(t("Redo"), () => undo(false));
     back.disabled = !history.length;
     redo.disabled = !future.length;
-    const finish = button(t("Save layout"), () => {
-      draft.enabled = true;
-      save(structuredClone(draft));
-      dialog.close();
+    const finish = button(t("Save layout"), async () => {
+      if (busy) return;
+      busy = dialog.inert = true;
+      try {
+        await save({ ...structuredClone(draft), enabled: true });
+        dialog.close();
+      } catch (error) {
+        busy = dialog.inert = false;
+        notify(t("Could not save settings: {error}", { error: String(error) }));
+        finish.focus();
+      }
     }, "check");
     finish.className = "ds-primary";
     finish.disabled = busy;
@@ -337,15 +346,15 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     }
     if (item.kind === "clock" || item.kind === "agenda") {
       const styles = item.kind === "clock" ? [t("Light"), t("Split"), t("Outline")] : [t("List"), t("Timeline")];
-      side.append(select(styles, item.style, n => { checkpoint(); item.style = n; paint(); }));
+      side.append(select(t("Styles"), styles, item.style, n => { checkpoint(); item.style = n; paint(); }));
     }
     if (item.kind === "watch") {
-      side.append(select(zones.map(z => z || t("Local time")), zones.indexOf(draft.zone), i => {
+      side.append(select(t("City"), zones.map(z => t(zoneNames[z])), zones.indexOf(draft.zone), i => {
         checkpoint(); draft.zone = zones[i]; paint();
-      }));
+      }, zones));
     }
     if (item.kind === "audio") {
-      side.append(select(sounds.map(s => t(s)), draft.sound, n => {
+      side.append(select(t("Soundscape"), sounds.map(s => t(s)), draft.sound, n => {
         checkpoint(); stopSound(); draft.sound = n; inspector(); paint();
       }), button(audio ? t("Stop") : t("Preview"), () => {
         if (audio) stopSound();
@@ -363,7 +372,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
       const times = [1, 15, 25, 45, 50];
       const running = timer.end > Date.now();
       const minutes = new Intl.NumberFormat(language(), { style: "unit", unit: "minute", unitDisplay: "short" });
-      side.append(select(times.map(n => minutes.format(n)), times.indexOf(timer.minutes), i => reset(times[i])),
+      side.append(select(t("Focus duration"), times.map(n => minutes.format(n)), times.indexOf(timer.minutes), i => reset(times[i])),
         group(button(running ? t("Pause") : t("Start"), () => {
           checkpoint();
           timer.remaining = timeLeft(timer, Date.now()) || timer.minutes * 60;
@@ -391,7 +400,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     });
     side.append(
       range(t("Size"), item.size, 50, 220, n => item.size = n),
-      select([t("Glass"), t("Ink"), t("Transparent")], surfaces.indexOf(item.surface),
+      select(t("Background"), [t("Glass"), t("Ink"), t("Transparent")], surfaces.indexOf(item.surface),
         i => { checkpoint(); item.surface = surfaces[i]; paint(); }),
       range(t("Opacity"), item.opacity, 30, 100, n => item.opacity = n),
       h("div", { class: "ds-colors" }, ...swatches),
@@ -420,7 +429,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   }
 
   async function loadPhoto() {
-    const id = library.includes(current().image) ? current().image : "";
+    const id = library.has(current().image) ? current().image : "";
     if (id === requested) return;
     requested = id;
     const ticket = ++version;
@@ -449,7 +458,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     try {
       const id = await action();
       if (!alive()) return;
-      if (!library.includes(id)) library.push(id);
+      library.add(id);
       if (current() === layout) setImage(id);
     } catch (err) {
       notify(t("Could not download: {error}", { error: String(err) }));
@@ -466,20 +475,22 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
       if (!input.files?.length || !alive() || busy) return;
       const layout = current();
       busy = true; header(); inspector();
-      let first = "", skipped = 0;
+      let first = "", skipped = 0, attempts = 0;
       for (const file of input.files) {
         if (!alive()) return;
         if (!/\.(png|jpe?g)$/i.test(file.name)) continue;
-        if (file.size > 40 * 1024 * 1024) { skipped++; continue; }
+        if (file.size > 40 * 1024 * 1024 || attempts >= 50) { skipped++; continue; }
+        attempts++;
         try {
           const id = await Bridge.importDesktopImage(file);
-          if (!library.includes(id)) library.push(id);
+          library.add(id);
           first ||= id;
         } catch { skipped++; }
       }
       busy = false;
       if (!alive()) return;
-      if (!first || skipped) notify(t("Some photos could not be imported."));
+      if (skipped) notify(t("Photos not imported ({count})", { count: skipped }));
+      else if (!first) notify(t("Some photos could not be imported."));
       if (first && current() === layout) setImage(first);
       else { header(); inspector(); }
     };
@@ -488,8 +499,8 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
 
   function imageChoice(id: string) {
     const entry = source(id);
-    const title = entry?.name ?? id.slice(22).replace(/\.[^.]+$/, "").replaceAll("_", " ");
-    const cached = library.includes(id);
+    const title = entry ? t(entry.name) : id.slice(22).replace(/\.[^.]+$/, "").replaceAll("_", " ");
+    const cached = library.has(id);
     const el = button(title || t("Photos"), () => {
       if (entry && !cached) void acquire(() => Bridge.romanImage(entry.id));
       else setImage(id);
@@ -541,7 +552,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
       else draft.layouts.splice(index, 1);
       changeLayout(Math.min(index, draft.layouts.length - 1));
     }, index < 4 ? "sliders" : "trash", true);
-    const personal = library.filter(id => id.startsWith("user-"));
+    const personal = [...library].filter(id => id.startsWith("user-"));
     const imports = group(button(t("Choose photo"), () => pick(false), "image"), button(t("Add folder"), () => pick(true), "plus"));
     for (const b of imports.querySelectorAll("button")) b.disabled = busy;
     side.append(
@@ -551,7 +562,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     const entry = source(layout.image);
     side.append(
       heading("NASA · Nancy Grace Roman"),
-      busy ? hint(t("Loading…")) : roman.some(pic => !library.includes(pic.id + ".jpg"))
+      busy ? hint(t("Loading…")) : roman.some(pic => !library.has(pic.id + ".jpg"))
         ? hint(t("Select a photo to download it. Stars appear until then.")) : "",
       h("div", { class: "ds-gallery" }, ...roman.map(pic => imageChoice(pic.id + ".jpg"))),
     );
@@ -560,7 +571,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     }
     if (photo) {
       side.append(heading(photo.width + " × " + photo.height),
-        select([t("Fill screen"), t("Full image")], layout.zoom ? 0 : 1, i => {
+        select(t("Photo fit"), [t("Fill screen"), t("Full image")], layout.zoom ? 0 : 1, i => {
           checkpoint();
           layout.zoom = i ? 0 : framing(layout.image).zoom;
           inspector(); paint();
@@ -594,6 +605,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
       strip.scrollLeft += event.deltaY;
     }
   };
+  dialog.oncancel = event => { if (dialog.inert) event.preventDefault(); };
   dialog.onkeydown = event => {
     if ((event.target as Element).matches("input,textarea,select")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -601,23 +613,40 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     }
   };
   const listener = onEvent<DesktopData>(WALLPAPER_EVENTS.data, next => { data = next; paint(); });
-  const request = () => { if (alive() && !document.hidden) void emitToWindow("island", WALLPAPER_EVENTS.preview); };
+  const request = () => { if (alive() && !paused) void emitToWindow("island", WALLPAPER_EVENTS.preview); };
+  function pause() {
+    paused = true;
+    window.clearInterval(poll);
+    window.clearTimeout(tick);
+    if (audio) {
+      stopSound();
+      if (alive() && selected?.kind === "audio") inspector();
+    }
+  }
+  function resume() {
+    if (!paused || document.hidden || !alive()) return;
+    paused = false;
+    request();
+    poll = window.setInterval(request, 60_000);
+    refreshClock();
+  }
+  const hidden = onEvent("settings-hidden", pause);
   void listener.then(request);
-  const poll = window.setInterval(request, 60_000);
+  if (!paused) poll = window.setInterval(request, 60_000);
   const close = () => dialog.close();
   signal.addEventListener("abort", close, { once: true });
-  document.addEventListener("visibilitychange", refreshClock, { signal: lifetime.signal });
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume(), { signal: lifetime.signal });
+  window.addEventListener("focus", resume, { signal: lifetime.signal });
   dialog.onclose = () => {
     lifetime.abort();
     signal.removeEventListener("abort", close);
-    stopSound();
+    pause();
     photo?.close();
     observer.disconnect();
     resizer.disconnect();
-    clearInterval(poll);
-    window.clearTimeout(tick);
     window.clearTimeout(notifyTimer);
     void listener.then(unlisten => unlisten());
+    void hidden.then(unlisten => unlisten());
     dialog.remove();
   };
   document.body.append(dialog);
@@ -625,9 +654,10 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   render();
   void Bridge.desktopImages().then(images => {
     if (alive() && images) {
-      library = [...new Set([...library, ...images])];
+      for (const id of images) library.add(id);
       void loadPhoto();
       if (!selected) inspector();
     }
   });
+  return dialog;
 }

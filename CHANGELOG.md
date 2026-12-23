@@ -2,6 +2,45 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Edit your desktop: Settings > Wallpaper > Edit desktop puts widgets on your
+  wallpaper, such as an agenda, agent status, a focus timer, a world clock,
+  the moon phase, notes and tasks. Start from the Work, Focus, Explore and
+  Night layouts or make your own, on your own photo, a folder of photos or a
+  photo from NASA's Nancy Grace Roman telescope, downloaded only when you pick
+  it. The editor can also play three soundscapes while you work on it. (#19)
+- Every pet has habits of its own: pets react to the weather and to being
+  stroked or tickled, and each one has its own settings. (#18)
+- Search Settings in your language, pin the pages you use most and move
+  around with the keyboard. Settings pages are now grouped into Desktop,
+  Island, Voice, Agents and AI, and Preferences. (#18)
+
+### Changed
+
+- Requests you have to answer in an agent's terminal now count as waiting in
+  the island and the dock, without Allow or Deny buttons. (#18)
+- Shelf opens faster with many files: previews load as you scroll, and older
+  files and clipboard entries are behind More. Remove takes only the files you
+  selected, and Remove all asks first. (#21)
+- Clipboard tells you whether a copy failed, copied without pasting, or
+  pasted. The volume and brightness sliders follow the arrow keys. (#21)
+- The Home sky and the wallpaper preview stop drawing when they are out of
+  view, and sound stays asleep while nothing plays. (#20)
+
+### Fixed
+
+- On GNOME, the pet's panel could show Clipboard or Shelf while your clicks
+  went to the window underneath. (#20)
+- A weather forecast that arrived after you changed or removed the place no
+  longer shows up or triggers a rain alert. (#20)
+- Notetaker keeps keyboard focus on Stop, and Escape cancels a title or
+  speaker edit. (#20)
+- Enter on the Wi-Fi or Bluetooth menu arrow no longer turns the switch on or
+  off. (#21)
+
 ## [0.6.1] - 2026-12-22
 
 ### Added

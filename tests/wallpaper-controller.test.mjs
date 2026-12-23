@@ -37,6 +37,7 @@ function harness() {
       return id;
     },
     clearInterval: (id) => timers.delete(id),
+    sessionLocked: async () => false,
     monitors: async () => [
       { id: "A", x: 0, y: 0, width: 3440, height: 1440, scale: 1, primary: true },
       { id: "B", x: 3440, y: 0, width: 1920, height: 1080, scale: 1.25, primary: false },
@@ -407,4 +408,57 @@ test("a layout falls back to still snapshots when native live mode is unavailabl
   await h.advance(MIN);
   assert.equal(renders(h.take()).length, 2);
   c.stop();
+});
+
+test("timed stills check the session even without a lock screen watch", async () => {
+  const h = harness();
+  let locked = true;
+  h.deps.sessionLocked = async () => locked;
+  const c = new WallpaperController(h.deps);
+  c.update({ desktop: true, live: false, studio: { ...defaults(), enabled: true } }, "idle");
+  await h.advance(1000);
+  h.take();
+  await h.advance(2 * MIN);
+  assert.deepEqual(h.take(), []);
+  locked = false;
+  await h.advance(MIN);
+  assert.equal(renders(h.take()).length, 2);
+  const pending = Promise.withResolvers();
+  h.deps.sessionLocked = () => pending.promise;
+  await h.advance(MIN);
+  c.stop();
+  pending.resolve(false);
+  await h.settle();
+  assert.deepEqual(h.take(), []);
+  assert.equal(h.timers.size, 0);
+});
+
+test("an empty display list and a failed static layout retry at the refresh interval until success", async () => {
+  const h = harness();
+  const c = new WallpaperController(h.deps);
+  const monitors = h.deps.monitors;
+  h.deps.monitors = async () => [];
+  const studio = { ...defaults(), enabled: true, active: 1 };
+  c.update({ desktop: true, live: false, studio, refreshMinutes: 2 }, "idle");
+  await h.advance(1000);
+  assert.equal(renders(h.take()).length, 0);
+  h.deps.monitors = monitors;
+  h.fail(true);
+  await h.advance(MIN);
+  assert.deepEqual(h.take(), []);
+  await h.advance(MIN);
+  assert.equal(renders(h.take()).length, 1);
+  h.fail(false);
+  await h.advance(2 * MIN);
+  assert.equal(h.take().filter(c => c[0] === "desktop").length, 2);
+  await h.advance(6 * MIN);
+  assert.deepEqual(h.take(), []);
+  h.fail(true);
+  c.applyNow();
+  await h.settle();
+  h.take();
+  c.update({}, "idle");
+  await h.advance(3 * MIN);
+  assert.deepEqual(h.take(), []);
+  assert.equal(h.timers.size, 0);
 });

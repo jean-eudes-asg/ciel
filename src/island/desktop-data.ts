@@ -14,7 +14,7 @@ export function desktopData(prefs: WallpaperPrefs, now: Date): DesktopData {
   const month = State.integrations.integration_calendar?.data?.month;
   const events = Array.isArray(month) ? month.filter(e =>
     e && typeof e.title === "string" && Number.isFinite(e.start) && Number.isFinite(e.end)) : [];
-  const agenda = eventsOn(events, now).slice(0, 3).map(e => ({
+  const agenda = eventsOn(events, now).map(e => ({
     title: e.title.slice(0, 80),
     time: e.allDay ? t("All day") : new Date(e.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
   }));

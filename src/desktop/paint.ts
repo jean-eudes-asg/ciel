@@ -1,6 +1,6 @@
 import { language, N_, t } from "../i18n/i18n";
 import { sunTimes } from "../sky/sun";
-import { box, clamp, photoBox, source, timeLeft, widgets, type DesktopFrame, type Layout, type Widget } from "./layout";
+import { box, clamp, photoBox, source, timeLeft, widgets, zoneNames, type DesktopFrame, type Layout, type Widget } from "./layout";
 
 type Ctx = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
@@ -206,7 +206,7 @@ function face(c: Ctx, item: Widget, frame: DesktopFrame, now: Date, ink: string)
       hand((hr + min / 60) / 12, 54, 8, "white");
       hand(min / 60, 86, 5, ink);
       circle(c, 130, 121, 5, ink);
-      center((frame.zone.split("/").pop() ?? "").replaceAll("_", " ") + "  " + clock, 253, 19);
+      center(frame.zone ? t(zoneNames[frame.zone]) + "  " + clock : clock, 253, 19);
       break;
     }
     case "audio":

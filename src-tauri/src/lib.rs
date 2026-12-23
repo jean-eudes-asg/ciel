@@ -843,6 +843,7 @@ fn create_settings_window(app: &AppHandle) {
             win.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    let _ = hidden.emit_to(HUB_LABEL, "settings-hidden", ());
                     let _ = hidden.hide();
                 }
             });
@@ -1181,6 +1182,7 @@ pub fn run() {
             voice::voice_kokoro_remove,
             voice::voice_server_voices,
             wallpaper::wallpaper_monitors,
+            wallpaper::wallpaper_session_locked,
             wallpaper::wallpaper_set_desktop,
             wallpaper::wallpaper_set_lock_screen,
             wallpaper::wallpaper_restore,

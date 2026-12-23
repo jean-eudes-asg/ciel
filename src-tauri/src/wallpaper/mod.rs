@@ -247,6 +247,11 @@ pub(crate) async fn monitors(app: &AppHandle) -> Result<Vec<MonitorInfo>, String
 }
 
 #[tauri::command]
+pub async fn wallpaper_session_locked() -> Result<bool, String> {
+    blocking(|| Ok(crate::platform::session_locked())).await
+}
+
+#[tauri::command]
 pub async fn wallpaper_monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
     monitors(&app).await
 }

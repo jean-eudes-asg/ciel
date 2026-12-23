@@ -8,6 +8,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { DEFAULT_SETTINGS, type Settings } from "./state";
 import { PreferenceWriter } from "./preference-changes";
 import { t } from "../i18n/i18n";
+import type { Studio } from "../desktop/layout";
 import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { Frame as PetFrame, Point } from "../pet/view";
@@ -472,6 +473,12 @@ export const Bridge = {
   alertsDismiss: (key: string) => call<void>("alerts_dismiss", { key }),
 
   // ── Wallpapers (the Rust side of src/sky; island/wallpaper.ts drives it) ──
+  // The editor needs the write error in its dialog. Patch only the layout,
+  // leaving the rest of the current settings with Rust.
+  saveDesktopLayout: (studio: Studio) => callOrThrow<void>("save_settings", {
+    changes: [{ path: ["wallpaper", "studio"], value: studio }],
+  }),
+  wallpaperSessionLocked: () => call<boolean>("wallpaper_session_locked"),
   /** The displays, in physical pixels; `id` is what wallpaperSetDesktop takes. */
   wallpaperMonitors: () => call<WallpaperMonitor[]>("wallpaper_monitors"),
   /**

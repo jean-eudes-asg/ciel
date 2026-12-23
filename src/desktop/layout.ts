@@ -52,17 +52,17 @@ export interface Studio {
 
 export const roman = [
   { point: [.522, .504], caption: N_("The bright central region is a nursery for massive stars."),
-    id: "orion", name: "Orion Nebula", slug: "orion-nebula", zoom: 1.24, x: .44, y: .5, color: "#ffbf95" },
+    id: "orion", name: N_("Orion Nebula"), slug: "orion-nebula", zoom: 1.24, x: .44, y: .5, color: "#ffbf95" },
   { point: [.468, .456], caption: N_("Look for faint shells around the galaxy and its smaller neighbor, NGC 1317."),
-    id: "fornax", name: "Fornax A", slug: "fornax-a", zoom: 1.72, x: .468, y: .505, color: "#ffce92" },
+    id: "fornax", name: N_("Fornax A"), slug: "fornax-a", zoom: 1.72, x: .468, y: .505, color: "#ffce92" },
   { point: [.455, .577], caption: N_("Massive stars carved the blue bubble of Gum 31 out of gas and dust."),
-    id: "carina", name: "Carina Nebula", slug: "carina-nebula-complex", zoom: 1.87, x: .43, y: .55, color: "#a6daff" },
+    id: "carina", name: N_("Carina Nebula"), slug: "carina-nebula-complex", zoom: 1.87, x: .43, y: .55, color: "#a6daff" },
   { point: [.513, .458], caption: N_("Look past the bright foreground stars to see hundreds of galaxies."),
-    id: "abell", name: "Abell 3128", slug: "abell-3128", zoom: 1.62, x: .5, y: .45, color: "#c8bfff" },
+    id: "abell", name: N_("Abell 3128"), slug: "abell-3128", zoom: 1.62, x: .5, y: .45, color: "#c8bfff" },
   { point: [.4, .622], caption: N_("This view of the center of the Milky Way combines 28 fields of view."),
-    id: "milky", name: "Milky Way", slug: "galactic-center", zoom: 1.16, x: .5, y: .54, color: "#ffbb88" },
+    id: "milky", name: N_("Milky Way"), slug: "galactic-center", zoom: 1.16, x: .5, y: .54, color: "#ffbb88" },
   { point: [.431, .696], caption: N_("Roman used eight filters to reveal millions of stars in this neighboring galaxy."),
-    id: "lmc", name: "Large Magellanic Cloud", slug: "large-magellanic-cloud", zoom: 1.55, x: .48, y: .5, color: "#a7caff" },
+    id: "lmc", name: N_("Large Magellanic Cloud"), slug: "large-magellanic-cloud", zoom: 1.55, x: .48, y: .5, color: "#a7caff" },
 ];
 
 export const clamp = (n: number, low = 0, high = 1) => Math.min(high, Math.max(low, n));
@@ -125,7 +125,15 @@ function parseLayout(raw: unknown, fallback: Layout): Layout {
   };
 }
 
-export const zones = ["", "Africa/Porto-Novo", "Europe/London", "America/New_York", "Asia/Tokyo", "Asia/Nicosia"];
+export const zoneNames: Record<string, string> = {
+  "": N_("Local time"),
+  "Africa/Porto-Novo": N_("Porto-Novo"),
+  "Europe/London": N_("London"),
+  "America/New_York": N_("New York"),
+  "Asia/Tokyo": N_("Tokyo"),
+  "Asia/Nicosia": N_("Nicosia"),
+};
+export const zones = Object.keys(zoneNames);
 
 export function studioPrefs(raw: unknown): Studio {
   const s = defaults(), r = record(raw);
