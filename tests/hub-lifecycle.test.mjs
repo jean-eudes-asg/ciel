@@ -5,7 +5,8 @@ import { Bridge, emitLocal } from "../src/core/bridge.ts";
 import { watchVisibility } from "../src/hub/visibility.ts";
 import { mountedEvent } from "../src/hub/events.ts";
 import { updatesSection } from "../src/settings/updates.ts";
-import { linkLabels } from "../src/settings/parts.ts";
+import { notificationsSection } from "../src/settings/notifications.ts";
+import { linkLabels, toggle as preferenceToggle } from "../src/settings/parts.ts";
 import { petDom } from "./pet-dom.mjs";
 import { h } from "../src/views/dom.ts";
 import { row, toggle } from "../src/hub/ui.ts";
@@ -112,4 +113,48 @@ test("settings captions label one field and preserve explicit names and multi-fi
   assert.equal(single.htmlFor, button.id);
   assert.ok(!named.htmlFor);
   assert.ok(!multiple.htmlFor);
+});
+
+test("resetting a preference switch updates both states without saving it again", () => {
+  installFakeDom();
+  const changes = [];
+  const button = preferenceToggle(true, value => changes.push(value));
+  button.set(false);
+  assert.equal(button.classList.contains("on"), false);
+  assert.equal(button.getAttribute("aria-pressed"), "false");
+  button.fire("click");
+  assert.equal(button.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(changes, [true]);
+});
+
+test("notifications link the fields after loading and again after Back", async t => {
+  petDom();
+  t.mock.method(Bridge, "browserBridgeStatus", async () => ({ installed: false }));
+  t.mock.method(Bridge, "gnomeExtensionStatus", async () => null);
+  const section = await notificationsSection({ seconds: 7, desktop: true });
+  async function check() {
+    await new Promise(resolve => setImmediate(resolve));
+    for (const field of [...section.find("select"), ...section.find(".switch")]) {
+      assert.ok(field.id);
+      assert.equal(field.parentNode.find("label")[0].htmlFor, field.id);
+    }
+    assert.equal(section.find("select").length, 1);
+  }
+  await check();
+  section.find("button").find(b => b.textContent === "Connect").fire("click");
+  section.find("button").find(b => b.textContent === "Back").fire("click");
+  await check();
+});
+
+test("the Sound caption labels the switch beside the separately named volume slider", () => {
+  const { root } = petDom();
+  const page = root();
+  const label = h("label", { text: "Sound" });
+  const sound = preferenceToggle(true, () => {});
+  const slider = h("input", { type: "range", "aria-label": "Volume" });
+  page.append(h("div", { class: "row" }, label, sound, slider));
+  linkLabels(page);
+  assert.ok(sound.id);
+  assert.equal(label.htmlFor, sound.id);
+  assert.equal(slider.getAttribute("aria-label"), "Volume");
 });

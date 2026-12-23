@@ -8,7 +8,7 @@ import { moodName } from "../core/mood";
 import type { BotStateName } from "../core/layout";
 import { h, clear } from "../views/dom";
 import { t, tn } from "../i18n/i18n";
-import { toggle } from "../hub/ui";
+import { toggle } from "./parts";
 import { MOODS, THEMES, wallpaperPrefs, type Theme, type WallpaperPrefs } from "../sky/prefs";
 import { sceneSpec } from "../sky/scenes";
 import { placeFor, sunTimes } from "../sky/sun";
@@ -138,9 +138,9 @@ function mainSection(
   const unsupported = () => h("span", { class: "tag", text: t("Not on this desktop") });
 
   const desktop = toggle(p.desktop && sup.desktop, (v) => change((x) => (x.desktop = v)));
-  (desktop as HTMLButtonElement).disabled = !sup.desktop;
+  desktop.disabled = !sup.desktop;
   const lock = toggle(p.lockScreen && sup.lockScreen, (v) => change((x) => (x.lockScreen = v)));
-  (lock as HTMLButtonElement).disabled = !sup.lockScreen;
+  lock.disabled = !sup.lockScreen;
 
   // Ciel's sky, or the screensaver's flip clock (views/flipclock-picture.ts).
   const lockStyle = h("select", {}) as HTMLSelectElement;
@@ -199,8 +199,8 @@ function mainSection(
         x.desktop = false;
         x.lockScreen = false;
       });
-      (desktop as HTMLButtonElement).classList.remove("on");
-      (lock as HTMLButtonElement).classList.remove("on");
+      desktop.set(false);
+      lock.set(false);
       await Bridge.wallpaperRestore();
       say(t("Your previous wallpaper is back."));
     },
@@ -244,8 +244,8 @@ function locationSection(prefs: () => WallpaperPrefs, change: (edit: (p: Wallpap
   );
   mode.value = manual ? "manual" : "auto";
   const guess = placeFor(null, null);
-  const lat = h("input", { type: "number", min: "-90", max: "90", step: "0.01", style: "width:96px" }) as HTMLInputElement;
-  const lon = h("input", { type: "number", min: "-180", max: "180", step: "0.01", style: "width:96px" }) as HTMLInputElement;
+  const lat = h("input", { "aria-label": t("Latitude"), type: "number", min: "-90", max: "90", step: "0.01", style: "width:96px" }) as HTMLInputElement;
+  const lon = h("input", { "aria-label": t("Longitude"), type: "number", min: "-180", max: "180", step: "0.01", style: "width:96px" }) as HTMLInputElement;
   lat.value = String(p.lat ?? guess.lat);
   lon.value = String(p.lon ?? guess.lon);
   const coords = h("div", { class: "row" },

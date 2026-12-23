@@ -15,32 +15,37 @@ export function renderDiff(text: string): HTMLElement {
   return box;
 }
 
-export function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
-  const el = h("button", { class: on ? "switch on" : "switch", "aria-pressed": String(on) });
+export function toggle(on: boolean, onChange: (v: boolean) => void) {
+  const el = h("button", { class: "switch" });
+  const set = (value: boolean) => {
+    el.classList.toggle("on", value);
+    el.setAttribute("aria-pressed", String(value));
+  };
+  set(on);
   el.addEventListener("click", () => {
     const next = !el.classList.contains("on");
-    el.classList.toggle("on", next);
-    el.setAttribute("aria-pressed", String(next));
+    set(next);
     onChange(next);
   });
-  return el;
+  return Object.assign(el, { set });
 }
 
 let nextId = 0;
 
-/** A row's caption labels its single field. Leave multi-control rows and
- * explicit accessible names alone. */
+/** Link the caption only when exactly one control still needs a name. */
 export function linkLabels(root: HTMLElement) {
   for (const row of root.querySelectorAll(".row")) {
     const children = [...row.children];
     const labels = children.filter(el => el.tagName === "LABEL") as HTMLLabelElement[];
     const [label] = labels;
     if (labels.length !== 1 || label.htmlFor || label.control || !label.textContent?.trim()) continue;
-    const fields = children.filter(el => el.tagName === "SELECT"
-      || (el.tagName === "INPUT" && el.getAttribute("type") !== "hidden")
-      || (el.tagName === "BUTTON" && el.classList.contains("switch")));
+    const fields = children.filter(el => {
+      if (el.getAttribute("aria-label") !== null || el.getAttribute("aria-labelledby") !== null) return false;
+      return el.tagName === "SELECT" || (el.tagName === "INPUT" && el.getAttribute("type") !== "hidden")
+        || (el.tagName === "BUTTON" && el.classList.contains("switch"));
+    });
+    if (fields.length !== 1) continue;
     const [field] = fields;
-    if (fields.length !== 1 || field.getAttribute("aria-label") !== null || field.getAttribute("aria-labelledby") !== null) continue;
     field.id ||= "preference-" + ++nextId;
     label.htmlFor = field.id;
   }
