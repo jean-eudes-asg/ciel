@@ -7,6 +7,15 @@ import { State } from "../core/state";
 import type { ClipState, Controls, LauncherApp, ShelfFile, TimerItem, ToolId, Weather } from "../core/tools";
 import { DEFAULT_TOOL_PREFS, type ToolPrefs } from "../core/tools";
 
+/** A multi-file drop produces one event per completed copy in both windows. */
+export function onShelfChanged(refresh: () => void) {
+  let timer = 0;
+  return onEvent("shelf-changed", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(refresh, 100);
+  });
+}
+
 class ToolStore {
   clip: ClipState = { on: false, watching: false, items: [] };
   shelf: ShelfFile[] = [];
@@ -52,9 +61,9 @@ class ToolStore {
   start() {
     if (this.started) return;
     this.started = true;
-    void onEvent("shelf-changed", () => {
-      if (this.tab === "shelf" && State.view === "tools") void this.refreshShelf();
-    });
+    // Today also shows the latest file, even before the first visit to Shelf.
+    void onShelfChanged(() => void this.refreshShelf());
+    void this.refreshShelf();
     void onEvent<ClipState>("clipboard", (s) => {
       this.reads.clip++;
       this.clip = s;

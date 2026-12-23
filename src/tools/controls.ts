@@ -20,7 +20,7 @@ import { Tools } from "./store";
 import { buildBluetooth } from "./bluetooth";
 import { buildStatusbar } from "./statusbar";
 import { dueText } from "./timers";
-import { throttle, toolSlider } from "./ui";
+import { toolSlider } from "./ui";
 import type { ToolPanel } from "./view";
 
 interface Tile {
@@ -35,6 +35,7 @@ function tile(icon: string, label: Msg, onClick: () => void, more?: () => void):
   const name = h("span", { class: "ctl-label", text: label });
   // A div: the arrow inside is a button of its own.
   const el = h("div", { class: "ctl-tile", role: "button", tabindex: "0", onclick: onClick, onkeydown: (e: Event) => {
+    if (e.target !== e.currentTarget || (e as KeyboardEvent).repeat) return;
     if ((e as KeyboardEvent).key === "Enter" || (e as KeyboardEvent).key === " ") {
       e.preventDefault();
       onClick();
@@ -80,7 +81,11 @@ export function buildControls(actions: ViewActions): ToolPanel {
       State.notify();
     }
   };
-  const set = (what: string, value: number) => void Bridge.controlSet(what, value).then(apply);
+  const set = (what: string, value: number) => Bridge.controlSet(what, value).then(apply);
+  const adjust = (key: "volume" | "brightness") => async (value: number) => {
+    await set(key, value);
+    return Tools.controls?.[key] ?? null;
+  };
   const choose = (what: string, id: string) => void Bridge.controlChoose(what, id).then(apply);
   const system = (what: string) => {
     actions.blip();
@@ -119,14 +124,14 @@ export function buildControls(actions: ViewActions): ToolPanel {
     actions.blip();
     set("muted", Tools.controls?.muted ? 0 : 1);
   } });
-  const volume = toolSlider(throttle(60, (v: number) => set("volume", v)));
+  const volume = toolSlider(tl("Volume"), 60, adjust("volume"));
   const volumeValue = h("span", { class: "ctl-value" });
   const outputButton = h("button", { class: "ctl-round", title: tl("Sound output"), onclick: () => open("output") },
     svg(ICONS.chevronRight, 11, { stroke: 2.2 }));
   const volumeRow = h("div", { class: "ctl-slider-row" }, h("div", { class: "ctl-pill" }, volume.el, volumeIcon, volumeValue), outputButton);
   // Brightness: DDC/CI is slow, so fewer steps while dragging.
   const brightIcon = h("span", { class: "ctl-knob static" }, svg(ICONS.sun, 14, { stroke: 2 }));
-  const brightness = toolSlider(throttle(300, (v: number) => set("brightness", v)), (v: number) => set("brightness", v));
+  const brightness = toolSlider(tl("Brightness"), 300, adjust("brightness"));
   const brightValue = h("span", { class: "ctl-value" });
   const brightRow = h("div", { class: "ctl-slider-row" }, h("div", { class: "ctl-pill" }, brightness.el, brightIcon, brightValue));
 

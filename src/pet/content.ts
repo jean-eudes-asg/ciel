@@ -4,7 +4,8 @@ import { HOST_OS } from "../core/pills";
 import type { Settings } from "../core/state";
 import type { ClipState, ShelfFile } from "../core/tools";
 import { language, onLanguageChange, resolveLanguage, setLanguage, systemLanguages, t, tl } from "../i18n/i18n";
-import { fileUri } from "../tools/shelf";
+import { fileUri, ShelfPreviews } from "../tools/shelf";
+import { onShelfChanged } from "../tools/store";
 import { size } from "../tools/ui";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -32,6 +33,7 @@ export class Content {
   private copiedAt = 0;
   private music = new Music();
   private clipboard = h("div", { class: "scroll" });
+  private previews = new ShelfPreviews();
   private shelf = h("div", { class: "scroll" });
   private pages = { agents: this.agents.el, music: this.music.el, clipboard: this.clipboard, shelf: this.shelf };
   private buttons = h("nav");
@@ -114,7 +116,7 @@ export class Content {
       ++this.clipRead;
       this.clips(state);
     });
-    await onEvent("shelf-changed", () => {
+    await onShelfChanged(() => {
       if (this.showing("shelf")) this.read();
     });
     await onDragDrop((e) => {
@@ -228,6 +230,7 @@ export class Content {
     const shelf = ++this.shelfRead;
     // Remove clipboard text, previews and tooltips from the DOM on close.
     this.clipboard.replaceChildren();
+    this.previews.reset();
     this.shelf.replaceChildren();
     if (this.showing("clipboard")) {
       if (!this.clipEnabled) this.clips(null);
@@ -246,9 +249,9 @@ export class Content {
     }
     list.replaceChildren(...state.items.map((item) => {
       const text = item.kind === "image" ? t("Picture · {width}×{height}", { width: item.width, height: item.height }) : item.text;
-      const row = h("button", { class: "clip", title: text, draggable: item.text ? "true" : "false" },
+      const row = h("button", { class: "clip", title: item.previewOnly ? t("Not available") : text, disabled: item.previewOnly, draggable: item.text ? "true" : "false" },
         item.thumb ? h("img", { src: item.thumb, alt: "", draggable: "false" }) : svg(ICONS.clipboard, 17, { stroke: 1.7 }),
-        h("span", { text }), item.pinned && h("i", { title: tl("Pinned") }, svg(ICONS.pin, 15, { stroke: 1.7 })));
+        h("span", { text: item.previewOnly ? t("Not available") : text }), item.pinned && h("i", { title: tl("Pinned") }, svg(ICONS.pin, 15, { stroke: 1.7 })));
       row.ondragstart = (e) => {
         if (!e.dataTransfer) return;
         this.dragging = true;
@@ -256,8 +259,13 @@ export class Content {
         e.dataTransfer.setData("text/plain", item.text);
       };
       row.ondragend = () => { this.dragging = false; };
-      row.onclick = (e) => {
-        void Bridge.clipboardUse(item.id, false);
+      row.onclick = async (e) => {
+        const result = await Bridge.clipboardUse(item.id, false);
+        if (!row.isConnected || !this.showing("clipboard")) return;
+        if (result !== "copied") {
+          row.title = t("Not available");
+          return;
+        }
         if (this.view.reduced.matches) return;
         const rect = this.view.content.getBoundingClientRect();
         const ripple = h("i", { class: "ripple" });
@@ -278,7 +286,7 @@ export class Content {
     }
     this.shelf.replaceChildren(...files.map((file) => {
       const row = h("div", { class: "file", draggable: "true", title: file.name },
-        file.preview ? h("img", { src: file.preview, alt: "", draggable: "false" }) : svg(ICONS.doc, 22),
+        this.previews.art(file, svg(ICONS.doc, 22)),
         h("div", { class: "truncate" }, h("b", { class: "truncate", text: file.name }), h("small", { text: size(file.size, language()) })),
         h("button", { class: "round", title: tl("Open"), "aria-label": tl("Open"), onclick: () => void Bridge.shelfOpen(file.path) },
           svg(ICONS.arrowUpRight, 18)),

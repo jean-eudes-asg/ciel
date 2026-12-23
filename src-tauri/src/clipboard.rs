@@ -52,6 +52,9 @@ pub struct Clip {
     /// A picture's thumbnail, as a data URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// The original picture has aged out of the in-memory image cache.
+    #[serde(default)]
+    pub preview_only: bool,
     #[serde(default)]
     pub width: u32,
     #[serde(default)]
@@ -80,7 +83,10 @@ pub struct ClipState {
     pub items: Vec<Clip>,
 }
 
+#[derive(Default)]
 struct History {
+    // Discard a capture still being encoded when history was cleared or disabled.
+    generation: u64,
     on: bool,
     watching: bool,
     items: Vec<Clip>,
@@ -90,7 +96,7 @@ struct History {
 }
 
 static HISTORY: LazyLock<Mutex<History>> = LazyLock::new(|| {
-    Mutex::new(History { on: false, watching: false, items: Vec::new(), images: HashMap::new(), pins_loaded: false })
+    Mutex::new(History::default())
 });
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -177,9 +183,11 @@ fn png(width: u32, height: u32, rgba: Vec<u8>) -> Option<(Vec<u8>, String)> {
 
 /// The clipboard changed: what is on it now joins the history.
 fn changed() {
-    if !HISTORY.lock().unwrap().on {
-        return;
-    }
+    let generation = {
+        let h = HISTORY.lock().unwrap();
+        if !h.on { return; }
+        h.generation
+    };
     if platform::private_content() {
         return;
     }
@@ -191,6 +199,7 @@ fn changed() {
         kind: Kind::Text,
         text: String::new(),
         thumb: None,
+        preview_only: false,
         width: 0,
         height: 0,
         at,
@@ -224,31 +233,32 @@ fn changed() {
             full_png = Some(full);
         }
     }
-    let expires = item.expires;
-    {
-        let mut h = HISTORY.lock().unwrap();
-        // The same again (copied twice, or copied back from here): it moves to the top.
-        if let Some(i) = h.items.iter().position(|c| c.hash == item.hash && c.kind == item.kind) {
-            let mut old = h.items.remove(i);
-            old.at = at;
-            if !item.app.is_empty() {
-                old.app = item.app.clone();
-            }
-            h.items.insert(0, old);
-        } else {
-            item.id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            if let Some(full) = full_png {
-                h.images.insert(item.id, full);
-            }
-            let id = item.id;
-            h.items.insert(0, item);
-            trim(&mut h);
-            if expires.is_some() {
-                forget_later(id);
-            }
-        }
-    }
+    let mut h = HISTORY.lock().unwrap();
+    if !h.on || h.generation != generation { return; }
+    let expiry = remember(&mut h, item, full_png);
+    drop(h);
+    if let Some(id) = expiry { forget_later(id); }
     emit();
+}
+
+/// Return the id of a new one-time code that needs an expiry timer.
+fn remember(h: &mut History, mut item: Clip, full_png: Option<Vec<u8>>) -> Option<u64> {
+    let mut expiry = None;
+    if let Some(i) = h.items.iter().position(|c| c.hash == item.hash && c.kind == item.kind) {
+        let old = h.items.remove(i);
+        item.id = old.id;
+        item.pinned = old.pinned;
+        item.expires = old.expires;
+        if item.app.is_empty() { item.app = old.app; }
+    } else {
+        item.id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        if item.expires.is_some() { expiry = Some(item.id); }
+    }
+    // A repeated image may now be just a thumbnail. Keep the new original.
+    if let Some(full) = full_png { h.images.insert(item.id, full); }
+    h.items.insert(0, item);
+    trim(h);
+    expiry
 }
 
 /// Keeps MAX_ITEMS (pins aside) and MAX_IMAGES full pictures.
@@ -270,9 +280,9 @@ fn trim(h: &mut History) {
     for id in dropped {
         h.images.remove(&id);
     }
-    let pictures: Vec<u64> = h.items.iter().filter(|c| c.kind == Kind::Image && !c.pinned).map(|c| c.id).collect();
-    for id in pictures.into_iter().skip(MAX_IMAGES) {
-        h.images.remove(&id);
+    for item in h.items.iter_mut().filter(|c| c.kind == Kind::Image && !c.pinned).skip(MAX_IMAGES) {
+        h.images.remove(&item.id);
+        item.preview_only = true;
     }
 }
 
@@ -293,7 +303,7 @@ fn forget_later(id: u64) {
 
 fn state() -> ClipState {
     let h = HISTORY.lock().unwrap();
-    ClipState { on: h.on, watching: h.watching, items: h.items.clone() }
+    ClipState { on: h.on, watching: h.watching, items: if h.on { h.items.clone() } else { Vec::new() } }
 }
 
 fn emit() {
@@ -381,6 +391,7 @@ pub fn sync(app: &AppHandle, on: bool) {
     let changed_state = {
         let mut h = HISTORY.lock().unwrap();
         let was = h.on;
+        if was != on { h.generation += 1; }
         h.on = on;
         if on {
             load_pins(&mut h);
@@ -419,13 +430,18 @@ fn with_board<T>(f: impl FnOnce(&mut arboard::Clipboard) -> T) -> Option<T> {
     slot.as_mut().map(f)
 }
 
+/// On X11 the owner has to stay alive until the destination asks for the files.
+pub fn copy_files(paths: &[PathBuf]) -> bool {
+    !paths.is_empty() && with_board(|b| b.set().file_list(paths).is_ok()).unwrap_or(false)
+}
+
 /// Puts `item` back on the clipboard.
 fn copy_back(item: &Clip, image: Option<&Vec<u8>>) -> bool {
     match item.kind {
         Kind::Text => with_board(|b| b.set_text(item.text.clone()).is_ok()).unwrap_or(false),
         Kind::Files => {
             let paths: Vec<PathBuf> = item.text.lines().map(PathBuf::from).collect();
-            with_board(|b| b.set().file_list(&paths).is_ok()).unwrap_or(false)
+            copy_files(&paths)
         }
         Kind::Image => {
             let Some(bytes) = image else { return false };
@@ -463,25 +479,41 @@ fn hand_back(app: &AppHandle) {
     }
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardResult {
+    Failed,
+    Copied,
+    Pasted,
+}
+
+fn finish_copy(copied: bool, paste: bool, send: impl FnOnce() -> bool) -> ClipboardResult {
+    if !copied { ClipboardResult::Failed }
+    else if paste && send() { ClipboardResult::Pasted }
+    else { ClipboardResult::Copied }
+}
+
 /// Copies an item back, and pastes it in the app in front with `paste`.
 #[tauri::command]
-pub async fn clipboard_use(app: AppHandle, id: u64, paste: bool) -> bool {
+pub async fn clipboard_use(app: AppHandle, id: u64, paste: bool) -> ClipboardResult {
     let found = {
         let h = HISTORY.lock().unwrap();
-        h.items.iter().find(|c| c.id == id).cloned().map(|c| {
+        if !h.on { return ClipboardResult::Failed; }
+        let now = now_ms();
+        h.items.iter().find(|c| c.id == id && !c.preview_only && c.expires.is_none_or(|at| at > now)).cloned().map(|c| {
             let image = h.images.get(&c.id).cloned();
             (c, image)
         })
     };
-    let Some((item, image)) = found else { return false };
+    let Some((item, image)) = found else { return ClipboardResult::Failed };
     tauri::async_runtime::spawn_blocking(move || {
         if paste {
             hand_back(&app);
         }
-        copy_back(&item, image.as_ref()) && (!paste || paste_now())
+        finish_copy(copy_back(&item, image.as_ref()), paste, paste_now)
     })
     .await
-    .unwrap_or(false)
+    .unwrap_or(ClipboardResult::Failed)
 }
 
 /// `text` on the clipboard: an answer of the answer key's (notify.rs), or
@@ -492,18 +524,18 @@ pub fn copy_text(text: &str) -> bool {
 
 /// Copies `text` (an item turned into something else: plain, cleaned, upper case…).
 #[tauri::command]
-pub async fn clipboard_put(app: AppHandle, text: String, paste: bool) -> bool {
+pub async fn clipboard_put(app: AppHandle, text: String, paste: bool) -> ClipboardResult {
     if text.is_empty() {
-        return false;
+        return ClipboardResult::Failed;
     }
     tauri::async_runtime::spawn_blocking(move || {
         if paste {
             hand_back(&app);
         }
-        copy_text(&text) && (!paste || paste_now())
+        finish_copy(copy_text(&text), paste, paste_now)
     })
     .await
-    .unwrap_or(false)
+    .unwrap_or(ClipboardResult::Failed)
 }
 
 #[tauri::command]
@@ -511,6 +543,7 @@ pub fn clipboard_pin(id: u64, pinned: bool) -> bool {
     let found = {
         let mut h = HISTORY.lock().unwrap();
         let Some(item) = h.items.iter_mut().find(|c| c.id == id) else { return false };
+        if pinned && item.preview_only { return false; }
         item.pinned = pinned;
         item.expires = None;
         if !pinned {
@@ -545,6 +578,7 @@ pub fn clipboard_remove(id: u64) -> bool {
 pub fn clipboard_clear() {
     {
         let mut h = HISTORY.lock().unwrap();
+        h.generation += 1;
         h.items.retain(|c| c.pinned);
         let ids: Vec<u64> = h.items.iter().map(|c| c.id).collect();
         h.images.retain(|id, _| ids.contains(id));
@@ -973,6 +1007,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_repeated_picture_is_copyable_again_after_its_original_aged_out() {
+        let mut h = History::default();
+        let picture = |hash| Clip {
+            id: 0, kind: Kind::Image, text: String::new(), thumb: Some("thumb".into()),
+            preview_only: false, width: 1, height: 1, at: 0.0, pinned: false,
+            app: String::new(), expires: None, hash,
+        };
+        for hash in 0..=MAX_IMAGES as u64 {
+            remember(&mut h, picture(hash), Some(vec![1]));
+        }
+        let first = h.items.last().unwrap().id;
+        assert!(h.items.last().unwrap().preview_only);
+        assert!(!h.images.contains_key(&first));
+        remember(&mut h, picture(0), Some(vec![2]));
+        assert_eq!(h.items.len(), MAX_IMAGES + 1);
+        assert_eq!(h.items[0].id, first);
+        assert!(!h.items[0].preview_only);
+        assert_eq!(h.images[&first], vec![2]);
+        assert_eq!(h.images.len(), MAX_IMAGES);
+        assert!(h.items.last().unwrap().preview_only);
+    }
+
+    #[test]
+    fn clipboard_reports_copy_and_paste_separately() {
+        assert_eq!(finish_copy(false, true, || panic!("nothing to paste")), ClipboardResult::Failed);
+        assert_eq!(finish_copy(true, false, || panic!("copy only")), ClipboardResult::Copied);
+        assert_eq!(finish_copy(true, true, || false), ClipboardResult::Copied);
+        assert_eq!(finish_copy(true, true, || true), ClipboardResult::Pasted);
+    }
+
+    #[test]
     fn one_time_codes_are_four_to_eight_digits() {
         for code in ["1234", "123456", "123 456", "123-456", "12345678", " 482910 "] {
             assert!(is_one_time_code(code), "{code}");
@@ -1001,13 +1066,14 @@ mod tests {
 
     #[test]
     fn the_history_keeps_its_size_and_its_pins() {
-        let mut h = History { on: true, watching: true, items: Vec::new(), images: HashMap::new(), pins_loaded: true };
+        let mut h = History { on: true, watching: true, pins_loaded: true, ..History::default() };
         for i in 0..(MAX_ITEMS as u64 + 10) {
             h.items.push(Clip {
                 id: i,
                 kind: Kind::Text,
                 text: i.to_string(),
                 thumb: None,
+                preview_only: false,
                 width: 0,
                 height: 0,
                 at: 0.0,

@@ -86,26 +86,8 @@ pub fn ingest(source: &str) -> Result<DroppedFile, String> {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "file".into());
 
-    let mut dest = dir.join(&name);
-    if dest.exists() {
-        let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let ext = src.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
-        for i in 2..1000 {
-            let candidate = dir.join(format!("{stem} ({i}){ext}"));
-            if !candidate.exists() {
-                dest = candidate;
-                break;
-            }
-        }
-    }
-
-    std::fs::copy(src, &dest).map_err(|e| crate::i18n::tf("Cannot copy: {error}", &[("error", &e.to_string())]))?;
-    // CopyFileEx carries the source's timestamps across, so a file last edited
-    // three years ago would arrive already older than the sweep window and be
-    // deleted on the spot. The inbox ages from when *we* copied it.
-    if let Ok(file) = std::fs::File::options().write(true).open(&dest) {
-        let _ = file.set_modified(SystemTime::now());
-    }
+    let dest = copy_into(src, &dir, &name)
+        .map_err(|e| crate::i18n::tf("Cannot copy: {error}", &[("error", &e.to_string())]))?;
     sweep(&dir);
 
     Ok(DroppedFile {
@@ -113,6 +95,30 @@ pub fn ingest(source: &str) -> Result<DroppedFile, String> {
         path: dest.to_string_lossy().to_string(),
         size: meta.len(),
     })
+}
+
+/// Stage beside the inbox so a refresh never sees a partial copy. Two drops
+/// can finish at once, so claim a free name when publishing the finished file.
+fn copy_into(src: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let mut staged = tempfile::NamedTempFile::new_in(dir.parent().unwrap_or(dir))?;
+    std::fs::copy(src, staged.path())?;
+    // Windows copies the source timestamp. Age the file from the drop instead.
+    staged.as_file().set_modified(SystemTime::now())?;
+
+    let stem = src.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = src.extension().map(|ext| format!(".{}", ext.to_string_lossy())).unwrap_or_default();
+    let mut i = 1;
+    loop {
+        let dest = if i == 1 { dir.join(name) } else { dir.join(format!("{stem} ({i}){ext}")) };
+        match staged.persist_noclobber(&dest) {
+            Ok(_) => return Ok(dest),
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                staged = e.file;
+                i += 1;
+            }
+            Err(e) => return Err(e.error),
+        }
+    }
 }
 
 /// Drops anything copied here more than a week ago. `ingest` stamps every copy
@@ -133,6 +139,25 @@ fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_drops_with_the_same_name_keep_both_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let inbox = tmp.path().join("inbox");
+        std::fs::create_dir(&inbox).unwrap();
+        let source = tmp.path().join("note.txt");
+        std::fs::write(&source, b"contents").unwrap();
+        let copy = || copy_into(&source, &inbox, "note.txt").unwrap();
+        let (first, second) = std::thread::scope(|s| {
+            let one = s.spawn(copy);
+            let two = s.spawn(copy);
+            (one.join().unwrap(), two.join().unwrap())
+        });
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(first).unwrap(), b"contents");
+        assert_eq!(std::fs::read(second).unwrap(), b"contents");
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
+    }
 
     #[test]
     fn ingest_copies_and_never_overwrites() {

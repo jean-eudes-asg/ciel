@@ -27,8 +27,7 @@ pub struct ShelfFile {
     pub size: u64,
     /// Unix ms: when it was dropped.
     pub at: f64,
-    /// A picture's preview, as a data URL.
-    pub preview: Option<String>,
+    pub previewable: bool,
 }
 
 fn mime_of(name: &str) -> Option<&'static str> {
@@ -52,10 +51,13 @@ fn in_inbox(path: &str) -> Option<PathBuf> {
 }
 
 /// What the shelf holds, newest first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn shelf_list() -> Vec<ShelfFile> {
-    use base64::Engine;
-    let Ok(entries) = std::fs::read_dir(inbox_dir()) else { return Vec::new() };
+    list_in(&inbox_dir())
+}
+
+fn list_in(dir: &Path) -> Vec<ShelfFile> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<ShelfFile> = entries
         .flatten()
         .filter_map(|e| {
@@ -65,15 +67,49 @@ pub fn shelf_list() -> Vec<ShelfFile> {
             }
             let name = e.file_name().to_string_lossy().to_string();
             let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0;
-            let preview = mime_of(&name).filter(|_| meta.len() <= PREVIEW_LIMIT).and_then(|mime| {
-                let bytes = std::fs::read(e.path()).ok()?;
-                Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
-            });
-            Some(ShelfFile { name, path: e.path().to_string_lossy().to_string(), size: meta.len(), at, preview })
+            let previewable = meta.len() <= PREVIEW_LIMIT && mime_of(&name).is_some();
+            Some(ShelfFile { name, path: e.path().to_string_lossy().to_string(), size: meta.len(), at, previewable })
         })
         .collect();
-    out.sort_by(|a, b| b.at.total_cmp(&a.at));
+    out.sort_by(|a, b| b.at.total_cmp(&a.at).then_with(|| a.path.cmp(&b.path)));
     out
+}
+
+/// Only visible tiles ask for pixels. Recheck the path and size at read time.
+#[tauri::command(async)]
+pub fn shelf_preview(path: String) -> Option<String> {
+    preview(&in_inbox(&path)?)
+}
+
+fn preview(path: &Path) -> Option<String> {
+    use base64::Engine;
+    use std::io::Read;
+    let mime = mime_of(path.file_name()?.to_str()?)?;
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > PREVIEW_LIMIT { return None; }
+    let mut bytes = Vec::new();
+    file.take(PREVIEW_LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > PREVIEW_LIMIT { return None; }
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+#[test]
+fn only_eligible_images_can_be_previewed_and_only_on_demand() {
+    let dir = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("test.png");
+    let text = dir.path().join("test.txt");
+    std::fs::write(&picture, b"pic").unwrap();
+    std::fs::write(&text, b"hello").unwrap();
+    let rows = list_in(dir.path());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.iter().filter(|r| r.previewable).count(), 1);
+    assert!(!serde_json::to_string(&rows).unwrap().contains("data:image"));
+    assert_eq!(preview(&picture).as_deref(), Some("data:image/png;base64,cGlj"));
+    assert!(preview(&text).is_none());
+    assert!(shelf_preview(picture.to_string_lossy().to_string()).is_none());
+    std::fs::File::create(&picture).unwrap().set_len(PREVIEW_LIMIT + 1).unwrap();
+    assert!(preview(&picture).is_none());
+    assert!(list_in(dir.path()).iter().all(|row| !row.previewable));
 }
 
 #[tauri::command]
@@ -101,11 +137,8 @@ pub fn shelf_reveal(path: String) -> bool {
 /// The files on the clipboard, to paste in a folder or a mail.
 #[tauri::command]
 pub fn shelf_copy(paths: Vec<String>) -> bool {
-    let files: Vec<PathBuf> = paths.iter().filter_map(|p| in_inbox(p)).collect();
-    if files.is_empty() {
-        return false;
-    }
-    arboard::Clipboard::new().and_then(|mut b| b.set().file_list(&files)).is_ok()
+    let files: Option<Vec<PathBuf>> = paths.iter().map(|p| in_inbox(p)).collect();
+    files.is_some_and(|files| crate::clipboard::copy_files(&files))
 }
 
 /// Drags the files out of the calling window, while the button that started it is down.

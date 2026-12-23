@@ -30,20 +30,55 @@ export function fileUri(path: string): string {
   return `file://${abs.split("/").map((s) => encodeURIComponent(s).replace(/%3A/gi, ":")).join("/")}`;
 }
 
+/** The island and the pet share the same list, but only need pixels in view. */
+export class ShelfPreviews {
+  private observer?: IntersectionObserver;
+  private paths = new WeakMap<Element, string>();
+
+  art(file: ShelfFile, fallback: Element): Element {
+    if (file.preview) return h("img", { class: "shelf-art", src: file.preview, alt: "", draggable: "false" });
+    if (!file.previewable) return fallback;
+    this.observer ??= new IntersectionObserver((entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        observer.unobserve(target);
+        const path = this.paths.get(target);
+        if (!path) continue;
+        void Bridge.shelfPreview(path).then((src) => {
+          if (!src || !target.isConnected) return;
+          const img = h("img", { class: "shelf-art", alt: "", draggable: "false" });
+          img.onload = () => target.replaceWith(img);
+          img.src = src;
+        });
+      }
+    });
+    this.paths.set(fallback, file.path);
+    this.observer.observe(fallback);
+    return fallback;
+  }
+
+  reset() {
+    this.observer?.disconnect();
+  }
+}
+
 export function buildShelf(actions: ViewActions): ToolPanel {
+  const previews = new ShelfPreviews();
   const picked = new Set<string>();
   const count = h("span", { class: "tool-count" });
-  const copyAll = h("button", { class: "tool-link", text: tl("Copy"), onclick: () => copy(selection()) });
-  const removeAll = h("button", { class: "tool-link", text: tl("Remove"), onclick: () => remove(selection()) });
+  const copyAll = h("button", { class: "tool-link", text: tl("Copy"), onclick: () => copy(picked.size ? selection() : Tools.shelf.map(f => f.path)) });
+  const removePicked = h("button", { class: "tool-link", text: tl("Remove"), onclick: () => remove(selection()) });
+  const removeAll = h("button", { class: "tool-link", text: tl("Remove all"), onclick: confirmRemoval });
+  const confirm = h("div", { class: "tool-row shelf-confirm", role: "group" });
   const head = h("div", { class: "tool-row shelf-head" },
-    h("span", { class: "tool-label", text: tl("Shelf") }), count, h("div", { class: "grow" }), copyAll, removeAll);
+    h("span", { class: "tool-label", text: tl("Shelf") }), count, h("div", { class: "grow" }), copyAll, removePicked, removeAll);
   const grid = h("div", { class: "shelf-grid" });
   const empty = h("div", { class: "tool-intro small" },
     h("div", { class: "shelf-drop-art" }, svg(ICONS.shelf, 26, { stroke: 1.6 })),
     h("div", { class: "tool-intro-text", text: tl("Drop files on Ciel: they wait here for a week, to ask him about or drag into any app.") }),
   );
-  const toast = h("div", { class: "tool-toast" });
-  const el = h("div", { class: "tool tool-shelf" }, head, grid, empty, toast);
+  const toast = h("div", { class: "tool-toast", role: "status" });
+  const el = h("div", { class: "tool tool-shelf" }, head, confirm, grid, empty, toast);
 
   let toastTimer = 0;
   function flash(msg: string) {
@@ -53,22 +88,43 @@ export function buildShelf(actions: ViewActions): ToolPanel {
     toastTimer = window.setTimeout(() => toast.classList.remove("on"), 1300);
   }
 
-  /** The picked files, or all of them when none is picked. */
-  function selection(): string[] {
-    const paths = Tools.shelf.map((f) => f.path);
-    const chosen = paths.filter((p) => picked.has(p));
-    return chosen.length ? chosen : paths;
+  function selection() {
+    return Tools.shelf.map(f => f.path).filter(path => picked.has(path));
+  }
+
+  function confirmRemoval() {
+    const paths = Tools.shelf.map(f => f.path);
+    const cancel = h("button", { class: "tool-link", text: t("Cancel"), onclick: () => {
+      confirm.replaceChildren();
+      removeAll.focus();
+    } });
+    confirm.replaceChildren(
+      h("span", { class: "tool-label grow", text: t("Empty the Shelf? ({count})", { count: paths.length }) }),
+      cancel,
+      h("button", { class: "tool-link", text: t("Remove all"), onclick: () => remove(paths) }),
+    );
+    cancel.focus();
   }
 
   function copy(paths: string[]) {
     actions.blip();
-    void Bridge.shelfCopy(paths).then((ok) => ok && flash(tn("File copied", "{count} files copied", paths.length)));
+    void Bridge.shelfCopy(paths).then((ok) => flash(ok ? tn("File copied", "{count} files copied", paths.length) : t("Not available")));
   }
 
-  function remove(paths: string[]) {
+  let removing = false;
+  async function remove(paths: string[]) {
+    if (removing || !paths.length) return;
     actions.blip();
-    for (const p of paths) picked.delete(p);
-    void Bridge.shelfRemove(paths).then(() => Tools.refreshShelf());
+    removing = true;
+    updateCount();
+    try {
+      const removed = await Bridge.shelfRemove(paths);
+      if (removed !== paths.length) flash(t("Not available"));
+      await Tools.refreshShelf();
+    } finally {
+      removing = false;
+      updateCount();
+    }
   }
 
   /** The chat, with this file to talk about (as right after its drop). */
@@ -82,70 +138,125 @@ export function buildShelf(actions: ViewActions): ToolPanel {
     actions.setView("prompt");
   }
 
+  let dragTimer = 0;
+  function finishDrag() {
+    window.clearTimeout(dragTimer);
+    Tools.draggingOut = false;
+  }
+
   function startDrag(e: DragEvent, file: ShelfFile) {
     const paths = picked.has(file.path) ? selection() : [file.path];
+    const dt = e.dataTransfer;
+    if (HOST_OS !== "windows" && !dt) return;
+    window.clearTimeout(dragTimer);
     Tools.draggingOut = true;
-    window.setTimeout(() => (Tools.draggingOut = false), 30_000);
+    dragTimer = window.setTimeout(finishDrag, 30_000);
     if (HOST_OS === "windows") {
       // Windows' own drag carries real files; the page's would carry a link.
       e.preventDefault();
-      void Bridge.shelfDrag(paths).finally(() => (Tools.draggingOut = false));
+      void Bridge.shelfDrag(paths).finally(finishDrag);
       return;
     }
-    const dt = e.dataTransfer;
-    if (!dt) return;
-    dt.effectAllowed = "copy";
-    dt.setData("text/uri-list", paths.map(fileUri).join("\r\n"));
-    dt.setData("text/plain", paths.join("\n"));
+    if (dt) {
+      dt.effectAllowed = "copy";
+      dt.setData("text/uri-list", paths.map(fileUri).join("\r\n"));
+      dt.setData("text/plain", paths.join("\n"));
+    }
+  }
+
+  function updateCount() {
+    const total = Tools.shelf.length;
+    count.textContent = picked.size ? t("{picked} of {count}", { picked: picked.size, count: total }) : String(total);
+    copyAll.textContent = picked.size ? t("Copy") : t("Copy all");
+    removePicked.disabled = removing || !picked.size;
+    removeAll.disabled = removing;
+    confirm.replaceChildren();
   }
 
   function tile(file: ShelfFile): HTMLElement {
-    const art = file.preview
-      ? h("img", { class: "shelf-art", src: file.preview, alt: "", draggable: "false" })
-      : h("div", { class: "shelf-art doc" }, svg(ICONS.doc, 18), h("b", { text: ext(file.name) }));
+    const art = previews.art(file, h("div", { class: "shelf-art doc" }, svg(ICONS.doc, 18), h("b", { text: ext(file.name) })));
     const actionsRow = h("div", { class: "shelf-actions" },
       roundButton(ICONS.bubble, tl("Ask a question about it"), () => ask(file), 0),
       roundButton(ICONS.folder, tl("Show in folder"), () => void Bridge.shelfReveal(file.path)),
       roundButton(ICONS.copy, tl("Copy"), () => copy([file.path]), 0),
-      roundButton(ICONS.trash, tl("Remove"), () => remove([file.path])),
+      roundButton(ICONS.trash, tl("Remove"), () => void remove([file.path])),
     );
-    const el = h("div", {
-      class: picked.has(file.path) ? "shelf-tile picked" : "shelf-tile",
-      draggable: "true",
-      title: `${file.name}\n${size(file.size, language())} · ${ago(file.at, language())}\n${t("Drag it into any app")}`,
-      onclick: () => {
-        if (picked.has(file.path)) picked.delete(file.path);
-        else picked.add(file.path);
-        key = "";
-        State.notify();
-      },
-      ondblclick: () => void Bridge.shelfOpen(file.path),
-    }, art, h("div", { class: "shelf-name", text: file.name }), h("div", { class: "shelf-size", text: size(file.size, language()) }), actionsRow);
-    el.addEventListener("dragstart", (e) => startDrag(e as DragEvent, file));
-    el.addEventListener("dragend", () => (Tools.draggingOut = false));
-    return el;
+    const selected = picked.has(file.path);
+    const bytes = size(file.size, language());
+    const pick = h("button", {
+      class: "shelf-pick", "aria-pressed": String(selected),
+      title: `${file.name}\n${bytes} · ${ago(file.at, language())}\n${t("Drag it into any app")}`,
+    }, art, h("span", { class: "shelf-name", text: file.name, dir: "auto" }), h("span", { class: "shelf-size", text: bytes }));
+    const tile = h("div", { class: selected ? "shelf-tile picked" : "shelf-tile", draggable: "true" }, pick, actionsRow);
+    pick.addEventListener("click", () => {
+      if (picked.has(file.path)) picked.delete(file.path);
+      else picked.add(file.path);
+      tile.classList.toggle("picked", picked.has(file.path));
+      pick.setAttribute("aria-pressed", String(picked.has(file.path)));
+      updateCount();
+    });
+    pick.addEventListener("dblclick", () => void Bridge.shelfOpen(file.path));
+    pick.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (!e.repeat) void Bridge.shelfOpen(file.path);
+    });
+    tile.addEventListener("dragstart", (e) => startDrag(e, file));
+    tile.addEventListener("dragend", finishDrag);
+    return tile;
   }
 
-  let key = "";
+  const pageSize = 24;
+  let limit = pageSize;
+  const more = h("button", { class: "tool-link shelf-more", text: tl("More") });
+  more.addEventListener("click", () => {
+    const start = limit;
+    limit += pageSize;
+    more.remove();
+    appendFiles(start);
+    grid.children[start]?.querySelector<HTMLButtonElement>(".shelf-pick")?.focus();
+  });
 
+  function appendFiles(start: number) {
+    grid.append(...Tools.shelf.slice(start, limit).map(tile));
+    if (Tools.shelf.length > limit) grid.append(more);
+  }
+
+  let lastFiles: ShelfFile[] | undefined;
+  let lastLanguage: string | undefined;
   return {
     el,
     shown() {
       void Tools.refreshShelf();
     },
+    hidden() {
+      confirm.replaceChildren();
+      previews.reset();
+      grid.replaceChildren();
+      lastFiles = undefined;
+    },
     sync() {
       const files = Tools.shelf;
-      for (const p of [...picked]) if (!files.some((f) => f.path === p)) picked.delete(p);
-      const next = `${language()}|${files.map((f) => `${f.path}:${picked.has(f.path)}`).join(",")}`;
+      if (lastLanguage === language() && lastFiles) {
+        if (lastFiles === files) return;
+        const previous = lastFiles;
+        if (previous.length === files.length && files.every((file, i) =>
+          file.path === previous[i].path && file.at === previous[i].at && file.size === previous[i].size)) {
+          lastFiles = files;
+          return;
+        }
+      }
+      lastFiles = files;
+      lastLanguage = language();
+      const paths = new Set(files.map(f => f.path));
+      for (const p of picked) if (!paths.has(p)) picked.delete(p);
       empty.style.display = files.length ? "none" : "";
       head.style.display = files.length ? "" : "none";
       grid.style.display = files.length ? "" : "none";
-      count.textContent = picked.size ? t("{picked} of {count}", { picked: picked.size, count: files.length }) : String(files.length);
-      copyAll.textContent = picked.size ? t("Copy") : t("Copy all");
-      removeAll.textContent = picked.size ? t("Remove") : t("Remove all");
-      if (next === key) return;
-      key = next;
-      grid.replaceChildren(...files.slice(0, 24).map(tile));
+      updateCount();
+      previews.reset();
+      grid.replaceChildren();
+      appendFiles(0);
     },
   };
 }
