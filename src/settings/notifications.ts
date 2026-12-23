@@ -9,7 +9,7 @@ import { SHOW_CHOICES } from "../core/notifications";
 import { toggle } from "../hub/ui";
 import { t } from "../i18n/i18n";
 import { clear, h } from "../views/dom";
-import { statusDot } from "./parts";
+import { linkLabels, statusDot } from "./parts";
 
 const RELEASES = "https://github.com/jean-eudes-asg/ciel/releases/latest";
 
@@ -76,6 +76,7 @@ export function notificationsSection(prefs: NotificationPrefs): HTMLElement {
         h("button", { text: t("Get the extension"), onclick: () => void Bridge.openUrl(RELEASES) }),
       ),
     );
+    linkLabels(body);
   }
 
   /** GNOME: Ciel's extension, so Open goes to the very chat or page. */

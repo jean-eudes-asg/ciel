@@ -11,6 +11,7 @@ export function petDom() {
   });
   const { root } = installFakeDom();
   installFakeCanvas();
+  globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
   const create = document.createElement;
   document.createElement = tag => {
     const el = create(tag);
@@ -22,6 +23,7 @@ export function petDom() {
     return el;
   };
   Object.assign(Object.getPrototypeOf(root()), {
+    querySelectorAll(selector) { return this.find(selector); },
     prepend(...nodes) { this.append(...nodes); }, animate() {},
   });
   return { root };

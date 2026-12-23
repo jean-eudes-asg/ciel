@@ -307,7 +307,10 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     drawStatus();
   });
   return {
-    redraw: () => void show(current),
+    redraw: () => {
+      drawStatus();
+      void show(current);
+    },
     current: () => current,
     show: (page: PageId) => void show(page),
   };

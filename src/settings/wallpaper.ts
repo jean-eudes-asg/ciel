@@ -8,7 +8,7 @@ import { moodName } from "../core/mood";
 import type { BotStateName } from "../core/layout";
 import { h, clear } from "../views/dom";
 import { t, tn } from "../i18n/i18n";
-import { toggle } from "../hub/ui";
+import { toggle } from "./parts";
 import { MOODS, THEMES, wallpaperPrefs, type Theme, type WallpaperPrefs } from "../sky/prefs";
 import { sceneSpec } from "../sky/scenes";
 import { placeFor, sunTimes } from "../sky/sun";
@@ -76,6 +76,8 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   const H = Math.round(W / aspect);
   const el = h("canvas", { class: "wallpaper-preview", width: W * 2, height: H * 2 }) as HTMLCanvasElement;
   el.style.cssText = `width:${W}px;height:${H}px;border-radius:10px;display:block;max-width:100%`;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let visible = false;
   const renderer = new SkyRenderer();
   let mood: BotStateName = "idle";
   let timer: number | null = null;
@@ -83,7 +85,7 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
   let minute = -1;
   const draw = () => {
     timer = null;
-    if (signal.aborted || document.hidden) return;
+    if (signal.aborted || document.hidden || !visible) return;
     const now = new Date();
     const currentMinute = Math.floor(now.getTime() / 60_000);
     if (!spec || minute !== currentMinute) {
@@ -91,8 +93,8 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
       spec = sceneSpec(now, mood, prefs());
     }
     const ctx = el.getContext("2d");
-    if (ctx) renderer.render(ctx, spec, performance.now() / 1000);
-    timer = window.setTimeout(draw, 1000 / 12);
+    if (ctx) renderer.render(ctx, spec, performance.now() / 1000, { still: motion.matches });
+    if (!motion.matches) timer = window.setTimeout(draw, 1000 / 12);
   };
   const cancel = () => {
     if (timer != null) window.clearTimeout(timer);
@@ -108,7 +110,15 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
       redraw();
     }
   });
+  const viewport = new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].isIntersecting;
+    if (visible) redraw();
+    else cancel();
+  });
+  viewport.observe(el);
+  motion.addEventListener("change", redraw, { signal });
   signal.addEventListener("abort", () => {
+    viewport.disconnect();
     cancel();
     void subscription.then((unlisten) => unlisten());
   }, { once: true });
@@ -128,9 +138,9 @@ function mainSection(
   const unsupported = () => h("span", { class: "tag", text: t("Not on this desktop") });
 
   const desktop = toggle(p.desktop && sup.desktop, (v) => change((x) => (x.desktop = v)));
-  (desktop as HTMLButtonElement).disabled = !sup.desktop;
+  desktop.disabled = !sup.desktop;
   const lock = toggle(p.lockScreen && sup.lockScreen, (v) => change((x) => (x.lockScreen = v)));
-  (lock as HTMLButtonElement).disabled = !sup.lockScreen;
+  lock.disabled = !sup.lockScreen;
 
   // Ciel's sky, or the screensaver's flip clock (views/flipclock-picture.ts).
   const lockStyle = h("select", {}) as HTMLSelectElement;
@@ -189,8 +199,8 @@ function mainSection(
         x.desktop = false;
         x.lockScreen = false;
       });
-      (desktop as HTMLButtonElement).classList.remove("on");
-      (lock as HTMLButtonElement).classList.remove("on");
+      desktop.set(false);
+      lock.set(false);
       await Bridge.wallpaperRestore();
       say(t("Your previous wallpaper is back."));
     },
@@ -234,8 +244,8 @@ function locationSection(prefs: () => WallpaperPrefs, change: (edit: (p: Wallpap
   );
   mode.value = manual ? "manual" : "auto";
   const guess = placeFor(null, null);
-  const lat = h("input", { type: "number", min: "-90", max: "90", step: "0.01", style: "width:96px" }) as HTMLInputElement;
-  const lon = h("input", { type: "number", min: "-180", max: "180", step: "0.01", style: "width:96px" }) as HTMLInputElement;
+  const lat = h("input", { "aria-label": t("Latitude"), type: "number", min: "-90", max: "90", step: "0.01", style: "width:96px" }) as HTMLInputElement;
+  const lon = h("input", { "aria-label": t("Longitude"), type: "number", min: "-180", max: "180", step: "0.01", style: "width:96px" }) as HTMLInputElement;
   lat.value = String(p.lat ?? guess.lat);
   lon.value = String(p.lon ?? guess.lon);
   const coords = h("div", { class: "row" },

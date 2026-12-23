@@ -26,6 +26,9 @@ class ToolStore {
   onRang: ((t: TimerItem) => void) | null = null;
 
   private started = false;
+  private reads = { timers: 0, clip: 0, shelf: 0, apps: 0, controls: 0, weather: 0 };
+  private location = "";
+  weatherFailed = false;
 
   get prefs(): ToolPrefs {
     return { ...DEFAULT_TOOL_PREFS, ...(State.settings.tools ?? {}) };
@@ -33,7 +36,15 @@ class ToolStore {
 
   /** Saves a change to the tools' settings (Rust follows: clipboard watch, weather place…). */
   setPrefs(change: Partial<ToolPrefs>) {
-    State.settings.tools = { ...this.prefs, ...change };
+    const before = this.prefs;
+    const next = { ...before, ...change };
+    State.settings.tools = next;
+    if (next.weatherPlace !== before.weatherPlace || next.weatherLat !== before.weatherLat || next.weatherLon !== before.weatherLon) {
+      this.weather = null;
+      this.weatherFailed = false;
+      this.reads.weather++;
+      this.location = "";
+    }
     void Bridge.saveSettings(State.settings);
     State.notify();
   }
@@ -45,67 +56,112 @@ class ToolStore {
       if (this.tab === "shelf" && State.view === "tools") void this.refreshShelf();
     });
     void onEvent<ClipState>("clipboard", (s) => {
+      this.reads.clip++;
       this.clip = s;
       State.notify();
     });
     void onEvent<TimerItem[]>("timers", (list) => {
+      this.reads.timers++;
       this.timers = list;
       State.notify();
     });
     void onEvent<TimerItem>("timer-rang", (t) => this.onRang?.(t));
     void onEvent<Controls>("controls", (c) => {
+      this.reads.controls++;
       this.controls = c;
       State.notify();
     });
-    void onEvent<Weather>("weather", (w) => {
-      this.weather = w;
-      State.notify();
-    });
-    void Bridge.timersList().then((list) => {
-      if (list) this.timers = list;
-      State.notify();
-    });
-    void Bridge.clipboardState().then((s) => {
-      if (s) this.clip = s;
-    });
-    void this.refreshWeather(false);
+    void onEvent<Weather>("weather", w => this.acceptWeather(w));
+    void this.refreshTimers();
+    void this.refreshClipboard();
+    this.syncWeather();
     // The microphones' state matters at once (the folded island says "Mic off").
     void this.refreshControls(true);
   }
 
+  // A newer read or a pushed event supersedes the snapshot still in flight.
+  async refreshTimers() {
+    const read = ++this.reads.timers;
+    const list = await Bridge.timersList();
+    if (list && read === this.reads.timers) {
+      this.timers = list;
+      State.notify();
+    }
+  }
+
+  async refreshClipboard() {
+    const read = ++this.reads.clip;
+    const clip = await Bridge.clipboardState();
+    if (clip && read === this.reads.clip) {
+      this.clip = clip;
+      State.notify();
+    }
+  }
+
   /** `light`: the sound and the microphones only, not the slow screens and radios. */
   async refreshControls(light = false) {
+    const read = ++this.reads.controls;
     const c = await Bridge.controlsState(light);
-    if (c) {
+    if (c && read === this.reads.controls) {
       this.controls = c;
       State.notify();
     }
   }
 
   async refreshApps() {
+    const read = ++this.reads.apps;
     const apps = await Bridge.launcherApps();
-    if (apps) {
+    if (apps && read === this.reads.apps) {
       this.apps = apps;
       State.notify();
     }
   }
 
   async refreshShelf() {
+    const read = ++this.reads.shelf;
     const list = await Bridge.shelfList();
-    if (list) {
+    if (list && read === this.reads.shelf) {
       this.shelf = list;
       State.notify();
     }
   }
 
+  /** Only fetch after Rust confirms a new place, including changes in Settings. */
+  syncWeather(saved?: ToolPrefs) {
+    const { weatherPlace, weatherLat, weatherLon } = this.prefs;
+    if (saved && (saved.weatherPlace !== weatherPlace || saved.weatherLat !== weatherLat || saved.weatherLon !== weatherLon)) return;
+    const key = JSON.stringify([weatherPlace, weatherLat, weatherLon]);
+    if (key === this.location) return;
+    this.location = key;
+    this.reads.weather++;
+    this.weather = null;
+    this.weatherFailed = false;
+    if (weatherPlace) void this.refreshWeather(false);
+    State.notify();
+  }
+
+  private acceptWeather(w: Weather) {
+    const { weatherPlace, weatherLat, weatherLon } = this.prefs;
+    if (!weatherPlace || w.place !== weatherPlace || w.lat !== weatherLat || w.lon !== weatherLon) return;
+    if (this.weather && this.weather.at >= w.at) return;
+    this.reads.weather++;
+    this.weather = w;
+    this.weatherFailed = false;
+    State.notify();
+  }
+
   async refreshWeather(force: boolean) {
-    if (!this.prefs.weatherPlace) {
-      this.weather = null;
-      return;
+    if (!this.prefs.weatherPlace) return;
+    const read = ++this.reads.weather;
+    if (this.weatherFailed) {
+      this.weatherFailed = false;
+      State.notify();
     }
     const w = await Bridge.weatherNow(force);
-    if (w) {
-      this.weather = w;
+    if (read !== this.reads.weather) return;
+    if (w) this.acceptWeather(w);
+    else if (!this.weather) {
+      this.weatherFailed = true;
       State.notify();
     }
   }

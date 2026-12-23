@@ -1046,6 +1046,11 @@ pub fn prepare_desktop_window(win: &WebviewWindow, mode: super::DesktopMode) -> 
             apply_mouse_shape(w, *CLOUD_SHAPE.lock().unwrap());
         }
     };
+    if pet {
+        // On XWayland the compositor can clip the input shape to the old
+        // window size. Restore the latest body and card after GTK resizes.
+        gw.connect_size_allocate(move |w, _| reapply(w));
+    }
     match mode {
         super::DesktopMode::Layer => {
             if gw.is_realized() {

@@ -139,6 +139,7 @@ async function main() {
   await onEvent<Settings>("settings-changed", (s) => {
     const previousMain = State.mainPillId;
     State.settings = receivePreferences({ ...State.settings, ...s });
+    Tools.syncWeather(s.tools);
     applyLanguage();
     island.applySettings();
     State.loadIntegrationTasks();

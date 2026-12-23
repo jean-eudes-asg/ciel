@@ -11,50 +11,72 @@ import type { BotStateName } from "../core/layout";
 
 interface Animated {
   el: HTMLCanvasElement;
-  draw(dt: number, t: number): void;
-  dispose?(): void;
-  /** Pages are built before they are put in the window: dropped only once gone. */
-  shown?: boolean;
-  born?: number;
+  draw(dt: number): void;
+  look(e: PointerEvent): void;
 }
 
 const live = new Set<Animated>();
-let frame: number | null = null;
-let last = performance.now();
-const start = performance.now();
+const drawings = new WeakMap<Element, Animated>();
+let frame = 0;
+let last = 0;
+let motion: MediaQueryList;
+let viewport: IntersectionObserver;
+let sizes: ResizeObserver;
 
 function loop(now: number) {
-  frame = null;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  frame = 0;
+  if (document.hidden) return;
+  const dt = Math.min(.05, Math.max(0, now - last) / 1000);
   last = now;
-  const t = (now - start) / 1000;
   for (const a of live) {
-    if (!a.el.isConnected) {
-      // Built but not shown yet: wait for it (a few seconds at most).
-      if (a.shown || now - (a.born ??= now) > 5000) {
-        a.dispose?.();
-        live.delete(a);
-      }
-      continue;
-    }
-    a.shown = true;
-    a.draw(dt, t);
+    if (!a.el.isConnected) live.delete(a);
+    else a.draw(motion.matches ? 0 : dt);
   }
-  if (live.size > 0 && document.visibilityState === "visible") frame = requestAnimationFrame(loop);
+  if (live.size && !motion.matches) frame = requestAnimationFrame(loop);
 }
 
 function wake() {
-  if (frame === null && live.size > 0 && document.visibilityState === "visible") {
+  if (document.hidden || !live.size) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  } else if (!frame) {
     last = performance.now();
     frame = requestAnimationFrame(loop);
   }
 }
 
-document.addEventListener("visibilitychange", wake);
-
 function add(a: Animated) {
-  live.add(a);
-  wake();
+  if (!viewport) {
+    motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    motion.addEventListener("change", wake);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pointermove", e => {
+      if (!motion.matches && !document.hidden) for (const item of live) item.look(e);
+    });
+    viewport = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const item = drawings.get(entry.target);
+        if (!item) continue;
+        if (entry.isIntersecting && item.el.isConnected) live.add(item);
+        else live.delete(item);
+      }
+      wake();
+    });
+    sizes = new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        if (target.isConnected) continue;
+        viewport.unobserve(target);
+        sizes.unobserve(target);
+        const item = drawings.get(target);
+        if (item) live.delete(item);
+        drawings.delete(target);
+      }
+      wake();
+    });
+  }
+  drawings.set(a.el, a);
+  viewport.observe(a.el);
+  sizes.observe(a.el);
 }
 
 function fit(canvas: HTMLCanvasElement): { w: number; h: number; ctx: CanvasRenderingContext2D | null } {
@@ -80,16 +102,15 @@ export function liveCloud(canvas: HTMLCanvasElement, color = cloudColor(), state
   const engine = new BotEngine();
   engine.bodyColor = hexToRGB(color);
   engine.setState(state, true);
-  canvas.addEventListener("click", () => engine.slap());
+  canvas.addEventListener("click", () => { if (!motion.matches) engine.slap(); });
   let mouse: { x: number; y: number } | null = null;
   const pointerMoved = (e: PointerEvent) => {
     const r = canvas.getBoundingClientRect();
     mouse = { x: e.clientX - (r.left + r.width / 2), y: e.clientY - (r.top + r.height / 2) };
   };
-  window.addEventListener("pointermove", pointerMoved);
   add({
     el: canvas,
-    dispose: () => window.removeEventListener("pointermove", pointerMoved),
+    look: pointerMoved,
     draw(dt) {
       const { w, h, ctx } = fit(canvas);
       if (!ctx || w === 0) return;
