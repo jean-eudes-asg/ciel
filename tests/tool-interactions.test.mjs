@@ -67,7 +67,7 @@ test("a repeated Remove while a selection is pending cannot remove the whole She
   request.resolve(1);
   await new Promise(resolve => setImmediate(resolve));
   panel.sync();
-  assert.equal(button.disabled, false);
+  assert.equal(button.disabled, true);
   assert.equal(panel.el.querySelector(".tool-count").textContent, "49");
 });
 
@@ -187,8 +187,54 @@ test("slider serializes slow writes, commits the last value, and ignores cancel 
   assert.equal(el.getAttribute("aria-valuenow"), "80");
   dispatch(el, "keydown", { key: "End" });
   assert.equal(el.getAttribute("aria-valuenow"), "100");
+  await new Promise(resolve => setImmediate(resolve));
   slider.set(null);
   dispatch(el, "keydown", { key: "Home" });
   assert.equal(el.getAttribute("aria-disabled"), "true");
   assert.deepEqual(writes, [0.2, 0.8, 1]);
+});
+
+test("a quick second Remove cannot clear the Shelf and bulk removal needs confirmation", async t => {
+  installFakeDom();
+  Tools.shelf = files;
+  const remove = t.mock.method(Bridge, "shelfRemove", async paths => paths.length);
+  t.mock.method(Bridge, "shelfList", async () => files.slice(1));
+  const panel = buildShelf(actions);
+  panel.sync();
+  const head = panel.el.querySelector(".shelf-head");
+  const button = head.find(".tool-link")[1];
+  panel.el.querySelector(".shelf-pick").fire("click");
+  button.fire("click");
+  await new Promise(resolve => setImmediate(resolve));
+  panel.sync();
+  button.fire("click");
+  assert.equal(remove.mock.callCount(), 1);
+  assert.equal(button.textContent, "Remove");
+  const bulk = head.find("button").find(b => b.textContent === "Remove all");
+  const confirm = () => panel.el.querySelector(".shelf-confirm").find("button");
+  bulk.fire("click");
+  assert.equal(remove.mock.callCount(), 1);
+  confirm().find(b => b.textContent === "Cancel").fire("click");
+  assert.equal(confirm().length, 0);
+  bulk.fire("click");
+  confirm().find(b => b.textContent === "Remove all").fire("click");
+  assert.deepEqual(remove.mock.calls[1].arguments[0], files.slice(1).map(f => f.path));
+});
+
+test("a stale sync during a keyboard write cannot steal the next step", async () => {
+  installFakeDom();
+  const first = Promise.withResolvers();
+  const writes = [];
+  const slider = toolSlider(tl("Volume"), 0, async value => {
+    writes.push(Math.round(value * 100));
+    return writes.length === 1 ? first.promise : 0.59;
+  });
+  slider.set(0.5);
+  dispatch(slider.el, "keydown", { key: "ArrowRight" });
+  slider.set(0.5);
+  dispatch(slider.el, "keydown", { key: "ArrowRight" });
+  first.resolve(0.55);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, [55, 60]);
+  assert.equal(slider.el.getAttribute("aria-valuenow"), "59");
 });

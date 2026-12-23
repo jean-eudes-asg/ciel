@@ -9304,6 +9304,17 @@
    "ru": "Копировать все",
    "id": "Salin semua"
   },
+  "Empty the Shelf? ({count})": {
+   "zh-Hans": "清空文件架吗?({count})",
+   "hi": "शेल्फ़ खाली करें? ({count})",
+   "es": "¿Vaciar el estante? ({count})",
+   "ar": "إفراغ الرف? ({count})",
+   "fr": "Vider l'étagère ? ({count})",
+   "bn": "শেলফ খালি করবেন? ({count})",
+   "pt-BR": "Esvaziar a prateleira? ({count})",
+   "ru": "Очистить полку? ({count})",
+   "id": "Kosongkan rak? ({count})"
+  },
   "Remove all": {
    "zh-Hans": "全部移除",
    "hi": "सब हटाएँ",

@@ -80,7 +80,7 @@ export interface Slider {
 
 /** Throttle the drag, then send its final value once. A slow display may
  * still be applying the last change, so queue only the newest position. */
-export function toolSlider(label: Msg, interval: number, write: (v: number) => Promise<void>): Slider {
+export function toolSlider(label: Msg, interval: number, write: (v: number) => Promise<number | null | void>): Slider {
   const fill = h("i", { class: "tool-slider-fill" });
   const el = h("div", { class: "tool-slider", role: "slider", "aria-label": label }, fill);
   let value: number | null = null;
@@ -108,7 +108,11 @@ export function toolSlider(label: Msg, interval: number, write: (v: number) => P
     last = performance.now();
     busy = true;
     try {
-      await write(next);
+      const applied = await write(next);
+      if (applied !== undefined && pointer == null && pending == null && value !== applied) {
+        value = applied;
+        paint();
+      }
     } finally {
       busy = false;
       if (pending != null) schedule();
@@ -177,7 +181,7 @@ export function toolSlider(label: Msg, interval: number, write: (v: number) => P
   return {
     el,
     set(v) {
-      if (pointer != null || pending != null || value === v) return;
+      if (pointer != null || pending != null || busy || value === v) return;
       value = v;
       paint();
     },

@@ -5374,6 +5374,19 @@ html[data-dir="rtl"] :is(.tool-clipboard, .tool-shelf) {
 
 /* Shelf. */
 
+.shelf-head, .shelf-confirm {
+  flex-wrap: wrap;
+}
+
+.shelf-confirm:empty {
+  display: none;
+}
+
+.shelf-head .tool-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .shelf-grid {
   flex: 1 1 auto;
   min-height: 0;

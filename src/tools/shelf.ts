@@ -66,17 +66,19 @@ export function buildShelf(actions: ViewActions): ToolPanel {
   const previews = new ShelfPreviews();
   const picked = new Set<string>();
   const count = h("span", { class: "tool-count" });
-  const copyAll = h("button", { class: "tool-link", text: tl("Copy"), onclick: () => copy(selection()) });
-  const removeAll = h("button", { class: "tool-link", text: tl("Remove"), onclick: () => remove(selection()) });
+  const copyAll = h("button", { class: "tool-link", text: tl("Copy"), onclick: () => copy(picked.size ? selection() : Tools.shelf.map(f => f.path)) });
+  const removePicked = h("button", { class: "tool-link", text: tl("Remove"), onclick: () => remove(selection()) });
+  const removeAll = h("button", { class: "tool-link", text: tl("Remove all"), onclick: confirmRemoval });
+  const confirm = h("div", { class: "tool-row shelf-confirm", role: "group" });
   const head = h("div", { class: "tool-row shelf-head" },
-    h("span", { class: "tool-label", text: tl("Shelf") }), count, h("div", { class: "grow" }), copyAll, removeAll);
+    h("span", { class: "tool-label", text: tl("Shelf") }), count, h("div", { class: "grow" }), copyAll, removePicked, removeAll);
   const grid = h("div", { class: "shelf-grid" });
   const empty = h("div", { class: "tool-intro small" },
     h("div", { class: "shelf-drop-art" }, svg(ICONS.shelf, 26, { stroke: 1.6 })),
     h("div", { class: "tool-intro-text", text: tl("Drop files on Ciel: they wait here for a week, to ask him about or drag into any app.") }),
   );
   const toast = h("div", { class: "tool-toast", role: "status" });
-  const el = h("div", { class: "tool tool-shelf" }, head, grid, empty, toast);
+  const el = h("div", { class: "tool tool-shelf" }, head, confirm, grid, empty, toast);
 
   let toastTimer = 0;
   function flash(msg: string) {
@@ -86,11 +88,22 @@ export function buildShelf(actions: ViewActions): ToolPanel {
     toastTimer = window.setTimeout(() => toast.classList.remove("on"), 1300);
   }
 
-  /** The picked files, or all of them when none is picked. */
-  function selection(): string[] {
-    const paths = Tools.shelf.map((f) => f.path);
-    const chosen = paths.filter((p) => picked.has(p));
-    return chosen.length ? chosen : paths;
+  function selection() {
+    return Tools.shelf.map(f => f.path).filter(path => picked.has(path));
+  }
+
+  function confirmRemoval() {
+    const paths = Tools.shelf.map(f => f.path);
+    const cancel = h("button", { class: "tool-link", text: t("Cancel"), onclick: () => {
+      confirm.replaceChildren();
+      removeAll.focus();
+    } });
+    confirm.replaceChildren(
+      h("span", { class: "tool-label grow", text: t("Empty the Shelf? ({count})", { count: paths.length }) }),
+      cancel,
+      h("button", { class: "tool-link", text: t("Remove all"), onclick: () => remove(paths) }),
+    );
+    cancel.focus();
   }
 
   function copy(paths: string[]) {
@@ -100,15 +113,17 @@ export function buildShelf(actions: ViewActions): ToolPanel {
 
   let removing = false;
   async function remove(paths: string[]) {
-    if (removing) return;
+    if (removing || !paths.length) return;
     actions.blip();
-    removing = removeAll.disabled = true;
+    removing = true;
+    updateCount();
     try {
       const removed = await Bridge.shelfRemove(paths);
       if (removed !== paths.length) flash(t("Not available"));
       await Tools.refreshShelf();
     } finally {
-      removing = removeAll.disabled = false;
+      removing = false;
+      updateCount();
     }
   }
 
@@ -153,7 +168,9 @@ export function buildShelf(actions: ViewActions): ToolPanel {
     const total = Tools.shelf.length;
     count.textContent = picked.size ? t("{picked} of {count}", { picked: picked.size, count: total }) : String(total);
     copyAll.textContent = picked.size ? t("Copy") : t("Copy all");
-    removeAll.textContent = picked.size ? t("Remove") : t("Remove all");
+    removePicked.disabled = removing || !picked.size;
+    removeAll.disabled = removing;
+    confirm.replaceChildren();
   }
 
   function tile(file: ShelfFile): HTMLElement {
@@ -213,6 +230,7 @@ export function buildShelf(actions: ViewActions): ToolPanel {
       void Tools.refreshShelf();
     },
     hidden() {
+      confirm.replaceChildren();
       previews.reset();
       grid.replaceChildren();
       lastFiles = undefined;

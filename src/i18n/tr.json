@@ -1540,6 +1540,7 @@
   "Drag it into any app": "Herhangi bir uygulamaya sürükleyin",
   "{picked} of {count}": "{count} öğeden {picked} seçili",
   "Copy all": "Tümünü kopyala",
+  "Empty the Shelf? ({count})": "Raf boşaltılsın mı? ({count})",
   "Remove all": "Tümünü kaldır",
   "Tomorrow {time}": "Yarın {time}",
   "Once": "Bir kez",
