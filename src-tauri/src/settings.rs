@@ -53,8 +53,12 @@ pub struct Settings {
     /// How many minutes before a meeting of the Calendar pill its card shows
     /// in the island (calendar/mod.rs); 0 never.
     pub meeting_reminder_minutes: u32,
-    /// Linux: the other apps' notifications show in the island too (notify.rs).
+    /// The other apps' notifications show in the island too (notify.rs on
+    /// Linux; popups.rs on Windows, in place of its pop-ups).
     pub desktop_notifications: bool,
+    /// Windows: who shows an app's pop-ups, by the app's id: "ciel" or
+    /// "windows" (popups.rs). Only the user's own choices.
+    pub popup_apps: BTreeMap<String, String>,
     /// GNOME: Ciel's extension hides the top bar, the island has the top (gnome_ext.rs).
     pub hide_gnome_panel: bool,
     /// Windows: Ciel's windows are left out of screen shares, recordings and
@@ -192,10 +196,14 @@ pub struct DockPrefs {
     pub widgets: bool,
     /// What plays is in the dock, with its words, and no longer in the island.
     pub music: bool,
-    /// GNOME: each screen's dock stays out of sight until the pointer reaches
-    /// the bottom of that screen. No room is kept for it then.
+    /// The dock stays out of sight until the pointer reaches the bottom of a
+    /// screen. No room is kept for it then. On Windows it needs the bottom of
+    /// the main screen free: the taskbar hidden, or elsewhere.
     pub auto_hide: bool,
     pub window_animations: bool,
+    /// Windows: the other apps' notifications are listed in the panel the
+    /// clock opens, read while it is open (dock/toasts.rs).
+    pub app_notifications: bool,
     /// The dock's own pins, shortcuts (.lnk) and programs (.exe) in their
     /// order. None until the user pins, unpins or moves one: the taskbar's.
     /// Windows only: on GNOME the pins are GNOME's favourites.
@@ -213,6 +221,7 @@ impl Default for DockPrefs {
             music: true,
             auto_hide: false,
             window_animations: false,
+            app_notifications: false,
             pins: None,
         }
     }
@@ -498,6 +507,7 @@ impl Default for Settings {
             notification_seconds: 7,
             meeting_reminder_minutes: 5,
             desktop_notifications: false,
+            popup_apps: BTreeMap::new(),
             hide_gnome_panel: false,
             hide_from_screen_sharing: false,
             answers_in_shares: true,
@@ -887,6 +897,7 @@ mod tests {
   "notificationSeconds": 20,
   "meetingReminderMinutes": 10,
   "desktopNotifications": true,
+  "popupApps": { "com.squirrel.Discord.Discord": "windows" },
   "hideGnomePanel": true,
   "hideFromScreenSharing": true,
   "answersInShares": false,
@@ -932,7 +943,7 @@ mod tests {
     "worldClocks": [{ "name": "Cotonou", "tz": "Africa/Porto-Novo" }]
   },
   "dock": {
-    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true, "windowAnimations": true,
+    "on": true, "hideTaskbar": true, "magnify": false, "taskView": false, "widgets": true, "music": false, "autoHide": true, "windowAnimations": true, "appNotifications": true,
     "pins": ["C:\\Users\\me\\Pinned\\Files.lnk", "C:\\Tools\\editor.exe"]
   },
   "windowTheme": "white",
@@ -1421,6 +1432,7 @@ mod tests {
                 "notificationSeconds",
                 "meetingReminderMinutes",
                 "desktopNotifications",
+                "popupApps",
                 "hideGnomePanel",
                 "hideFromScreenSharing",
                 "answersInShares",

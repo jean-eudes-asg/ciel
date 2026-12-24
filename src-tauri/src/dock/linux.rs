@@ -31,7 +31,10 @@ use std::time::Duration;
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
-use super::{DockState, Entry, Open, Pin, SystemIcons, BAR_H, GAP, HEAD, LABEL, SIDE, STATE_EVENT, SYSTEM_EVENT};
+use super::{
+    stays_away, DockState, Entry, Open, Pin, SystemIcons, AWAY_EVENT, BAR_H, GAP, HEAD, LABEL, SIDE, STATE_EVENT,
+    SYSTEM_EVENT,
+};
 use tauri::{Monitor, WebviewWindow};
 use crate::gnome_ext;
 use crate::platform;
@@ -166,8 +169,6 @@ fn publish_bars(app: &AppHandle, bars: Vec<super::Bar>) {
 static AWAY: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The screens with a bar as the extension was last told ("" to tell it again).
 static AREAS: Mutex<String> = Mutex::new(String::new());
-/// To a dock's page: its bar slides away (true) or back.
-const AWAY_EVENT: &str = "dock-away";
 /// Brought up by the edge: this long for the pointer to come up onto it.
 const REVEAL_MS: u64 = 1500;
 /// The pointer has left the bar, or a panel over it closed: this long before it goes.
@@ -654,11 +655,6 @@ fn place_on(win: &WebviewWindow, screen: &Monitor) -> super::Bar {
 }
 
 // ── Auto-hide ─────────────────────────────────────────────────────────────────
-
-/// Whether a screen's bar is out of sight: auto-hide, and nothing holds it up.
-fn stays_away(auto_hide: bool, revealed: bool, pointer_on: bool, held: bool) -> bool {
-    auto_hide && !revealed && !pointer_on && !held
-}
 
 fn away_now(label: &str) -> bool {
     let holds = HOLDS.lock().unwrap();
@@ -1378,16 +1374,6 @@ fn restore_system_dock() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_auto_hidden_bar_stays_out_of_sight_unless_something_holds_it_up() {
-        assert!(stays_away(true, false, false, false));
-        assert!(!stays_away(false, false, false, false));
-        // Brought up by the edge, the pointer on it, a panel or a menu over it.
-        assert!(!stays_away(true, true, false, false));
-        assert!(!stays_away(true, false, true, false));
-        assert!(!stays_away(true, false, false, true));
-    }
 
     #[test]
     fn a_seat_survives_the_leave_timer_on_its_own_screen_only() {

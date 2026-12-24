@@ -27,6 +27,7 @@ import { buildFlipClock, setClockFormat } from "../views/flipclock";
 import { buildNoteStack, type NoteStack } from "../views/inbox";
 import { buildFlowStrip, type FlowStrip } from "./flow";
 import { buildNotificationCard, type NotificationCard } from "./notifications";
+import { isPopup } from "../core/notifications";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h, svg } from "../views/dom";
 import { ICONS } from "../views/icons";
@@ -430,11 +431,12 @@ export class Island {
     this.flowStrip.onAudioChange = () => this.onPetAudio?.();
     this.notes = buildNotificationCard(
       () => this.onOverlayChange(),
-      () => {
+      (n) => {
         // A notification: the island slides out for it, and Ciel looks up.
         if (State.mode === "hidden") this.revealSilently();
         if (!this.floating && !State.pendingApproval) this.engine.triggerEmote("surprised");
-        Sound.play("blip");
+        // Windows plays the sound of the pop-up it stands for.
+        if (!isPopup(n)) Sound.play("blip");
       },
     );
     this.notes.pop.addEventListener("mouseenter", () => this.ensureRunning());
@@ -1312,6 +1314,7 @@ export class Island {
   /** Cursor in window-logical coordinates. */
   onCursor(x: number, y: number, altPressed = false, screenTop = 0) {
     this.pointer = { x, y };
+    if (!this.stripViewport) this.notes.pointerAt(x, y);
     this.updateHover(x, y, altPressed, screenTop);
   }
 

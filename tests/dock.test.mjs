@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const {
-  agentsLine, commandName, crewNow, dockLyric, dockSnapshot, dropIndex, pinDropIndex, sweepMagnifyAmount, playedAt, hour12, magnifyLayout, magnifyScale, untilNextMinute, volumeLevel, EMPTY_SNAPSHOT, MAGNIFY,
+  agentsLine, commandName, crewNow, dockLyric, dockSnapshot, dropIndex, pinDropIndex, sweepMagnifyAmount, playedAt, hour12, magnifyLayout, magnifyScale, untilNextMinute, volumeLevel, listedWith, toastNumber, EMPTY_SNAPSHOT, MAGNIFY,
 } = await import("../src/core/dock.ts");
 
 const row = (phase, agent = "Claude Code", over = {}) => ({
@@ -172,4 +172,19 @@ test("the first waiting session determines whether to answer in the terminal", (
     { kind: "asking", agent: "Codex", terminalRequest: true });
   assert.deepEqual(agentsLine(dockSnapshot([question, terminal], null)),
     { kind: "asking", agent: "Claude Code" });
+});
+
+test("another app's notification is listed with Ciel's, the newest first, and told apart by its id", () => {
+  const own = [{ id: "a", source: "agent", app: "Codex", title: "Done", body: "", icon: null, at: 200, tag: null, buttons: [], until: null, time: null }];
+  const toast = (id, at) => ({ id, app: "Mail", title: "Hello", body: "Two\nlines", icon: null, at });
+  const all = listedWith(own, [toast(7, 300), toast(8, 100)]);
+  assert.deepEqual(all.map((n) => n.id), ["windows:7", "a", "windows:8"]);
+  assert.equal(all[0].app, "Mail");
+  assert.deepEqual(all[0].buttons, []);
+  assert.deepEqual(all.map((n) => toastNumber(n.id)), [7, 0, 8]);
+  assert.equal(own.length, 1);
+});
+
+test("an id that only looks like another app's has no number", () => {
+  for (const id of ["windows:", "windows:x", "7", "", "agent:windows:7"]) assert.equal(toastNumber(id), 0);
 });

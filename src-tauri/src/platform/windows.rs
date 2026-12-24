@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use ::windows::core::{w, BOOL, PWSTR};
 use ::windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HLOCAL, HWND, LPARAM, LocalFree, POINT, RPC_E_CHANGED_MODE,
+    CloseHandle, HANDLE, HLOCAL, HWND, LPARAM, LRESULT, LocalFree, POINT, RPC_E_CHANGED_MODE, WPARAM,
 };
 use ::windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use ::windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
@@ -29,13 +29,16 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
 };
 use ::windows::Win32::UI::Shell::{
-    ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetWindow, GetWindowLongPtrW,
     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_RESTORE, SW_SHOWNORMAL, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, STYLESTRUCT, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, SW_SHOWNORMAL, WM_NCACTIVATE, WM_NCDESTROY,
+    WM_NCPAINT, WM_STYLECHANGING, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 use super::LocalTime;
@@ -403,6 +406,70 @@ unsafe extern "system" fn revoke_render_widget(hwnd: HWND, _: LPARAM) -> BOOL {
     true.into()
 }
 
+/// A window without decorations keeps a title bar's style (tao), and Windows
+/// draws that bar and its pale borders, « Ciel » and all: over the top of one
+/// cut to a shape (SetWindowRgn: the dock, the pet) as soon as the keyboard
+/// comes or goes, and behind the see-through page of one that is shown and
+/// given the keyboard (the panel over the dock). The style goes, and nothing
+/// asks for the frame any more: either alone still lets it through at times.
+/// On the window's own thread.
+pub fn keep_title_bar_off(win: &WebviewWindow) {
+    if let Some(hwnd) = hwnd_of(win) {
+        no_title_bar(hwnd, false);
+    }
+}
+
+fn no_title_bar(hwnd: HWND, tool: bool) -> bool {
+    unsafe {
+        let on = SetWindowSubclass(hwnd, Some(without_title_bar), NO_TITLE_BAR, usize::from(tool)).as_bool();
+        // Written again as they are: without_title_bar takes out what must go, now and each time tao writes them.
+        SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE));
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        on
+    }
+}
+
+/// What a title bar and its frame are drawn for.
+const FRAME: u32 = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0;
+
+/// A window that takes the keyboard but is no app of its own (the panel over
+/// the dock): out of Alt+Tab, which it would be back in each time it shows
+/// (tao writes its styles again then).
+pub fn make_tool_window(win: &WebviewWindow) {
+    if let Some(hwnd) = hwnd_of(win) {
+        no_title_bar(hwnd, true);
+    }
+}
+
+const NO_TITLE_BAR: usize = 0x4349_454C;
+/// Undocumented: the theme draws the title bar, or its frame, by itself.
+const WM_NCUAHDRAWCAPTION: u32 = 0x00AE;
+const WM_NCUAHDRAWFRAME: u32 = 0x00AF;
+
+unsafe extern "system" fn without_title_bar(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, tool: usize) -> LRESULT {
+    match msg {
+        WM_STYLECHANGING if wparam.0 as i32 == GWL_STYLE.0 && lparam.0 != 0 => unsafe {
+            let style = &mut *(lparam.0 as *mut STYLESTRUCT);
+            style.styleNew = (style.styleNew & !FRAME) | WS_POPUP.0;
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        },
+        WM_STYLECHANGING if tool != 0 && wparam.0 as i32 == GWL_EXSTYLE.0 && lparam.0 != 0 => unsafe {
+            let style = &mut *(lparam.0 as *mut STYLESTRUCT);
+            style.styleNew = (style.styleNew | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0;
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        },
+        // -1: Windows takes note and draws nothing.
+        WM_NCACTIVATE => unsafe { DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)) },
+        WM_NCPAINT | WM_NCUAHDRAWCAPTION | WM_NCUAHDRAWFRAME => LRESULT(0),
+        WM_NCDESTROY => unsafe {
+            let _ = RemoveWindowSubclass(hwnd, Some(without_title_bar), id);
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        },
+        _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+    }
+}
+
 /// WS_EX_NOACTIVATE keeps clicks from stealing focus; WS_EX_TOOLWINDOW keeps the
 /// island out of Alt-Tab.
 pub fn make_non_activating(win: &WebviewWindow) {
@@ -709,6 +776,7 @@ pub fn desktop_mode() -> super::DesktopMode {
 /// is created without a taskbar button).
 pub fn prepare_desktop_window(win: &WebviewWindow, _mode: super::DesktopMode) -> bool {
     make_non_activating(win);
+    keep_title_bar_off(win);
     true
 }
 
@@ -777,3 +845,107 @@ pub fn prepare_pill_window(win: &WebviewWindow, _mode: super::DesktopMode) -> bo
 pub fn set_pill_edge(_win: &WebviewWindow, _edge: &str) {}
 
 pub fn set_pill_input(_win: &WebviewWindow, _rects: Vec<(f64, f64, f64, f64)>) {}
+
+#[cfg(test)]
+mod title_bar_tests {
+    use super::*;
+    use ::windows::core::PCWSTR;
+    use ::windows::Win32::Foundation::RECT;
+    use ::windows::Win32::Graphics::Gdi::{
+        CreateRectRgn, FillRect, GetPixel, GetStockObject, GetWindowDC, ReleaseDC, SetWindowRgn, BLACK_BRUSH, HBRUSH, HDC, WHITE_BRUSH,
+    };
+    use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use ::windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, HWND_BOTTOM, SW_SHOWNA, WINDOW_STYLE,
+        WM_ERASEBKGND, WM_NCCALCSIZE, WNDCLASSW,
+    };
+
+    /// As tao's: the page's room is the whole window, black (see-through) where nothing is drawn.
+    unsafe extern "system" fn borderless(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match msg {
+            WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+            WM_ERASEBKGND => unsafe {
+                FillRect(HDC(wparam.0 as *mut _), &RECT { left: 0, top: 0, right: 600, bottom: 120 }, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+                LRESULT(1)
+            },
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    fn window() -> HWND {
+        unsafe {
+            let module = GetModuleHandleW(PCWSTR::null()).unwrap();
+            let class = WNDCLASSW { lpfnWndProc: Some(borderless), hInstance: module.into(), lpszClassName: w!("CielTitleBarTest"), ..Default::default() };
+            RegisterClassW(&class);
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("CielTitleBarTest"), w!("Ciel"), WINDOW_STYLE(0x04C8_0000),
+                200, 200, 600, 120, None, None, Some(module.into()), None,
+            ).unwrap()
+        }
+    }
+
+    /// How many dots along the top of a window like the dock's are drawn on
+    /// once the keyboard came and went, and once a white line was drawn there
+    /// (the control: a window Windows doesn't draw would show none either).
+    fn drawn(kept_off: bool) -> (usize, usize) {
+        unsafe {
+            let hwnd = window();
+            if kept_off {
+                assert!(no_title_bar(hwnd, false));
+            }
+            // Under every other window: on screen, or Windows draws nothing.
+            let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+            let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetWindowRgn(hwnd, Some(CreateRectRgn(0, 0, 600, 120)), true);
+            for active in [1, 0, 1] {
+                SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(active)), Some(LPARAM(0)));
+            }
+            let dc = GetWindowDC(Some(hwnd));
+            let count = || (0..30).step_by(5).flat_map(|y| (0..600).step_by(10).map(move |x| (x, y))).filter(|&(x, y)| GetPixel(dc, x, y).0 & 0xFF_FFFF != 0).count();
+            let bar = count();
+            FillRect(dc, &RECT { left: 0, top: 0, right: 600, bottom: 5 }, HBRUSH(GetStockObject(WHITE_BRUSH).0));
+            let control = count();
+            ReleaseDC(Some(hwnd), dc);
+            let _ = DestroyWindow(hwnd);
+            (bar, control)
+        }
+    }
+
+    /// `cargo test -- --ignored title_bar`: needs a desktop to draw on.
+    #[test]
+    #[ignore]
+    fn no_title_bar_is_drawn_when_the_keyboard_comes_and_goes() {
+        let ((before, _), (after, control)) = (drawn(false), drawn(true));
+        println!("title bar: {before} dots drawn without it, {after} with it (control: {control})");
+        assert!(before > 0, "Windows doesn't draw it here: this shows nothing");
+        assert_eq!((after, control), (0, 60));
+    }
+
+    #[test]
+    fn a_tool_window_stays_one_when_its_styles_are_written_again() {
+        unsafe {
+            let hwnd = window();
+            assert!(no_title_bar(hwnd, true));
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_APPWINDOW.0 as isize);
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let _ = DestroyWindow(hwnd);
+            assert_eq!(ex & (WS_EX_TOOLWINDOW.0 | WS_EX_APPWINDOW.0), WS_EX_TOOLWINDOW.0);
+        }
+    }
+
+    #[test]
+    fn no_style_brings_a_frame_back() {
+        unsafe {
+            let hwnd = window();
+            let style = || GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            assert_ne!(style() & FRAME, 0, "made with one, as tao does");
+            assert!(no_title_bar(hwnd, false));
+            assert_eq!(style() & (FRAME | WS_POPUP.0), WS_POPUP.0);
+            // As tao writes it again at each show.
+            SetWindowLongPtrW(hwnd, GWL_STYLE, 0x14C8_0000);
+            assert_eq!(style() & (FRAME | WS_POPUP.0), WS_POPUP.0);
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}

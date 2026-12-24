@@ -139,7 +139,14 @@ windows = { version = "0.61", features = [
   # The dock (dock/): icons at 48 px from the system image list, and the
   # screen's density for its place at the bottom.
   "Win32_UI_Controls",
+  # Told as another app's pop-up comes up (popups.rs).
+  "Win32_UI_Accessibility",
   "Win32_UI_HiDpi",
+  # The other apps' notifications in the panel over the dock (dock/toasts.rs).
+  "ApplicationModel",
+  "Foundation_Collections",
+  "UI_Notifications",
+  "UI_Notifications_Management",
 ] }
 # The clipboard for Flow dictation, kept out of the clipboard history, and the
 # clipboard history's text, files and pictures (clipboard.rs). MIT/Apache-2.0.

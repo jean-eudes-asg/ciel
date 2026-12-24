@@ -195,7 +195,8 @@ test("the answer key's card changes in place: no new arrival, the answer whole",
   assert.deepEqual(arrived, ["answer-1"]);
   assert.ok(card.active);
   assert.equal(card.hovered, false);
-  card.pop.fire("mouseenter");
+  card.pop.fire("mouseenter", { screenX: 5, screenY: 5 });
+  card.pop.fire("mousemove", { screenX: 6, screenY: 5 });
   assert.equal(card.hovered, true);
   card.pop.fire("mouseleave");
   assert.equal(card.hovered, false);

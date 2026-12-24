@@ -322,6 +322,11 @@ pub fn leave() {
     });
 }
 
+/// An app's windows are up, or about to go.
+pub fn showing() -> bool {
+    PREVIEW.with(|p| p.try_borrow().is_ok_and(|p| p.as_ref().is_some_and(|p| p.for_id.is_some())))
+}
+
 pub fn hide() {
     let hwnd = PREVIEW.with(|p| {
         let mut p = p.borrow_mut();

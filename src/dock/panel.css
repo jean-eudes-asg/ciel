@@ -1,6 +1,7 @@
 /* The panel over the dock (panel.ts): the island's card, as tall as what it
    holds. The corner's: Tools → Controls without the apps, which the dock
-   has. The clock's: the month (Tools → Calendar), the notifications under. */
+   has. The clock's: the month (Tools → Calendar), the notifications under.
+   A right click's menu, on Windows. */
 
 .dock-panel.card {
   width: 380px;
@@ -55,6 +56,83 @@
 
 .panel-notes .inbox-empty {
   padding: 14px 0 6px;
+}
+
+.panel-notes .inbox-row-body {
+  white-space: pre-line;
+}
+
+.panel-notes .tool-link {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.panel-notes [hidden] {
+  display: none;
+}
+
+/* Windows: it would count Ciel's own alone, and the clock beside it has them all. */
+.dock-panel.windows .os-bell {
+  display: none;
+}
+
+/* A right click's menu: an app's name over what can be done with it. */
+.dock-panel[data-kind="menu"] {
+  width: max-content;
+  min-width: 190px;
+  max-width: 300px;
+  padding: 5px;
+  border-radius: 12px;
+}
+
+.panel-menu {
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.panel-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: 500 12.5px var(--font);
+  text-align: start;
+  cursor: pointer;
+}
+
+.panel-menu button.app {
+  font-weight: 600;
+}
+
+.panel-menu button:hover,
+.panel-menu button:focus-visible {
+  background: rgb(var(--fg) / 0.12);
+  outline: none;
+}
+
+.panel-menu img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.panel-menu span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-menu hr {
+  width: auto;
+  height: 1px;
+  margin: 4px 10px;
+  border: 0;
+  background: var(--hairline);
 }
 
 /* Over Ciel's tile (dock-hover): the request that waits, the agents, the plans. */
@@ -257,9 +335,16 @@
 }
 
 /* Opening, it rises a little from the dock with the island's spring;
-   going, it fades as it settles back (FADE_MS in dock/linux.rs). */
+   going, it fades as it settles back (FADE_MS in dock/linux.rs, panel.rs). */
 .dock-panel {
   transform-origin: 50% 100%;
+}
+
+/* Windows: until its window draws, or it would be there at once, risen already.
+   Not 0: nothing is painted at 0, and the first opening would rise unpainted. */
+.dock-panel.waiting {
+  opacity: 0.01;
+  will-change: opacity, transform;
 }
 
 .dock-panel.enter {

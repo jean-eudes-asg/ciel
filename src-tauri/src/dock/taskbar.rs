@@ -1,5 +1,5 @@
 // The Windows taskbar, hidden while the dock takes its place (Settings →
-// Island → Dock → Hide the Windows taskbar), and always put back as it was:
+// Desktop → Dock → Hide the Windows taskbar), and always put back as it was:
 // when that is turned off or the dock goes, when Ciel quits, if Ciel stops on
 // an error (a panic hook), and at the next launch should it have been stopped
 // any other way: a file says what to put back, written before anything is
@@ -7,8 +7,9 @@
 //
 // Hidden as other docks hide it: set to hide itself, so it keeps no room at the
 // bottom of the screen (the other screens' taskbars do the same, and come up
-// when pointed at), and the main screen's window hidden. Its auto-hide is put
-// back to what it was.
+// when pointed at), and the main screen's window hidden. The other screens'
+// are hidden too while the dock comes up there itself (its auto-hide). The
+// taskbar's own auto-hide is put back to what it was.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +19,7 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
+    FindWindowExW, FindWindowW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
 };
 
 /// What to put back, in Ciel's settings folder.
@@ -32,6 +33,8 @@ struct Saved {
 }
 
 static HIDDEN: AtomicBool = AtomicBool::new(false);
+/// The other screens' taskbars are hidden with the main one.
+static EVERYWHERE: AtomicBool = AtomicBool::new(false);
 /// Shown for a moment from the dock: it is left alone until it goes again.
 static REVEALED: AtomicBool = AtomicBool::new(false);
 /// Ciel is quitting: once put back, nothing hides it again. (Putting it back
@@ -45,6 +48,26 @@ fn file() -> PathBuf {
 
 fn tray() -> Option<HWND> {
     unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok().filter(|h| !h.is_invalid())
+}
+
+/// The other screens' taskbars.
+fn others() -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    while let Ok(next) = unsafe { FindWindowExW(None, found.last().copied(), w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) } {
+        if next.is_invalid() || found.contains(&next) {
+            break;
+        }
+        found.push(next);
+    }
+    found
+}
+
+fn put_away(taskbar: HWND) {
+    unsafe {
+        if IsWindowVisible(taskbar).as_bool() {
+            let _ = ShowWindow(taskbar, SW_HIDE);
+        }
+    }
 }
 
 fn data(tray: HWND) -> APPBARDATA {
@@ -99,10 +122,31 @@ pub fn hide() -> bool {
     true
 }
 
+/// The other screens' taskbars hidden with the main one (`on`), or back.
+/// Nothing while the main one shows.
+pub fn everywhere(on: bool) {
+    if !hidden() || EVERYWHERE.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    for taskbar in others() {
+        if on {
+            put_away(taskbar);
+        } else {
+            let _ = unsafe { ShowWindow(taskbar, SW_SHOWNA) };
+        }
+    }
+}
+
+/// The other screens' taskbars are hidden now.
+pub fn is_everywhere() -> bool {
+    hidden() && EVERYWHERE.load(Ordering::Relaxed)
+}
+
 /// Puts the taskbar back as it was, if Ciel hid it (now or before a crash).
 pub fn restore() {
     let saved = read();
     let was_hidden = HIDDEN.swap(false, Ordering::Relaxed);
+    EVERYWHERE.store(false, Ordering::Relaxed);
     REVEALED.store(false, Ordering::Relaxed);
     if saved.is_none() && !was_hidden {
         return;
@@ -111,6 +155,10 @@ pub fn restore() {
     let Some(tray) = tray() else { return };
     unsafe {
         let _ = ShowWindow(tray, SW_SHOWNA);
+        // Those never hidden are showing already.
+        for taskbar in others() {
+            let _ = ShowWindow(taskbar, SW_SHOWNA);
+        }
     }
     if saved.as_ref().is_some_and(|s| !s.auto_hide) {
         set_state(tray, state(tray) & !ABS_AUTOHIDE);
@@ -127,15 +175,17 @@ pub fn quit() {
 
 /// Explorer showed it again by itself (it does, now and then): hidden again.
 pub fn keep_hidden() {
-    if !hidden() || REVEALED.load(Ordering::Relaxed) {
+    if !hidden() {
         return;
     }
-    if let Some(tray) = tray() {
-        if unsafe { IsWindowVisible(tray) }.as_bool() {
-            unsafe {
-                let _ = ShowWindow(tray, SW_HIDE);
-            }
+    // Shown for a moment, the main one is left alone.
+    if !REVEALED.load(Ordering::Relaxed) {
+        if let Some(tray) = tray() {
+            put_away(tray);
         }
+    }
+    if EVERYWHERE.load(Ordering::Relaxed) {
+        others().into_iter().for_each(put_away);
     }
 }
 
