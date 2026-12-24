@@ -93,7 +93,7 @@ const controls: Partial<Record<PageId, string[]>> = {
   dock: [N_("Show the dock"), N_("Hide the dock"), N_("Music in the dock"), N_("Widgets"), N_("Magnify icons under the pointer"),
     N_("Hide the Windows taskbar"), N_("Hide GNOME's top bar"), N_("Ciel's window animations")],
   wallpaper: [N_("Ciel's sky"), N_("Animated"), N_("The flip clock"), N_("Location"), N_("Moods"), N_("Themes"),
-    N_("Photos"), N_("Horizontal position"), N_("Vertical position")],
+    N_("Photos"), N_("Horizontal position"), N_("Vertical position"), N_("Edit desktop"), N_("Desktop layout")],
   screensaver: [N_("Flip clock after"), N_("Clock size"), N_("Show the date"), N_("Screens off at night")],
   appearance: [N_("Colours"), N_("Shape"), N_("Notch"), N_("Sky island"), N_("Replies"), N_("In a bubble"),
     N_("Open on hover"), N_("Auto-close"), N_("Close when I click outside"), N_("Island lives on"), N_("Step aside for what is under the island")],

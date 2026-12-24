@@ -23,6 +23,7 @@ test("search finds controls without rendering their pages and ranks page titles 
     taskbar: "dock", "  DOCK  music ": "dock", "auto close": "appearance", volume: "sound",
     "weekly recap": "updates", nickname: "pets", "RAIN alerts": "tools", microphone: "flowsettings",
     webhook: "integrations", "discord": "speak", "desktop apps": "notifications", "open at startup": "general",
+    "edit desktop": "wallpaper", "desktop layout": "wallpaper",
   })) assert.equal(searchPages(query)[0]?.page.id, page, query);
   assert.equal(searchPages("rain alerts")[0].target, "Rain alerts");
   assert.deepEqual(searchPages(" "), []);
