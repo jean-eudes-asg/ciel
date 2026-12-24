@@ -2,7 +2,7 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-24
 
 ### Added
 
@@ -40,6 +40,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   speaker edit. (#20)
 - Enter on the Wi-Fi or Bluetooth menu arrow no longer turns the switch on or
   off. (#21)
+- On GNOME, the Ubuntu Dock no longer stays on screen next to Ciel's dock
+  after you quit Ciel and start it again, as a reinstall does. If it is stuck
+  on your screen now, log out and back in once. (#22)
 
 ## [0.6.1] - 2026-12-22
 
@@ -897,6 +900,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.7.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.7.0
 [0.6.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.0
 [0.5.2]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.5.2
