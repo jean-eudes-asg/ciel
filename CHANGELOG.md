@@ -2,6 +2,39 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- **Hide the dock** now works on Windows, on every screen (Settings →
+  Desktop → Dock). The dock stays out of sight and comes up on whichever
+  screen's bottom edge you touch, then goes once the pointer has left it.
+  Windows take the whole screen. It needs the bottom edge to itself: turn on
+  Hide the Windows taskbar as well, which then hides it on your other
+  screens too.
+- On Windows, the dock opens Ciel's own panels instead of Windows'. Click
+  the icons in its corner for volume, brightness, Wi-Fi, Bluetooth and the
+  other controls, or the time for the month with your notifications under it.
+  Right-click an app or the dock for a menu in the same black. Each opens
+  above the dock on the screen you clicked, and goes with Escape or a click
+  elsewhere. Win+A and Win+N still open Windows' own.
+- **Other apps' notifications** (Settings → Desktop → Dock, off until you turn
+  it on): Windows' notifications listed under the calendar with Ciel's. Click
+  one to open its app. With this alone, Ciel reads them only while that panel
+  is open and keeps none.
+- **Other apps' pop-ups in the island** on Windows (Settings → Preferences →
+  Notifications → Desktop apps, off until you turn it on): a new notification
+  comes as a card in the island instead of Windows' pop-up. Choose for each
+  app whether Ciel or Windows shows it; apps for calls and alarms start with
+  Windows, whose pop-ups have Answer and Snooze. While the island is open, its
+  bell counts them and the cards come once it folds. When Ciel is paused or
+  records a call, Windows shows them.
+
+### Fixed
+
+- Notification cards no longer pile up in the island when they come up under a
+  pointer nobody moves: they fold away on time, and stay while you read them.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

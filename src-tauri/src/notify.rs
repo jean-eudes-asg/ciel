@@ -93,6 +93,10 @@ pub enum Target {
     /// (whose window comes forward), and GNOME's own copy of it once known.
     #[cfg(target_os = "linux")]
     App { entry: String, pid: Option<u32>, shell: Option<ShellRef> },
+    /// Windows: its number in Windows' list, and the app that sent it, by its
+    /// id in the Start menu (popups.rs).
+    #[cfg(windows)]
+    Toast { id: u32, app: String },
 }
 
 /// GNOME Shell's copy of a notification, which its extension can open or
@@ -257,6 +261,25 @@ enum Own {
     Session(bool),
 }
 
+/// The island's answer for a card that stands for a pop-up of Windows': it has
+/// it, or Windows is to show it (popups.rs).
+#[tauri::command]
+pub fn popup_taken(id: String, taken: bool) {
+    #[cfg(windows)]
+    crate::popups::taken(&id, taken);
+    #[cfg(not(windows))]
+    let _ = (id, taken);
+}
+
+/// Windows: the apps whose pop-ups the user can leave to Windows, for Settings.
+#[tauri::command]
+pub async fn popup_apps() -> Option<Value> {
+    #[cfg(windows)]
+    return serde_json::to_value(tauri::async_runtime::spawn_blocking(crate::popups::apps).await.ok()?).ok();
+    #[cfg(not(windows))]
+    None
+}
+
 /// The island's Open or Dismiss, or one of the card's own buttons.
 #[tauri::command]
 pub fn notification_action(app: AppHandle, id: String, action: String) {
@@ -310,6 +333,12 @@ fn act(id: &str, action: &str, ciel: impl FnOnce(Own)) {
         (Target::App { entry, pid, shell }, action) => {
             let open = action == "open";
             std::thread::spawn(move || desktop::act(&entry, pid, shell.as_ref(), open));
+        }
+        // Windows' list and the app's launch: off the UI thread too.
+        #[cfg(windows)]
+        (Target::Toast { id, app }, action) => {
+            let open = action == "open";
+            std::thread::spawn(move || crate::dock::toasts::act(id, &app, open));
         }
         _ => {}
     }

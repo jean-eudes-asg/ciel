@@ -1,9 +1,11 @@
 // Notifications in the island: when one arrives (core/notifications.ts), the
 // folded island slides out with its app's icon and title beside Ciel, and the
 // card shows under it — the app, the title, the text, Open and Dismiss —
-// for a few seconds, longer while the pointer is on it. Several at once: the
-// newest shows, with how many more came, and they all fold away together (they
-// are still in Ciel's list, views/inbox.ts). Dictation goes first: a
+// for a few seconds, longer while the pointer is on it. One that comes up under
+// a pointer nobody moves folds as usual: held there, the next ones would pile up
+// while the user is away. Several at once: the newest shows, with how many more
+// came, and they all fold away together (they are still in Ciel's list,
+// views/inbox.ts). Dictation goes first: a
 // notification that arrives meanwhile waits for it to end. During a call the
 // Notetaker records, the call keeps the folded island's row and only the
 // answer key's cards show, under it; the others wait for the call to end.
@@ -11,13 +13,19 @@
 // comes, in place and without announcing it again; whole, it has Copy, which
 // puts it on the clipboard and leaves the card there.
 //
+// On Windows, another app's stands for a pop-up Rust has just hidden
+// (src-tauri/src/popups.rs): the island says whether it has it. Open or in a
+// dictation, it does: the open island's bell counts it, and its card comes as
+// the island is free, like Ciel's own. In a call the Notetaker records, which
+// can last, or paused, Windows shows it, and the card is let go.
+//
 // Open goes back to where it came from (Rust: the tab in Chrome, the mail in
 // Gmail, the app); Dismiss only takes it out of the island and the list.
 
 import { Bridge, onEvent } from "../core/bridge";
 import {
-  addNotification, applyUpdate, cardButtons, isAnswerKeyCard, keepsCard, MAX_UNSEEN, nextToShow, parseNotification,
-  parseNotificationUpdate, showFor, timeSpan, type CielNotification,
+  addNotification, applyUpdate, cardButtons, isAnswerKeyCard, isPopup, keepsCard, MAX_UNSEEN, nextToShow, parseNotification,
+  parseNotificationUpdate, POPUP_WAIT_MS, showFor, timeSpan, type CielNotification,
 } from "../core/notifications";
 import { State } from "../core/state";
 import { Tools } from "../tools/store";
@@ -39,6 +47,8 @@ export interface NotificationCard {
    * a call the Notetaker records holds the row, and only the answer key's show.
    */
   sync(free: boolean, inCall?: boolean): void;
+  /** Where the pointer is, in the window: the page isn't always told that it left the card. */
+  pointerAt(x: number, y: number): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
@@ -54,6 +64,9 @@ function own(e: HTMLElement): HTMLElement {
   return e;
 }
 
+/** How far off the card the pointer still counts as on it, in pixels. */
+const EDGE = 2;
+
 /** Where notifications come from: Rust's events, or a preview page. */
 export type NotificationSource = (deliver: (raw: unknown) => void) => void;
 
@@ -65,25 +78,44 @@ export function buildNotificationCard(
   onArrive: (n: CielNotification) => void,
   source: NotificationSource = FROM_RUST,
   updates: NotificationSource = UPDATES_FROM_RUST,
+  popupTaken: (id: string, taken: boolean) => void = (id, taken) => void Bridge.popupTaken(id, taken),
 ): NotificationCard {
   let queue: CielNotification[] = [];
   /** The one showing, if any. */
   let showing: CielNotification | null = null;
   let free = false;
   let inCall = false;
-  let hovered = false;
+  /** The pointer moved on the card showing, and the page hasn't seen it leave. */
+  let moved = false;
+  /** The island saw it leave (`pointerAt`). */
+  let away = false;
+  /** Where it last was on the card, on the screen. */
+  let spot = "";
   let timer: number | null = null;
 
   const strip = el("div", "note-strip");
   const pop = own(el("div", "note-pop"));
-  pop.addEventListener("mouseenter", () => {
-    hovered = true;
-    stopTimer();
+  // The page also enters the card when it comes up under a still pointer.
+  pop.addEventListener("mouseenter", (e) => (spot = `${e.screenX},${e.screenY}`));
+  pop.addEventListener("mousemove", (e) => {
+    const at = `${e.screenX},${e.screenY}`;
+    if (at === spot) return;
+    spot = at;
+    hover(true, away);
   });
-  pop.addEventListener("mouseleave", () => {
-    hovered = false;
-    startTimer();
-  });
+  pop.addEventListener("mouseleave", () => hover(false));
+
+  const hovered = () => moved && !away;
+
+  /** On the card, its time stops; it starts again as the pointer leaves. */
+  function hover(on: boolean, gone = false) {
+    const was = hovered();
+    moved = on;
+    away = on && gone;
+    if (hovered() === was) return;
+    if (was) startTimer();
+    else stopTimer();
+  }
 
   function stopTimer() {
     if (timer != null) window.clearTimeout(timer);
@@ -92,13 +124,15 @@ export function buildNotificationCard(
 
   function startTimer() {
     stopTimer();
-    if (!showing || hovered) return;
+    if (!showing || hovered()) return;
     // 0 (Settings): it stays until opened or dismissed.
     const ms = showFor(showing, State.settings.notificationSeconds);
     if (ms === 0) return;
     timer = window.setTimeout(() => {
       timer = null;
       // Shown long enough: it folds away, with the ones that came with it.
+      const popups = queue.filter(isPopup).length;
+      if (popups) void Bridge.log(`notifications: ${popups} folded away`);
       queue = [];
       showing = null;
       next();
@@ -109,6 +143,7 @@ export function buildNotificationCard(
     queue = queue.filter((q) => q.id !== n.id);
     if (showing?.id === n.id) showing = null;
     stopTimer();
+    if (isPopup(n)) void Bridge.log(`notifications: one ${action === "dismiss" ? "dismissed" : "opened"} on its card`);
     settle(n.id, action);
     next();
   }
@@ -170,19 +205,52 @@ export function buildNotificationCard(
     onChange();
   }
 
+  /** Windows' pop-up for `n` was hidden: the island has its card, now or once it is free, or gives it back. */
+  function answerFor(n: CielNotification) {
+    const has = () => !inCall && (free || State.mode !== "hidden") && queue.some((q) => q.id === n.id);
+    if (has()) {
+      if (!free) void Bridge.log(`notifications: one waits, the island is ${State.mode === "expanded" ? "open" : "in use"}`);
+      return popupTaken(n.id, true);
+    }
+    // Folded away, it takes a moment to come out.
+    window.setTimeout(() => {
+      // Opened or dismissed meanwhile: it was seen.
+      if (!State.notifications.some((k) => k.id === n.id) || has()) return popupTaken(n.id, true);
+      void Bridge.log(`notifications: the island can't have one (${inCall ? "in a call" : "it stayed away"})`);
+      popupTaken(n.id, false);
+      State.notifications = State.notifications.filter((k) => k.id !== n.id);
+      queue = queue.filter((q) => q.id !== n.id);
+      if (showing?.id === n.id) {
+        showing = null;
+        stopTimer();
+      }
+      next();
+    }, POPUP_WAIT_MS);
+  }
+
   source((raw) => {
     const n = parseNotification(raw);
+    if (!n) return;
     // Paused from the tray: Ciel says nothing.
-    if (!n || State.paused) return;
+    if (State.paused) {
+      if (isPopup(n)) popupTaken(n.id, false);
+      return;
+    }
     State.notifications = addNotification(State.notifications, n, MAX_UNSEEN);
     // Do not disturb (Tools → Controls): kept in the list, not shown, but
     // for the answer key's, which a press asked for.
-    if (Tools.controls?.dnd && !isAnswerKeyCard(n)) return onChange();
+    if (Tools.controls?.dnd && !isAnswerKeyCard(n)) {
+      if (isPopup(n)) popupTaken(n.id, true);
+      return onChange();
+    }
     queue = addNotification(queue, n);
-    // A newer one takes the place of the one showing.
+    // A newer one takes the place of the one showing, and its time runs until
+    // the pointer moves on it.
     showing = null;
+    hover(false);
     onArrive(n);
     next();
+    if (isPopup(n)) answerFor(n);
   });
 
   // A card that says something new: in place, no sound, no new arrival.
@@ -202,7 +270,7 @@ export function buildNotificationCard(
   return {
     el: strip,
     pop,
-    get hovered() { return free && showing != null && hovered; },
+    get hovered() { return free && showing != null && hovered(); },
     get active() {
       return free && showing != null;
     },
@@ -221,9 +289,16 @@ export function buildNotificationCard(
         showing = null;
         stopTimer();
       }
-      if (!free) stopTimer();
-      else if (showing) startTimer();
+      if (!free) {
+        hover(false);
+        stopTimer();
+      } else if (showing) startTimer();
       next();
+    },
+    pointerAt(x: number, y: number) {
+      if (!moved) return;
+      const r = pop.getBoundingClientRect();
+      hover(true, x < r.left - EDGE || x > r.right + EDGE || y < r.top - EDGE || y > r.bottom + EDGE);
     },
   };
 }

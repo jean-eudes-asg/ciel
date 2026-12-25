@@ -38,7 +38,8 @@ fn data_url(path: &std::path::Path) -> Option<String> {
 }
 
 /// "screenshot", "settings", "soundSettings", "networkSettings",
-/// "powerSettings", "lock", "suspend", "restart", "powerOff", "logOut".
+/// "powerSettings", "lock", "suspend", "restart", "powerOff", "logOut";
+/// Windows: "notificationSettings", which apps may read the notifications.
 #[tauri::command]
 pub async fn system_action(what: String) -> bool {
     let done = tauri::async_runtime::spawn_blocking(move || platform::act(&what).then_some(()).ok_or(what))
@@ -266,7 +267,7 @@ mod platform {
 
 /// The dock's apps share the taskbar's pins and how their icons are read (dock/).
 #[cfg(windows)]
-pub(crate) use platform::{dock_icon, pinned};
+pub(crate) use platform::{app_icon, app_name, dock_icon, pinned, start_app};
 /// GNOME's favourites are the dock's pins; their icons are read as here (dock/linux.rs).
 #[cfg(target_os = "linux")]
 pub(crate) use platform::{desktop_apps, set_favorites};
@@ -276,17 +277,20 @@ mod platform {
     use std::path::PathBuf;
     use std::process::Command;
 
-    use windows::core::{HSTRING, PCWSTR};
+    use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
         DIB_RGB_COLORS, HGDIOBJ,
     };
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::System::Power::SetSuspendState;
     use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        SHGetFileInfoW, SHGetImageList, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SYSICONINDEX,
-        SHIL_EXTRALARGE, SHIL_JUMBO,
+        BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SHGetFileInfoW, SHGetImageList,
+        SHParseDisplayName, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGFI_SYSICONINDEX,
+        SHIL_EXTRALARGE, SHIL_JUMBO, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL};
 
@@ -307,6 +311,7 @@ mod platform {
             "soundSettings" => open_uri("ms-settings:sound"),
             // Windows' own list of networks, beside the taskbar.
             "networkSettings" => open_uri("ms-availablenetworks:"),
+            "notificationSettings" => open_uri("ms-settings:privacy-notifications"),
             "powerSettings" => open_uri("ms-settings:powersleep"),
             "lock" => run("rundll32.exe", &["user32.dll,LockWorkStation"]),
             "suspend" => unsafe { SetSuspendState(false, false, false) },
@@ -349,8 +354,13 @@ mod platform {
         if got == 0 {
             return None;
         }
+        listed_icon(info.iIcon)
+    }
+
+    /// One of the system's 48 px icons, by its place in their list.
+    fn listed_icon(at: i32) -> Option<String> {
         let list: IImageList = unsafe { SHGetImageList(SHIL_EXTRALARGE as i32) }.ok()?;
-        let icon = unsafe { list.GetIcon(info.iIcon, ILD_TRANSPARENT.0) }.ok()?;
+        let icon = unsafe { list.GetIcon(at, ILD_TRANSPARENT.0) }.ok()?;
         if icon.is_invalid() {
             return None;
         }
@@ -359,6 +369,89 @@ mod platform {
             let _ = DestroyIcon(icon);
         }
         png
+    }
+
+    /// An app of the Start menu, found by its id (AppUserModelID).
+    struct StartItem(*mut ITEMIDLIST);
+
+    impl StartItem {
+        fn find(id: &str) -> Option<StartItem> {
+            let name = HSTRING::from(format!("shell:AppsFolder\\{id}"));
+            let mut item = std::ptr::null_mut();
+            unsafe { SHParseDisplayName(&name, None, &mut item, 0, None) }.ok()?;
+            Some(StartItem(item))
+        }
+    }
+
+    impl Drop for StartItem {
+        fn drop(&mut self) {
+            unsafe { CoTaskMemFree(Some(self.0 as *const _)) };
+        }
+    }
+
+    /// The id the Start menu has an app under: its own, else the one entry of
+    /// that very name (a program may send its notifications under an id its
+    /// shortcut doesn't have). The thread needs COM, here and for `app_icon`.
+    pub(crate) fn start_app(id: &str, name: &str) -> Option<String> {
+        if !id.is_empty() && StartItem::find(id).is_some() {
+            return Some(id.to_string());
+        }
+        if name.is_empty() {
+            return None;
+        }
+        let text = |item: &IShellItem, how: SIGDN| unsafe {
+            let raw = item.GetDisplayName(how).ok()?;
+            let text = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0 as *const _));
+            text
+        };
+        let folder: IShellItem = unsafe { SHCreateItemFromParsingName(w!("shell:AppsFolder"), None) }.ok()?;
+        let all: IEnumShellItems = unsafe { folder.BindToHandler(None, &BHID_EnumItems) }.ok()?;
+        let mut found = None;
+        loop {
+            let (mut next, mut got) = ([None], 0);
+            if unsafe { all.Next(&mut next, Some(&mut got)) }.is_err() || got == 0 {
+                return found;
+            }
+            let Some(item) = next[0].take() else { return found };
+            if text(&item, SIGDN_NORMALDISPLAY).as_deref() == Some(name) {
+                // Two of that name: which one isn't known.
+                if found.is_some() {
+                    return None;
+                }
+                found = text(&item, SIGDN_PARENTRELATIVEPARSING).filter(|id| StartItem::find(id).is_some());
+            }
+        }
+    }
+
+    /// The name of an app, by the id the Start menu has it under; none: it isn't there.
+    pub(crate) fn app_name(id: &str) -> Option<String> {
+        unsafe {
+            let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).ok()?;
+            let raw = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+            let name = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0 as *const _));
+            name
+        }
+    }
+
+    /// The icon of an app, by the id the Start menu has it under.
+    pub(crate) fn app_icon(id: &str) -> Option<String> {
+        let item = StartItem::find(id)?;
+        let mut info = SHFILEINFOW::default();
+        let got = unsafe {
+            SHGetFileInfoW(
+                PCWSTR(item.0 as *const u16),
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut info),
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_SYSICONINDEX | SHGFI_PIDL,
+            )
+        };
+        if got == 0 {
+            return None;
+        }
+        listed_icon(info.iIcon)
     }
 
     fn small_icon(path: &std::path::Path) -> Option<String> {

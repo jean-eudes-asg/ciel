@@ -159,6 +159,9 @@ export interface BrainReads {
   finance: boolean;
 }
 
+/** Who shows an app's pop-ups on Windows (Settings.popupApps). */
+export type PopupShower = "ciel" | "windows";
+
 export interface Settings {
   soundEnabled: boolean;
   soundVolume: number;
@@ -191,8 +194,10 @@ export interface Settings {
   notificationSeconds: number;
   /** How many minutes before a meeting of the Calendar pill its card shows; 0: never. */
   meetingReminderMinutes: number;
-  /** Linux: the other apps' notifications show in the island too. */
+  /** The other apps' notifications show in the island too: Linux, and Windows in place of its pop-ups. */
   desktopNotifications: boolean;
+  /** Windows: who shows an app's pop-ups, by the app's id; only the user's own choices (src-tauri/src/popups.rs). */
+  popupApps: Record<string, PopupShower>;
   /** GNOME: Ciel's extension hides the top bar, the island has the top. */
   hideGnomePanel: boolean;
   /** Windows: Ciel's windows are left out of screen shares, recordings and screenshots (src-tauri/src/capture.rs). */
@@ -329,6 +334,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationSeconds: 7,
   meetingReminderMinutes: 5,
   desktopNotifications: false,
+  popupApps: {},
   hideGnomePanel: false,
   hideFromScreenSharing: false,
   answersInShares: true,
@@ -362,7 +368,7 @@ export const DEFAULT_SETTINGS: Settings = {
   wallpaper: { ...DEFAULT_WALLPAPER },
   brainReads: { calendar: true, notes: true, finance: false },
   tools: { ...DEFAULT_TOOL_PREFS },
-  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, windowAnimations: false, pins: null },
+  dock: { on: false, hideTaskbar: false, magnify: true, taskView: true, widgets: false, music: true, autoHide: false, windowAnimations: false, appNotifications: false, pins: null },
   windowTheme: "black",
   islandTheme: "black",
   islandShape: "notch",

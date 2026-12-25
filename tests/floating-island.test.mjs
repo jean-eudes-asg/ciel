@@ -456,7 +456,12 @@ test("floating island", async t => {
     assert.ok(f.ready && !f.drifting);
     emit("notification", { id: "pause", source: "desktop", app: "Mail", title: "Hello", at: 1 });
     settle();
-    island.notes.pop.fire("mouseenter");
+    // On the card, which hangs off the pet: off the island, and moving.
+    const { pop } = island.notes;
+    pop.getBoundingClientRect = () => ({ left: -600, top: -600, right: -400, bottom: -400, width: 200, height: 200 });
+    t.after(() => delete pop.getBoundingClientRect);
+    pop.fire("mouseenter", { screenX: 5, screenY: 5 });
+    pop.fire("mousemove", { screenX: 6, screenY: 5 });
     island.onCursor(-500, -500);
     settle();
     assert.ok(island.notes.hovered);

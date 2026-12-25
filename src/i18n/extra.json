@@ -13245,6 +13245,94 @@
    "ru": "Он появляется, когда указатель доходит до нижнего края его экрана, и уходит, как только указатель его покинет. Окна тогда занимают весь экран.",
    "id": "Dock muncul saat penunjuk mencapai bagian bawah layarnya, dan pergi begitu penunjuk meninggalkannya. Jendela lalu memakai seluruh layar."
   },
+  "While the Windows taskbar shows at the bottom of the main screen, the dock stays too. Hide the taskbar below.": {
+   "zh-Hans": "只要 Windows 任务栏显示在主屏幕底部，程序坞也会一直显示。请在下方隐藏任务栏。",
+   "hi": "जब तक Windows टास्कबार मुख्य स्क्रीन के नीचे दिखता है, डॉक भी दिखता रहता है। टास्कबार को नीचे से छिपाएँ।",
+   "es": "Mientras la barra de tareas de Windows se muestre en la parte inferior de la pantalla principal, el dock también se queda. Oculta la barra de tareas más abajo.",
+   "ar": "ما دام شريط مهام Windows ظاهرًا أسفل الشاشة الرئيسية، يبقى شريط الإرساء ظاهرًا أيضًا. أخفِ شريط المهام من الخيار أدناه.",
+   "fr": "Tant que la barre des tâches de Windows s'affiche en bas de l'écran principal, le dock reste aussi. Masquez la barre des tâches ci-dessous.",
+   "bn": "মূল স্ক্রিনের নিচে Windows টাস্কবার দেখা গেলে ডকও থেকে যায়। নিচের বিকল্প থেকে টাস্কবার লুকান।",
+   "pt-BR": "Enquanto a barra de tarefas do Windows aparecer na parte de baixo da tela principal, o dock também fica. Oculte a barra de tarefas abaixo.",
+   "ru": "Пока панель задач Windows видна внизу главного экрана, док тоже остаётся. Скройте панель задач ниже.",
+   "id": "Selama taskbar Windows tampil di bagian bawah layar utama, dock juga tetap tampil. Sembunyikan taskbar di bawah."
+  },
+  "Show other apps' notifications here": {
+   "zh-Hans": "在此显示其他应用的通知",
+   "hi": "दूसरे ऐप्स की सूचनाएँ यहाँ दिखाएँ",
+   "es": "Mostrar aquí las notificaciones de otras aplicaciones",
+   "ar": "عرض إشعارات التطبيقات الأخرى هنا",
+   "fr": "Afficher ici les notifications des autres applications",
+   "bn": "অন্য অ্যাপের বিজ্ঞপ্তি এখানে দেখান",
+   "pt-BR": "Mostrar aqui as notificações de outros aplicativos",
+   "ru": "Показывать здесь уведомления других приложений",
+   "id": "Tampilkan notifikasi aplikasi lain di sini"
+  },
+  "Windows keeps other apps' notifications from Ciel. Open its settings": {
+   "zh-Hans": "Windows 不允许 Ciel 读取其他应用的通知。打开 Windows 设置",
+   "hi": "Windows Ciel को दूसरे ऐप्स की सूचनाएँ पढ़ने नहीं देता। Windows की सेटिंग खोलें",
+   "es": "Windows no deja que Ciel lea las notificaciones de otras aplicaciones. Abrir la configuración de Windows",
+   "ar": "لا يسمح Windows لـ Ciel بقراءة إشعارات التطبيقات الأخرى. افتح إعدادات Windows",
+   "fr": "Windows ne laisse pas Ciel lire les notifications des autres applications. Ouvrir ses paramètres",
+   "bn": "Windows Ciel-কে অন্য অ্যাপের বিজ্ঞপ্তি পড়তে দেয় না। Windows-এর সেটিংস খুলুন",
+   "pt-BR": "O Windows não deixa o Ciel ler as notificações de outros aplicativos. Abrir as configurações do Windows",
+   "ru": "Windows не даёт Ciel читать уведомления других приложений. Открыть параметры Windows",
+   "id": "Windows tidak mengizinkan Ciel membaca notifikasi aplikasi lain. Buka pengaturan Windows"
+  },
+  "Other apps' notifications": {
+   "zh-Hans": "其他应用的通知",
+   "hi": "दूसरे ऐप्स की सूचनाएँ",
+   "es": "Notificaciones de otras aplicaciones",
+   "ar": "إشعارات التطبيقات الأخرى",
+   "fr": "Notifications des autres applications",
+   "bn": "অন্য অ্যাপের বিজ্ঞপ্তি",
+   "pt-BR": "Notificações de outros aplicativos",
+   "ru": "Уведомления других приложений",
+   "id": "Notifikasi aplikasi lain"
+  },
+  "Listed under the calendar when you click the time. With this alone, Ciel reads them from Windows only while that panel is open, and keeps none of them.": {
+   "zh-Hans": "点击时间时，显示在日历下方。仅开启此项时，Ciel 只在该面板打开时从 Windows 读取这些通知，不会保留任何内容。",
+   "hi": "समय पर क्लिक करने पर ये कैलेंडर के नीचे दिखती हैं। केवल यही चालू हो तो Ciel इन्हें Windows से केवल तब पढ़ता है जब वह पैनल खुला हो, और कोई भी नहीं रखता।",
+   "es": "Aparecen debajo del calendario al hacer clic en la hora. Solo con esto activado, Ciel las lee de Windows solo mientras ese panel está abierto y no guarda ninguna.",
+   "ar": "تظهر أسفل التقويم عند النقر على الوقت. إذا كان هذا الخيار وحده مفعّلاً، يقرؤها Ciel من Windows فقط ما دامت تلك اللوحة مفتوحة، ولا يحتفظ بأي منها.",
+   "fr": "Elles s'affichent sous le calendrier quand vous cliquez sur l'heure. Avec ce seul réglage, Ciel les lit dans Windows seulement pendant que ce panneau est ouvert, et n'en garde aucune.",
+   "bn": "সময়ে ক্লিক করলে এগুলো ক্যালেন্ডারের নিচে দেখা যায়। শুধু এটি চালু থাকলে, সেই প্যানেল খোলা থাকলেই শুধু Ciel এগুলো Windows থেকে পড়ে, এবং কোনোটিই রাখে না।",
+   "pt-BR": "Aparecem abaixo do calendário quando você clica na hora. Só com isto ativado, o Ciel as lê do Windows só enquanto esse painel está aberto e não guarda nenhuma.",
+   "ru": "Показываются под календарём по нажатию на время. Если включено только это, Ciel читает их из Windows, только пока эта панель открыта, и ничего не хранит.",
+   "id": "Tampil di bawah kalender saat Anda mengklik jam. Dengan ini saja, Ciel membacanya dari Windows hanya selama panel itu terbuka, dan tidak menyimpan satu pun."
+  },
+  "Your other apps' notifications show in the island instead of as Windows' pop-ups. Windows still plays their sound and keeps them in its own list. A reminder or a call that waits for your answer comes back as Windows' pop-up after about 10 seconds.": {
+   "zh-Hans": "其他应用的通知会显示在灵动岛中，而不是 Windows 弹窗。Windows 仍会播放提示音，并将通知保留在自己的列表中。等待您回应的提醒或来电会在约 10 秒后重新以 Windows 弹窗显示。",
+   "hi": "आपके दूसरे ऐप्स की सूचनाएँ Windows के पॉप-अप के बजाय आइलैंड में दिखती हैं। Windows उनकी आवाज़ बजाता रहता है और उन्हें अपनी सूची में रखता है। जो रिमाइंडर या कॉल आपके जवाब का इंतज़ार करती है, वह लगभग 10 सेकंड बाद Windows के पॉप-अप के रूप में लौट आती है।",
+   "es": "Las notificaciones de tus otras aplicaciones aparecen en la isla en lugar de en las ventanas emergentes de Windows. Windows sigue reproduciendo su sonido y las guarda en su propia lista. Un recordatorio o una llamada que espera tu respuesta vuelve como ventana emergente de Windows tras unos 10 segundos.",
+   "ar": "تظهر إشعارات تطبيقاتك الأخرى في الجزيرة بدلاً من نوافذ Windows المنبثقة. يستمر Windows في تشغيل صوتها ويحتفظ بها في قائمته. أما التذكير أو المكالمة التي تنتظر ردك فتعود كنافذة Windows منبثقة بعد نحو 10 ثوانٍ.",
+   "fr": "Les notifications de vos autres applications s'affichent dans l'île au lieu des fenêtres de Windows. Windows joue toujours leur son et les garde dans sa propre liste. Un rappel ou un appel qui attend votre réponse revient dans une fenêtre de Windows après environ 10 secondes.",
+   "bn": "আপনার অন্য অ্যাপের বিজ্ঞপ্তি Windows-এর পপ-আপের বদলে আইল্যান্ডে দেখা যায়। Windows তাদের শব্দ বাজাতে থাকে এবং নিজের তালিকায় রাখে। যে রিমাইন্ডার বা কল আপনার উত্তরের অপেক্ষায় থাকে, তা প্রায় 10 সেকেন্ড পরে Windows-এর পপ-আপ হিসেবে ফিরে আসে।",
+   "pt-BR": "As notificações dos seus outros aplicativos aparecem na ilha em vez dos pop-ups do Windows. O Windows continua tocando o som e guarda as notificações na própria lista. Um lembrete ou uma chamada que espera sua resposta volta como pop-up do Windows após cerca de 10 segundos.",
+   "ru": "Уведомления других приложений показываются на острове вместо всплывающих окон Windows. Windows по-прежнему воспроизводит их звук и хранит их в своём списке. Напоминание или звонок, ожидающий ответа, примерно через 10 секунд снова появляется во всплывающем окне Windows.",
+   "id": "Notifikasi aplikasi lain tampil di pulau, bukan sebagai pop-up Windows. Windows tetap memutar suaranya dan menyimpannya di daftarnya sendiri. Pengingat atau panggilan yang menunggu jawaban Anda kembali sebagai pop-up Windows setelah sekitar 10 detik."
+  },
+  "Choose who shows each app's. Only Windows' own pop-ups have buttons such as Answer or Snooze, so apps for calls and alarms start with Windows.": {
+   "zh-Hans": "选择由谁显示每个应用的通知。只有 Windows 自己的弹窗带有“接听”或“稍后提醒”等按钮，因此通话和闹钟类应用默认由 Windows 显示。",
+   "hi": "चुनें कि हर ऐप की सूचना कौन दिखाए। जवाब देने या स्नूज़ जैसे बटन केवल Windows के अपने पॉप-अप में होते हैं, इसलिए कॉल और अलार्म वाले ऐप्स शुरू में Windows के पास रहते हैं।",
+   "es": "Elige quién muestra las de cada aplicación. Solo las ventanas emergentes de Windows tienen botones como Responder o Posponer, así que las aplicaciones de llamadas y alarmas empiezan con Windows.",
+   "ar": "اختر من يعرض إشعارات كل تطبيق. نوافذ Windows المنبثقة وحدها تحتوي على أزرار مثل الرد أو الغفوة، لذلك تبدأ تطبيقات المكالمات والمنبهات مع Windows.",
+   "fr": "Choisissez qui affiche celles de chaque application. Seules les fenêtres de Windows ont des boutons comme Répondre ou Répéter : les applications d'appels et d'alarmes commencent donc avec Windows.",
+   "bn": "প্রতিটি অ্যাপের বিজ্ঞপ্তি কে দেখাবে তা বেছে নিন। উত্তর দেওয়া বা স্নুজের মতো বোতাম শুধু Windows-এর নিজের পপ-আপে থাকে, তাই কল ও অ্যালার্মের অ্যাপ শুরুতে Windows-এর কাছে থাকে।",
+   "pt-BR": "Escolha quem mostra as de cada aplicativo. Só os pop-ups do próprio Windows têm botões como Atender ou Adiar, então os aplicativos de chamadas e alarmes começam com o Windows.",
+   "ru": "Выберите, кто показывает уведомления каждого приложения. Кнопки вроде «Ответить» или «Отложить» есть только во всплывающих окнах Windows, поэтому приложения для звонков и будильников сначала остаются за Windows.",
+   "id": "Pilih siapa yang menampilkan notifikasi tiap aplikasi. Hanya pop-up Windows sendiri yang memiliki tombol seperti Jawab atau Tunda, jadi aplikasi panggilan dan alarm awalnya ditangani Windows."
+  },
+  "An app appears here once it has sent a notification.": {
+   "zh-Hans": "应用发送过通知后会显示在这里。",
+   "hi": "कोई ऐप सूचना भेजने के बाद यहाँ दिखता है।",
+   "es": "Una aplicación aparece aquí cuando ha enviado una notificación.",
+   "ar": "يظهر التطبيق هنا بعد أن يرسل إشعارًا.",
+   "fr": "Une application apparaît ici une fois qu'elle a envoyé une notification.",
+   "bn": "কোনো অ্যাপ বিজ্ঞপ্তি পাঠানোর পর এখানে দেখা যায়।",
+   "pt-BR": "Um aplicativo aparece aqui depois de enviar uma notificação.",
+   "ru": "Приложение появляется здесь после того, как отправит уведомление.",
+   "id": "Aplikasi muncul di sini setelah mengirim notifikasi."
+  },
   "{agent} has finished \"{title}\".": {
    "zh-Hans": "{agent} 已完成“{title}”。",
    "hi": "{agent} ने “{title}” पूरा कर लिया।",

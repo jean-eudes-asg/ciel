@@ -61,7 +61,7 @@ export interface DockBar {
   /** The sound, the network and the battery, changed. */
   setSystem(s: SystemIcons): void;
   setSnapshot(s: DockSnapshot): void;
-  /** Slid away under a window (GNOME's auto-hide), or back. */
+  /** Slid away past the screen's edge (auto-hide), or back. */
   setAway(away: boolean): void;
   /** The cover of what plays (a data: URL), or null. */
   setArt(url: string | null): void;
@@ -621,6 +621,9 @@ export function buildDockBar(actions: DockActions): DockBar {
     const b = (e.target as Element).closest(".app");
     const id = b ? [...buttons].find(([, k]) => k.b === b)?.[0] ?? null : null;
     endPreview();
+    // The menu comes up over the name.
+    pointedAt = null;
+    placeLabel();
     actions.menu(id);
   });
 
