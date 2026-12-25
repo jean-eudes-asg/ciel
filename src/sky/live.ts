@@ -1,6 +1,6 @@
 // What the island, the live wallpaper windows and Settings say to each other.
 
-import type { DesktopFrame } from "../desktop/layout";
+import type { DesktopFrame, DesktopSpan } from "../desktop/layout";
 import type { Language } from "../i18n/i18n";
 import { Bridge } from "../core/bridge";
 import type { BotStateName } from "../core/layout";
@@ -24,6 +24,9 @@ export const WALLPAPER_EVENTS = {
 /** What a live window needs to draw the same sky as the stills. */
 export interface LiveScene {
   desktop?: DesktopFrame;
+  /** Live windows are numbered like wallpaper_monitors, starting at zero. */
+  primary?: number;
+  span?: DesktopSpan;
   language?: Language;
   mood: BotStateName;
   theme: Theme;

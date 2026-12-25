@@ -3,8 +3,9 @@
 // the rest (island/wallpaper.ts). Photos are downloaded only from the button,
 // with their credits listed under their theme.
 
-import { Bridge, emitToWindow, onEvent, type WallpaperPhoto, type WallpaperStatus } from "../core/bridge";
+import { Bridge, emitToWindow, onEvent, type WallpaperMonitor, type WallpaperPhoto, type WallpaperStatus } from "../core/bridge";
 import { moodName } from "../core/mood";
+import { HOST_OS } from "../core/pills";
 import type { BotStateName } from "../core/layout";
 import { h, clear } from "../views/dom";
 import { t, tn } from "../i18n/i18n";
@@ -13,8 +14,8 @@ import { MOODS, THEMES, wallpaperPrefs, type Theme, type WallpaperPrefs } from "
 import { sceneSpec } from "../sky/scenes";
 import { placeFor, sunTimes } from "../sky/sun";
 import { SkyRenderer } from "../sky/render";
-import { desktopFrame, layoutName, refreshPeriod, studioPrefs, type DesktopData } from "../desktop/layout";
-import { drawBackground, drawWidgets } from "../desktop/paint";
+import { desktopFrame, desktopSpan, layoutName, primaryIndex, refreshPeriod, studioPrefs, type DesktopData } from "../desktop/layout";
+import { drawBackgroundSlice, drawWidgets } from "../desktop/paint";
 import { WALLPAPER_EVENTS, decodePhoto, type LiveScene } from "../sky/live";
 
 /** How the page reads and saves the preferences (settings.json `wallpaper`). */
@@ -47,7 +48,7 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
     (!status.supported.lockScreen && (await Bridge.gnomeExtensionStatus())?.available);
   const monitors = (await Bridge.wallpaperMonitors()) ?? [];
   if (signal.aborted) return [];
-  const primary = monitors.find((m) => m.primary) ?? monitors[0];
+  const primary = monitors[primaryIndex(monitors)];
   const aspect = primary ? primary.width / primary.height : 16 / 9;
   const prefs = () => wallpaperPrefs(store.get());
   // A slider being dragged shows in the preview before it is saved.
@@ -59,7 +60,7 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
     store.set(next);
     preview.redraw();
   };
-  const preview = previewCanvas(() => ({ ...prefs(), ...draft }), aspect, signal);
+  const preview = previewCanvas(() => ({ ...prefs(), ...draft }), aspect, signal, monitors, status.supported.live);
   const layouts = h("select", { "aria-label": t("Desktop layout") });
   const list = () => {
     const studio = studioPrefs(prefs().studio);
@@ -107,7 +108,10 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
 // ── The preview ───────────────────────────────────────────────────────────────
 
 /** A small live picture of the scene for Ciel's current mood, drawn while on screen. */
-function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: AbortSignal) {
+function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: AbortSignal, monitors: WallpaperMonitor[], liveSupported: boolean) {
+  const primary = primaryIndex(monitors);
+  const span = desktopSpan(monitors);
+  const stillSpans = HOST_OS === "windows" || monitors[primary]?.canSpan;
   const W = 360;
   const H = Math.round(W / aspect);
   const el = h("canvas", { class: "wallpaper-preview", width: W * 2, height: H * 2 }) as HTMLCanvasElement;
@@ -149,7 +153,8 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
       const frame = desktopFrame(studio, data ?? { ...placeFor(saved.lat, saved.lon), agenda: [], agents: [] });
       const ctx = el.getContext("2d");
       if (ctx) {
-        drawBackground(ctx, frame.layout, photo);
+        const canSpan = stillSpans || (saved.live && liveSupported);
+        drawBackgroundSlice(ctx, frame.layout, photo, canSpan ? span : undefined, primary);
         drawWidgets(ctx, frame, now);
       }
       const period = refreshPeriod(frame.layout, frame.timer, now.getTime());

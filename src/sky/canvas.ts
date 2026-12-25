@@ -23,8 +23,12 @@ export function context(canvas: AnyCanvas): CanvasRenderingContext2D {
   return ctx;
 }
 
-/** A canvas encoded as PNG bytes. */
+/** A canvas encoded as PNG bytes, in a worker where there can be one. */
 export async function toPng(canvas: AnyCanvas): Promise<Uint8Array> {
+  if (typeof Worker !== "undefined" && "convertToBlob" in canvas) {
+    const bytes = await inWorker(canvas).catch(() => null);
+    if (bytes) return bytes;
+  }
   let blob: Blob | null;
   if ("convertToBlob" in canvas) {
     blob = await canvas.convertToBlob({ type: "image/png" });
@@ -33,4 +37,18 @@ export async function toPng(canvas: AnyCanvas): Promise<Uint8Array> {
   }
   if (!blob) throw new Error("the picture could not be encoded");
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function inWorker(canvas: OffscreenCanvas): Promise<Uint8Array | null> {
+  const picture = await createImageBitmap(canvas);
+  const worker = new Worker(new URL("./png-worker.ts", import.meta.url), { type: "module" });
+  try {
+    return await new Promise<Uint8Array | null>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<ArrayBuffer | null>) => resolve(e.data ? new Uint8Array(e.data) : null);
+      worker.onerror = reject;
+      worker.postMessage(picture, [picture]);
+    });
+  } finally {
+    worker.terminate();
+  }
 }

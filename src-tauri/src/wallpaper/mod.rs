@@ -187,6 +187,8 @@ pub struct MonitorInfo {
     pub height: u32,
     pub scale: f64,
     pub primary: bool,
+    /// GNOME can show this screen's part of a single desktop picture.
+    pub can_span: bool,
 }
 
 /// A display as Tauri sees it: physical position and size, scale, primary.
@@ -235,6 +237,7 @@ pub(crate) fn match_monitors(ids: &[(String, (i32, i32, i32, i32))], screens: &[
                 height: (b - t).max(0) as u32,
                 scale: screen.map(|s| s.scale).unwrap_or(1.0),
                 primary: screen.map(|s| s.primary).unwrap_or(*l == 0 && *t == 0),
+                can_span: false,
             }
         })
         .collect()

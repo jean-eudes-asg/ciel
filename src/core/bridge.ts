@@ -528,6 +528,8 @@ export interface WallpaperMonitor {
   height: number;
   scale: number;
   primary: boolean;
+  /** GNOME can span one desktop picture across the displays. */
+  canSpan: boolean;
 }
 
 export interface WallpaperPhoto {

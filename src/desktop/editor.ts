@@ -1,13 +1,14 @@
 import "./editor.css";
 import { Bridge, emitToWindow, onEvent } from "../core/bridge";
-import { icon } from "../hub/ui";
+import { icon, toggle } from "../hub/ui";
 import { language, t } from "../i18n/i18n";
 import { decodePhoto, WALLPAPER_EVENTS } from "../sky/live";
 import { placeFor } from "../sky/sun";
 import { h } from "../views/dom";
 import {
-  box, clamp, defaults, desktopFrame, framing, layoutName, photoBox, roman, source, studioPrefs,
-  timeLeft, widget, widgets, zoneNames, zones, type DesktopData, type Kind, type Studio, type Widget,
+  box, clamp, defaults, desktopFrame, desktopSpan, framing, layoutName, photoBox, primaryIndex, roman, source,
+  studioPrefs, timeLeft, widget, widgets, zoneNames, zones,
+  type DesktopData, type DesktopSpan, type Kind, type ScreenRect, type Studio, type Widget,
 } from "./layout";
 import { drawBackground, drawWidgets, sounds } from "./paint";
 import { playSound } from "./sound";
@@ -40,9 +41,11 @@ const percent = (n: number) => Math.round(100 * n) + "%";
 export function editDesktop(raw: Studio | undefined, aspect: number, signal: AbortSignal, save: (s: Studio) => Promise<void>) {
   let draft = studioPrefs(raw);
   const current = () => draft.layouts[draft.active];
-  const bounds = clamp(aspect, .45, 4);
-  const width = Math.round(Math.min(2400, 1200 * bounds)), height = Math.round(width / bounds);
-  const canvas = h("canvas", { width, height });
+  let displays: DesktopSpan | undefined;
+  let main = 0;
+  let span: DesktopSpan | undefined;
+  let width: number, height: number, primary: ScreenRect;
+  const canvas = h("canvas");
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const stage = h("div", { class: "ds-stage", dir: "ltr" }, canvas);
   const dock = h("div", { class: "ds-dock" });
@@ -76,10 +79,41 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     notifyTimer = window.setTimeout(() => { status.textContent = ""; }, 4200);
   }
 
+  function fitStage() {
+    const scale = Math.min(host.clientWidth / width, host.clientHeight / height);
+    stage.style.width = width * scale + "px";
+    stage.style.height = height * scale + "px";
+  }
+
+  // Keep all positions in desktop pixels. Only the canvas backing the
+  // preview is capped, even for a wide row of displays.
+  function sizeStage() {
+    span = current().span ? displays : undefined;
+    const bounds = clamp(aspect, .45, 4);
+    width = span?.width ?? Math.round(Math.min(2400, 1200 * bounds));
+    height = span?.height ?? Math.round(width / bounds);
+    primary = span?.screens[main] ?? { x: 0, y: 0, width, height };
+    const scale = span ? Math.min(2400 / width, 1200 / height) : 1;
+    const w = Math.round(width * scale), h = Math.round(height * scale);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    fitStage();
+  }
+
   function paint() {
     if (!alive() || paused) return;
-    drawBackground(ctx, current(), photo);
-    drawWidgets(ctx, desktopFrame(draft, data), new Date());
+    ctx.save();
+    if (span) {
+      ctx.scale(canvas.width / width, canvas.height / height);
+      ctx.fillStyle = "black";
+      ctx.fillRect(0, 0, width, height);
+      ctx.beginPath();
+      for (const m of span.screens) ctx.rect(m.x, m.y, m.width, m.height);
+      ctx.clip();
+    }
+    drawBackground(ctx, current(), photo, span);
+    drawWidgets(ctx, desktopFrame(draft, data), new Date(), primary);
+    ctx.restore();
   }
 
   function refreshClock() {
@@ -94,12 +128,16 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     tick = window.setTimeout(refreshClock, period - Date.now() % period + 20);
   }
 
-  function position(item: Widget, el: HTMLElement) {
-    const r = box(item, width, height);
+  function place(el: HTMLElement, x: number, y: number, w: number, h: number) {
     Object.assign(el.style, {
-      left: (r.x / width * 100) + "%", top: (r.y / height * 100) + "%",
-      width: (r.w / width * 100) + "%", height: (r.h / height * 100) + "%",
+      left: (x / width * 100) + "%", top: (y / height * 100) + "%",
+      width: (w / width * 100) + "%", height: (h / height * 100) + "%",
     });
+  }
+
+  function position(item: Widget, el: HTMLElement) {
+    const r = box(item, primary.width, primary.height);
+    place(el, primary.x + r.x, primary.y + r.y, r.w, r.h);
     el.classList.toggle("ds-selected", item === selected);
   }
 
@@ -138,7 +176,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   function move(start: PointerEvent, target: HTMLElement, item?: Widget) {
     if (start.button !== 0 || preview || !start.isPrimary) return;
     const layout = current();
-    const r = item && box(item, width, height);
+    const r = item && box(item, primary.width, primary.height);
     const bg = photo && photoBox(layout, width, height, photo.width, photo.height);
     const resize = (start.target as HTMLElement).classList.contains("ds-resize");
     const old = structuredClone(draft);
@@ -154,10 +192,10 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
           const base = old.layouts[old.active].items.find(i => i.kind === item.kind)!;
           item.size = clamp(base.size * (1 + (dx * r.w + dy * r.h) / (r.w ** 2 + r.h ** 2)), .5, 2.2);
         }
-        const next = box(item, width, height);
+        const next = box(item, primary.width, primary.height);
         const snap = (v: number) => Math.abs(v - .5) < .012 ? .5 : clamp(v);
-        item.x = snap((r.x - width * .045 + (resize ? 0 : dx)) / Math.max(1, next.dx));
-        item.y = snap((r.y - height * .085 + (resize ? 0 : dy)) / Math.max(1, next.dy));
+        item.x = snap((r.x - primary.width * .045 + (resize ? 0 : dx)) / Math.max(1, next.dx));
+        item.y = snap((r.y - primary.height * .085 + (resize ? 0 : dy)) / Math.max(1, next.dy));
         position(item, target);
       } else if (bg) {
         const x = width / (2 * bg.w), y = height / (2 * bg.h);
@@ -190,6 +228,8 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     const x = (rect.x + rect.w * entry.point[0]) / width;
     const y = (rect.y + rect.h * entry.point[1]) / height;
     if (x < .03 || x > .97 || y < .06 || y > .94) return;
+    if (span && !span.screens.some(m => x * width >= m.x && x * width < m.x + m.width &&
+      y * height >= m.y && y * height < m.y + m.height)) return;
     const card = h("section", { class: "ds-caption" }, heading(t(entry.name)), hint(t(entry.caption)), sourceButton(entry.slug));
     card.hidden = true;
     card.style[x > .5 ? "left" : "right"] = "4%";
@@ -206,6 +246,11 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
 
   function handles() {
     stage.replaceChildren(canvas);
+    for (const m of span?.screens ?? []) {
+      const outline = h("div", { class: "ds-screen" });
+      place(outline, m.x, m.y, m.width, m.height);
+      stage.append(outline);
+    }
     if (preview) return landmark();
     for (const item of current().items) {
       const name = t(widgets[item.kind][0]);
@@ -555,9 +600,20 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     const personal = [...library].filter(id => id.startsWith("user-"));
     const imports = group(button(t("Choose photo"), () => pick(false), "image"), button(t("Add folder"), () => pick(true), "plus"));
     for (const b of imports.querySelectorAll("button")) b.disabled = busy;
-    side.append(
-      group(title, reset), heading(t("Background")), imports, hint(t("JPEG or PNG, up to 40 MB each. Copies are stored locally.")),
-    );
+    side.append(group(title, reset));
+    if (displays) {
+      const name = t("One picture across screens");
+      const control = toggle(layout.span, on => {
+        checkpoint();
+        layout.span = on;
+        sizeStage();
+        handles();
+        paint();
+      });
+      control.setAttribute("aria-label", name);
+      side.append(h("label", { class: "ds-row" }, heading(name), control));
+    }
+    side.append(heading(t("Background")), imports, hint(t("JPEG or PNG, up to 40 MB each. Copies are stored locally.")));
     if (personal.length) side.append(h("div", { class: "ds-gallery" }, ...personal.map(imageChoice)));
     const entry = source(layout.image);
     side.append(
@@ -584,6 +640,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
 
   function render() {
     stopSound();
+    sizeStage();
     void loadPhoto();
     header();
     shelf();
@@ -592,11 +649,23 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     refreshClock();
   }
 
-  const resizer = new ResizeObserver(() => {
-    const w = Math.min(host.clientWidth, host.clientHeight * bounds);
-    stage.style.width = w + "px";
-    stage.style.height = w / bounds + "px";
-  });
+  async function refreshDisplays() {
+    const monitors = await Bridge.wallpaperMonitors();
+    if (!alive() || !monitors?.length) return;
+    const index = primaryIndex(monitors);
+    const next = desktopSpan(monitors);
+    const ratio = monitors[index].width / monitors[index].height;
+    if (main === index && aspect === ratio && JSON.stringify(displays) === JSON.stringify(next)) return;
+    main = index;
+    aspect = ratio;
+    displays = next;
+    sizeStage();
+    handles();
+    paint();
+    if (!selected) inspector();
+  }
+
+  const resizer = new ResizeObserver(fitStage);
   resizer.observe(host);
   for (const el of [dock, top]) el.onwheel = event => {
     const strip = el === dock ? dock : top.querySelector("nav");
@@ -636,7 +705,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   const close = () => dialog.close();
   signal.addEventListener("abort", close, { once: true });
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume(), { signal: lifetime.signal });
-  window.addEventListener("focus", resume, { signal: lifetime.signal });
+  window.addEventListener("focus", () => { resume(); void refreshDisplays(); }, { signal: lifetime.signal });
   dialog.onclose = () => {
     lifetime.abort();
     signal.removeEventListener("abort", close);
@@ -652,6 +721,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
   document.body.append(dialog);
   dialog.showModal();
   render();
+  void refreshDisplays();
   void Bridge.desktopImages().then(images => {
     if (alive() && images) {
       for (const id of images) library.add(id);

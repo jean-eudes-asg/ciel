@@ -5,7 +5,7 @@ import { Bridge, emitLocal } from "../src/core/bridge.ts";
 import { sent } from "./tauri.mjs";
 import { setImmediate as flush } from "node:timers/promises";
 import {
-  box, defaults, desktopFrame, photoBox, refreshPeriod, studioPrefs, timeLeft, widget, widgets,
+  backgroundKey, box, defaults, desktopFrame, photoBox, refreshPeriod, studioPrefs, timeLeft, widget, widgets,
 } from "../src/desktop/layout.ts";
 import { wallpaperPrefs } from "../src/sky/prefs.ts";
 
@@ -21,6 +21,18 @@ test("a desktop stays opt-in, and edited layouts survive a settings round trip",
   assert.deepEqual(loaded.studio, s);
   loaded.studio.layouts[4].items[0].x = 1;
   assert.equal(loaded.studio.layouts[2].items[0].x, 0);
+});
+
+test("one picture across screens is opt-in per layout, including older settings", () => {
+  const studio = defaults();
+  assert.ok(studio.layouts.every(l => l.span === false));
+  const key = backgroundKey(studio.layouts[0]);
+  studio.layouts[0].span = true;
+  delete studio.layouts[1].span;
+  studio.layouts[2].span = "true";
+  const { layouts } = studioPrefs(JSON.parse(JSON.stringify(studio)));
+  assert.deepEqual(layouts.map(l => l.span), [true, false, false, false]);
+  assert.notEqual(backgroundKey(layouts[0]), key);
 });
 
 test("damaged preferences cannot add files, CSS, unknown widgets or invalid time zones", () => {
@@ -154,6 +166,51 @@ async function editorDom(t) {
 
 const click = (root, name) => root.find("button").find(b => b.textContent === name).fire("click");
 
+test("the editor shows the span per layout and keeps dragged widgets on the offset primary", async t => {
+  const { open, focus } = await editorDom(t);
+  const monitors = [{ x: 0, y: 0, width: 1920, height: 1080, primary: true }];
+  t.mock.method(Bridge, "wallpaperMonitors", async () => monitors);
+  const save = t.mock.fn();
+  const dialog = open(save);
+  const control = () => dialog.querySelector(".switch");
+  await flush();
+  assert.equal(control(), null);
+  monitors.unshift({ x: -1280, y: -240, width: 1280, height: 1024, primary: false });
+  focus();
+  await flush();
+  assert.equal(control().getAttribute("aria-label"), "One picture across screens");
+  assert.equal(control().getAttribute("aria-pressed"), "false");
+  control().fire("click");
+  const stage = dialog.querySelector(".ds-stage");
+  assert.deepEqual(stage.find(".ds-screen").map(el => el.style.left), ["0%", "40%"]);
+  const canvas = stage.find("canvas")[0];
+  assert.deepEqual([canvas.width, canvas.height], [2400, 990]);
+  const r = box(defaults().layouts[0].items[0], 1920, 1080);
+  const clock = stage.find(".ds-hit")[0];
+  assert.equal(clock.style.left, (1280 + r.x) / 3200 * 100 + "%");
+  assert.equal(clock.style.top, (240 + r.y) / 1320 * 100 + "%");
+  stage.clientWidth = 800;
+  clock.onpointerdown({ button: 0, isPrimary: true, target: clock, clientX: 400, clientY: 100, preventDefault() {} });
+  clock.onpointermove({ clientX: 0, clientY: 0 });
+  clock.onlostpointercapture();
+  assert.equal(clock.style.left, (1280 + .045 * 1920) / 3200 * 100 + "%");
+  assert.equal(clock.style.top, (240 + .085 * 1080) / 1320 * 100 + "%");
+  click(dialog, "Focus");
+  assert.equal(control().getAttribute("aria-pressed"), "false");
+  assert.equal(stage.find(".ds-screen").length, 0);
+  click(dialog, "Work");
+  assert.equal(control().getAttribute("aria-pressed"), "true");
+  click(dialog, "Preview");
+  assert.equal(stage.find(".ds-screen").length, 2);
+  assert.equal(stage.find(".ds-hit").length, 0);
+  click(dialog, "Save layout");
+  await flush();
+  const { layouts } = save.mock.calls[0].arguments[0];
+  assert.equal(layouts[0].span, true);
+  assert.equal(layouts[0].items[0].y, 0);
+  assert.equal(layouts[1].span, false);
+});
+
 test("the editor retains the draft through a failed write and closes after a successful retry", async t => {
   const { open } = await editorDom(t);
   const first = Promise.withResolvers();
@@ -226,6 +283,29 @@ test("photo and city labels follow the language, while the selected zone stays a
   assert.ok(selects.every(el => el.getAttribute("aria-label")));
   const london = selects[0].find("option").find(el => el.textContent === "Londres");
   assert.equal(london.getAttribute("value"), "Europe/London");
+});
+
+test("the small preview shows the primary crop only when this desktop can span", async t => {
+  const { page } = await editorDom(t);
+  const { wallpaperSections } = await import("../src/settings/wallpaper.ts");
+  const studio = { ...defaults(), enabled: true };
+  Object.assign(studio.layouts[0], { span: true, image: "", items: [] });
+  const supported = { desktop: true, lockScreen: true, live: true };
+  t.mock.method(Bridge, "wallpaperStatus", async () => ({ supported }));
+  const main = { x: 0, y: 0, width: 1920, height: 1080, primary: true, canSpan: false };
+  t.mock.method(Bridge, "wallpaperMonitors", async () => [{ ...main, primary: false, x: -1920 }, main]);
+  async function crop(live) {
+    const [section] = await wallpaperSections({ get: () => ({ studio, live }) }, page.signal);
+    t.mock.timers.tick(1);
+    const ctx = section.querySelector(".wallpaper-preview").getContext("2d");
+    return ctx.calls.find(([op]) => op === "drawImage");
+  }
+  assert.equal(await crop(false), undefined);
+  const live = await crop(true);
+  assert.ok(live[2] > 0);
+  assert.equal(live[2], live[4], "the right half of the two equal screens");
+  main.canSpan = true;
+  assert.deepEqual(await crop(false), live);
 });
 
 test("the wallpaper preview sleeps behind the editor and warns when GNOME mirrors the desktop", async t => {

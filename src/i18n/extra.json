@@ -13696,6 +13696,17 @@
    "ru": "Название макета",
    "id": "Nama tata letak"
   },
+  "One picture across screens": {
+   "zh-Hans": "在多个屏幕上显示一张图片",
+   "hi": "सभी स्क्रीन पर एक ही तस्वीर फैलाएं",
+   "es": "Una imagen que abarque todas las pantallas",
+   "ar": "صورة واحدة تمتد عبر الشاشات",
+   "fr": "Une seule image sur tous les écrans",
+   "bn": "সব স্ক্রিন জুড়ে একটি ছবি",
+   "pt-BR": "Uma imagem estendida por todas as telas",
+   "ru": "Растянуть одно изображение на все экраны",
+   "id": "Satu gambar membentang di semua layar"
+  },
   "Choose photo": {
    "zh-Hans": "选择照片",
    "hi": "फ़ोटो चुनें",
