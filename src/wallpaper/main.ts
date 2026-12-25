@@ -5,9 +5,10 @@
 // locked session) or hidden, it draws nothing and keeps no timer.
 
 import "@fontsource-variable/nunito/wght.css";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { setLanguage } from "../i18n/i18n";
-import { refreshPeriod } from "../desktop/layout";
-import { drawBackground, drawWidgets } from "../desktop/paint";
+import { backgroundKey, refreshPeriod } from "../desktop/layout";
+import { drawBackgroundSlice, drawWidgets } from "../desktop/paint";
 import { IS_TAURI, emitToWindow, onEvent } from "../core/bridge";
 import { wallpaperPrefs } from "../sky/prefs";
 import { chooseScene, sceneSpec, secondsOfDay, type SceneSpec } from "../sky/scenes";
@@ -23,6 +24,7 @@ const SKY_REFRESH_MS = 10 * 60_000;
 const FADE_MS = 1200;
 
 class LiveWallpaper {
+  private readonly index = IS_TAURI ? Number(getCurrentWebview().label.slice("wallpaper-".length)) : 0;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private renderer = new SkyRenderer();
@@ -87,6 +89,15 @@ class LiveWallpaper {
   private async onScene(scene: LiveScene) {
     const before = this.scene;
     this.scene = scene;
+    const sameBackground = before?.desktop && scene.desktop && this.pendingPhoto === scene.photoPath &&
+      backgroundKey(before.desktop.layout) === backgroundKey(scene.desktop.layout) &&
+      JSON.stringify(before.span) === JSON.stringify(scene.span);
+    if (scene.desktop && !this.primary) {
+      this.overlay?.remove();
+      this.overlay = null;
+      // Widget updates on the other screen need neither a timer nor a repaint here.
+      if (sameBackground && before.primary === scene.primary) return;
+    }
     if (scene.language) {
       void setLanguage(scene.language).then(changed => {
         if (changed) { this.stop(); this.schedule(); }
@@ -111,7 +122,7 @@ class LiveWallpaper {
       }
     }
     this.stop();
-    this.backgroundDirty = true;
+    if (!sameBackground) this.backgroundDirty = true;
     if (scene.desktop) {
       this.fade = null;
       this.spec = null;
@@ -155,11 +166,15 @@ class LiveWallpaper {
     return !this.paused && !document.hidden && this.scene != null;
   }
 
+  private get primary(): boolean {
+    return this.index === (this.scene?.primary ?? 0);
+  }
+
   private schedule() {
     if (!this.running || this.timer != null || this.frame != null) return;
     const desktop = this.scene?.desktop;
     const now = Date.now();
-    const period = desktop ? refreshPeriod(desktop.layout, desktop.timer, now) : 0;
+    const period = desktop && this.primary ? refreshPeriod(desktop.layout, desktop.timer, now) : 0;
     if (desktop && !period && this.lastDraw && !this.backgroundDirty) return;
     const wait = desktop ? (this.lastDraw && !this.backgroundDirty ? period - now % period + 20 : 0)
       : Math.max(0, this.lastDraw + FRAME_MS - performance.now());
@@ -188,9 +203,11 @@ class LiveWallpaper {
     const desktop = this.scene?.desktop;
     if (desktop) {
       if (this.backgroundDirty) {
-        drawBackground(this.ctx, desktop.layout, this.photoPath === this.scene?.photoPath ? this.photo : null);
+        const photo = this.photoPath === this.scene?.photoPath ? this.photo : null;
+        drawBackgroundSlice(this.ctx, desktop.layout, photo, this.scene?.span, this.index);
         this.backgroundDirty = false;
       }
+      if (!this.primary) return;
       if (!this.overlay) {
         this.overlay = document.createElement("canvas");
         this.overlay.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";

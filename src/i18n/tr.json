@@ -1936,6 +1936,7 @@
   "Photos not imported ({count})": "İçe aktarılmayan fotoğraflar ({count})",
   "Some photos could not be imported.": "Bazı fotoğraflar içe aktarılamadı.",
   "Layout name": "Düzen adı",
+  "One picture across screens": "Tek resmi tüm ekranlara yay",
   "Choose photo": "Fotoğraf seç",
   "Add folder": "Klasör ekle",
   "JPEG or PNG, up to 40 MB each. Copies are stored locally.": "Her biri en fazla 40 MB olan JPEG veya PNG dosyaları. Kopyalar bu cihazda saklanır.",

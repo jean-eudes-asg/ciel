@@ -32,6 +32,7 @@ export interface Widget {
 export interface Layout {
   name: string;
   image: string;
+  span: boolean;
   zoom: number;
   x: number;
   y: number;
@@ -88,7 +89,7 @@ export function defaults(): Studio {
     [widget("focus")],
     [widget("date", 0, .03)],
     [widget("watch", .04, .11), widget("tasks", 0, .92), widget("moon", 1, .14), widget("note", 1, .87)],
-  ].map((items, i) => ({ name: "", ...framing(roman[i].id + ".jpg"), dim: .06, items }));
+  ].map((items, i) => ({ name: "", ...framing(roman[i].id + ".jpg"), span: false, dim: .06, items }));
   return {
     enabled: false, active: 0, layouts, note: "", tasks: [], sound: 0, zone: "",
     timer: { minutes: 25, end: 0, remaining: 1500 },
@@ -121,7 +122,7 @@ function parseLayout(raw: unknown, fallback: Layout): Layout {
   return {
     name: string(r.name, 32), items: [...items.values()], x: num(r.x, .5), y: num(r.y, .5),
     image: /^[a-z0-9_-]{1,100}\.(png|jpg)$/i.test(image) ? image : "",
-    dim: num(r.dim, .06, 0, .85), zoom: r.zoom === 0 ? 0 : num(r.zoom, 1, 1, 4),
+    span: r.span === true, dim: num(r.dim, .06, 0, .85), zoom: r.zoom === 0 ? 0 : num(r.zoom, 1, 1, 4),
   };
 }
 
@@ -163,6 +164,41 @@ export function refreshPeriod(layout: Layout, timer: Studio["timer"], now: numbe
   if (timer.end > now && layout.items.some(i => i.kind === "focus")) return 1000;
   return layout.items.some(i => ["clock", "watch", "date", "agenda", "agents", "weather", "moon"].includes(i.kind))
     ? 60_000 : 0;
+}
+
+/** A widget edit leaves the picture underneath it alone. */
+export function backgroundKey({ image, zoom, x, y, dim, span }: Layout) {
+  return JSON.stringify([image, zoom, x, y, dim, span]);
+}
+
+export interface ScreenRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DesktopSpan {
+  width: number;
+  height: number;
+  screens: ScreenRect[];
+}
+
+export function primaryIndex(monitors: { primary: boolean }[]) {
+  return Math.max(0, monitors.findIndex(m => m.primary));
+}
+
+// Keep the order of the live windows, even with screens left of or above
+// the primary. Physical pixels line up only at a common scale. Mixed
+// scale factors are not supported here.
+export function desktopSpan(monitors: ScreenRect[]): DesktopSpan | undefined {
+  if (monitors.length < 2) return;
+  const x = Math.min(...monitors.map(m => m.x));
+  const y = Math.min(...monitors.map(m => m.y));
+  const width = Math.max(...monitors.map(m => m.x + m.width)) - x;
+  const height = Math.max(...monitors.map(m => m.y + m.height)) - y;
+  const screens = monitors.map(m => ({ x: m.x - x, y: m.y - y, width: m.width, height: m.height }));
+  return { width, height, screens };
 }
 
 export function photoBox(l: Layout, width: number, height: number, iw: number, ih: number) {

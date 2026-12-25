@@ -15,7 +15,8 @@
 // And it gives the lock screen Ciel's picture (Settings → Wallpaper → Lock
 // screen). GNOME draws its lock screen from the desktop's background, blurred;
 // while Ciel's option is on, it is drawn from org.gnome.desktop.screensaver
-// instead, the picture Ciel sets there (and saved the user's before), unblurred.
+// instead, the picture Ciel sets there (and saved the user's before), unblurred
+// and without GNOME's time and date.
 // Option off, GNOME's own. That is why it also runs while the screen is locked.
 //
 // And it opens GNOME's own screenshot tool, for the island's Screenshot
@@ -50,7 +51,6 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
-import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as UnlockDialog from 'resource:///org/gnome/shell/ui/unlockDialog.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -108,6 +108,9 @@ const lockWanted = () => cielSettings().wallpaper?.lockScreen === true;
 /**
  * The lock screen's background, as unlockDialog.js makes it, from Ciel's
  * picture when the option is on: org.gnome.desktop.screensaver, no blur.
+ * Drawn here, not by GNOME's BackgroundManager: in the dark style that reads
+ * picture-uri-dark, a key the screensaver's settings don't have, and the
+ * lock then fails halfway with the screen stuck.
  */
 function cielLockBackground(original) {
     return function (monitorIndex) {
@@ -121,14 +124,29 @@ function cielLockBackground(original) {
             width: monitor.width,
             height: monitor.height,
         });
-        const bgManager = new Background.BackgroundManager({
-            container: widget,
-            monitorIndex,
-            controlPosition: false,
-            settingsSchema: 'org.gnome.desktop.screensaver',
-        });
-        this._bgManagers.push(bgManager);
+        const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.screensaver'});
+        const paint = () => widget.set_style(
+            `background-image: url("${settings.get_string('picture-uri')}"); background-size: cover; background-position: center;`);
+        const changed = settings.connect('changed::picture-uri', paint);
+        paint();
+        this._bgManagers.push({destroy: () => settings.disconnect(changed)});
         this._backgroundGroup.add_child(widget);
+    };
+}
+
+/**
+ * The lock screen made as GNOME makes it, without GNOME's time and date while
+ * Ciel's picture is on: the picture is the lock screen. Its animations only
+ * fade and hide the clock as a whole, so these two labels stay hidden, and
+ * the hint to press a key still comes.
+ */
+function cielLockClock(original) {
+    return function (...args) {
+        original.apply(this, args);
+        if (lockWanted()) {
+            this._clock._time.hide();
+            this._clock._date.hide();
+        }
     };
 }
 
@@ -895,6 +913,8 @@ export default class CielExtension extends Extension {
         const proto = UnlockDialog.UnlockDialog.prototype;
         this._createBackground = proto._createBackground;
         proto._createBackground = cielLockBackground(this._createBackground);
+        this._dialogInit = proto._init;
+        proto._init = cielLockClock(this._dialogInit);
         this._dbus = Gio.DBusExportedObject.wrapJSObject(IFACE, {
             Activate: id => activate(fdo(id)),
             Dismiss: id => dismiss(fdo(id)),
@@ -929,7 +949,7 @@ export default class CielExtension extends Extension {
                 this._pointer.watch(on, invocation.get_sender());
                 invocation.return_value(new GLib.Variant('(b)', [true]));
             },
-            Version: 10,
+            Version: 11,
         });
         this._pointer = new Pointer(
             (x, y) => this._dbus?.emit_signal('Pointer', new GLib.Variant('(ii)', [x, y])),
@@ -946,6 +966,10 @@ export default class CielExtension extends Extension {
         if (this._createBackground) {
             UnlockDialog.UnlockDialog.prototype._createBackground = this._createBackground;
             this._createBackground = null;
+        }
+        if (this._dialogInit) {
+            UnlockDialog.UnlockDialog.prototype._init = this._dialogInit;
+            this._dialogInit = null;
         }
         if (this._mode) {
             Main.sessionMode.disconnect(this._mode);

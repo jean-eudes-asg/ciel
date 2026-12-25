@@ -29,11 +29,28 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
   Windows, whose pop-ups have Answer and Snooze. While the island is open, its
   bell counts them and the cards come once it folds. When Ciel is paused or
   records a call, Windows shows them.
+- One picture across screens: a desktop layout can spread its picture over
+  all your screens as one, switched on per layout in the desktop editor,
+  which then shows every screen.
+
+### Changed
+
+- A desktop layout puts its widgets on the main screen only; the other
+  screens show the layout's picture alone. On GNOME with several screens it
+  is one picture across them.
+- With Ciel's lock screen picture on, GNOME no longer puts its own time and
+  date over it.
 
 ### Fixed
 
 - Notification cards no longer pile up in the island when they come up under a
   pointer nobody moves: they fold away on time, and stay while you read them.
+- On GNOME in the dark style, locking the screen with Ciel's lock screen
+  picture on no longer fails halfway and leaves the screen stuck. Log out and
+  back in once after updating, so GNOME loads Ciel's updated extension.
+- A desktop layout with a clock no longer holds Ciel for about a second every
+  minute: the photo is decoded once, and the picture is encoded beside the
+  island instead of on its thread.
 
 ## [0.7.0] - 2026-12-24
 

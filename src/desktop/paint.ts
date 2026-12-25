@@ -1,6 +1,10 @@
 import { language, N_, t } from "../i18n/i18n";
+import { context, makeCanvas } from "../sky/canvas";
 import { sunTimes } from "../sky/sun";
-import { box, clamp, photoBox, source, timeLeft, widgets, zoneNames, type DesktopFrame, type Layout, type Widget } from "./layout";
+import {
+  box, clamp, photoBox, source, timeLeft, widgets, zoneNames,
+  type DesktopFrame, type DesktopSpan, type Layout, type ScreenRect, type Widget,
+} from "./layout";
 
 type Ctx = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
@@ -278,8 +282,8 @@ function face(c: Ctx, item: Widget, frame: DesktopFrame, now: Date, ink: string)
   }
 }
 
-export function drawBackground(c: Ctx, layout: Layout, photo: ImageBitmap | null) {
-  const { width, height } = c.canvas;
+export function drawBackground(c: Ctx, layout: Layout, photo: ImageBitmap | null,
+  { width, height }: Pick<ScreenRect, "width" | "height"> = c.canvas) {
   if (photo) {
     c.fillStyle = "#0c0d15";
     c.fillRect(0, 0, width, height);
@@ -292,13 +296,27 @@ export function drawBackground(c: Ctx, layout: Layout, photo: ImageBitmap | null
   c.fillRect(0, 0, width, height);
 }
 
-export function drawWidgets(c: Ctx, frame: DesktopFrame, now: Date) {
+// Crop after drawing so stars on an edge have the same pixels as in the
+// still. The small Settings preview only needs a scaled-down picture.
+export function drawBackgroundSlice(c: Ctx, layout: Layout, photo: ImageBitmap | null, span: DesktopSpan | undefined, index: number) {
+  const screen = span?.screens[index];
+  if (!layout.span || !span || !screen) return drawBackground(c, layout, photo);
   const { width, height } = c.canvas;
+  const scale = Math.min(1, width / screen.width, height / screen.height);
+  const picture = makeCanvas(span.width * scale, span.height * scale);
+  drawBackground(context(picture), layout, photo);
+  const sx = picture.width / span.width, sy = picture.height / span.height;
+  c.drawImage(picture, screen.x * sx, screen.y * sy, screen.width * sx, screen.height * sy, 0, 0, width, height);
+  picture.width = 0; // Release the temporary bitmap while the window sleeps.
+}
+
+export function drawWidgets(c: Ctx, frame: DesktopFrame, now: Date, screen?: ScreenRect) {
+  const { width, height } = screen ?? c.canvas;
   const ink = source(frame.layout.image)?.color ?? "#9ecbff";
   for (const item of frame.layout.items) {
     const rect = box(item, width, height);
     c.save();
-    c.translate(rect.x, rect.y);
+    c.translate((screen?.x ?? 0) + rect.x, (screen?.y ?? 0) + rect.y);
     c.scale(rect.s, rect.s);
     c.globalAlpha = item.opacity;
     c.beginPath();

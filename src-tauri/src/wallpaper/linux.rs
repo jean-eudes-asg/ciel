@@ -1,8 +1,8 @@
 // Linux, best effort:
 //   * still desktop pictures on GNOME (and the desktops that share its
 //     settings: Budgie, Pantheon, Unity) through gsettings, and on KDE Plasma
-//     through plasma-apply-wallpaperimage. Both show one picture on every
-//     monitor, so only the primary monitor's picture is applied;
+//     through plasma-apply-wallpaperimage. GNOME can span a desktop layout
+//     across the monitors. Other pictures repeat on every monitor.
 //   * the lock screen on GNOME, where org.gnome.desktop.screensaver still has
 //     its picture-uri;
 //   * live windows where the compositor has layer-shell (KDE, COSMIC,
@@ -136,12 +136,23 @@ pub fn desktop_ready() -> bool {
     true
 }
 
+// Mirrored outputs share one rectangle. Even an ordinary sky would match its size.
+fn extended(screens: &[Screen]) -> bool {
+    screens.windows(2).any(|pair| pair[0].x != pair[1].x || pair[0].y != pair[1].y)
+}
+
 pub fn monitors(screens: &[Screen]) -> Result<Vec<MonitorInfo>, String> {
     let ids: Vec<(String, (i32, i32, i32, i32))> = screens
         .iter()
         .map(|s| (s.name.clone(), (s.x, s.y, s.x + s.width as i32, s.y + s.height as i32)))
         .collect();
-    Ok(super::match_monitors(&ids, screens))
+    let mut monitors = super::match_monitors(&ids, screens);
+    if desk() == Desk::Gnome && extended(screens) {
+        for monitor in &mut monitors {
+            monitor.can_span = true;
+        }
+    }
+    Ok(monitors)
 }
 
 // ── Saving what the user had ─────────────────────────────────────────────────
@@ -208,6 +219,19 @@ fn save_desktop(dir: &Path) -> Result<original::Desktop, String> {
 /// The picture Ciel last gave Plasma (it has no setting to read it back from).
 static PLASMA_NOW: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// A layout covers the whole desktop. An ordinary sky is only as big as the primary screen.
+fn spanned(png: &[u8], screens: &[Screen]) -> bool {
+    if !extended(screens) {
+        return false;
+    }
+    let Some((width, height, "png")) = super::photos::image_size(png) else { return false };
+    let left = screens.iter().map(|s| s.x).min().unwrap();
+    let top = screens.iter().map(|s| s.y).min().unwrap();
+    let right = screens.iter().map(|s| i64::from(s.x) + i64::from(s.width)).max().unwrap();
+    let bottom = screens.iter().map(|s| i64::from(s.y) + i64::from(s.height)).max().unwrap();
+    right - i64::from(left) == i64::from(width) && bottom - i64::from(top) == i64::from(height)
+}
+
 pub fn set_desktop(id: &str, png: &[u8], screens: &[Screen]) -> Result<(), String> {
     if !desktop_ok() {
         return Err(t("Ciel can't change the wallpaper on this system."));
@@ -215,7 +239,7 @@ pub fn set_desktop(id: &str, png: &[u8], screens: &[Screen]) -> Result<(), Strin
     if !screens.iter().any(|s| s.name == id) {
         return Err(t("That screen isn't connected any more."));
     }
-    // One picture for every monitor: the primary's.
+    // Even a spanned picture arrives under the primary monitor's id.
     let primary = screens.iter().find(|s| s.primary).or(screens.first()).map(|s| s.name.as_str());
     if primary != Some(id) {
         return Ok(());
@@ -237,7 +261,8 @@ pub fn set_desktop(id: &str, png: &[u8], screens: &[Screen]) -> Result<(), Strin
             if writable(BACKGROUND, "picture-uri-dark") {
                 set(BACKGROUND, "picture-uri-dark", &uri).map_err(super::desktop_refused)?;
             }
-            set(BACKGROUND, "picture-options", "'zoom'").map_err(super::desktop_refused)
+            let options = if spanned(png, screens) { "'spanned'" } else { "'zoom'" };
+            set(BACKGROUND, "picture-options", options).map_err(super::desktop_refused)
         }
         Desk::Plasma => {
             let mut now = PLASMA_NOW.lock().unwrap_or_else(|e| e.into_inner());
@@ -453,6 +478,26 @@ pub fn follow_session(_app: &AppHandle, _on: bool) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_png_covering_multiple_screens_is_spanned() {
+        let screens = [
+            Screen { name: "left".into(), x: -1280, y: -240, width: 1280, height: 1024, scale: 1.0, primary: false },
+            Screen { name: "main".into(), x: 0, y: 0, width: 1920, height: 1080, scale: 1.0, primary: true },
+        ];
+        let png = |w: u32, h: u32| {
+            let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            header.extend_from_slice(&w.to_be_bytes());
+            header.extend_from_slice(&h.to_be_bytes());
+            header
+        };
+        assert!(spanned(&png(3200, 1320), &screens));
+        assert!(!spanned(&png(1920, 1080), &screens));
+        assert!(!spanned(&png(3200, 1080), &screens));
+        assert!(!spanned(&png(1920, 1080), &screens[1..]));
+        assert!(!spanned(&png(1920, 1080), &[screens[1].clone(), screens[1].clone()]));
+        assert!(!spanned(&png(3200, 1320)[..23], &screens));
+    }
 
     #[test]
     fn gvariant_strings_go_both_ways() {
