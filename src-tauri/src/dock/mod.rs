@@ -3,7 +3,7 @@
 // the pinned apps and the ones open (a dot under those, a preview of
 // their windows on hover, a menu on right click), Ciel's agents, what plays,
 // the sound, the network and the battery, the time, and show desktop. Off by
-// default, in Settings → Island → Dock. On Windows (win.rs) and on GNOME
+// default, in Settings → Desktop → Dock. On Windows (win.rs) and on GNOME
 // (linux.rs, through Ciel's GNOME Shell extension, where it can stand in for
 // the Ubuntu Dock); the window previews are Windows' only for now. Not on
 // macOS yet (macos.rs: an empty dock that never shows).
@@ -14,6 +14,11 @@
 // starts (the dock is an app bar, and steps aside), and when Explorer starts
 // again; the speakers, the network and the battery tell it when they change.
 // It can hide the Windows taskbar and take its place (taskbar.rs).
+//
+// It can hide itself too (Settings: Hide the dock): it comes up when the
+// pointer reaches the bottom of a screen, and goes once it has left. On GNOME
+// each screen has its bar; on Windows the one bar comes up on the screen whose
+// edge is touched (edge.rs), and stays on the main one while it doesn't hide.
 //
 // Its pins on Windows are the taskbar's until the user pins, unpins or moves
 // one on the dock (Windows lets no app pin to its taskbar): from then on, the
@@ -26,14 +31,20 @@
 use serde::Serialize;
 use tauri::AppHandle;
 
+#[cfg(windows)]
+mod edge;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
+mod panel;
+#[cfg(windows)]
 mod preview;
 #[cfg(windows)]
 mod taskbar;
+#[cfg(windows)]
+pub(crate) mod toasts;
 #[cfg(windows)]
 mod win;
 
@@ -43,6 +54,8 @@ use linux as imp;
 use macos as imp;
 #[cfg(windows)]
 use win as imp;
+#[cfg(windows)]
+pub(crate) use win::process_path;
 
 pub const LABEL: &str = "dock";
 
@@ -73,6 +86,15 @@ pub const RADIUS: f64 = 16.0;
 pub const STATE_EVENT: &str = "dock-state";
 /// The corner's icons alone, as the volume moves (without the row's icons).
 pub const SYSTEM_EVENT: &str = "dock-system";
+/// To a dock's page: its bar slides away (true, auto-hide) or back.
+#[cfg(any(windows, target_os = "linux"))]
+const AWAY_EVENT: &str = "dock-away";
+
+/// Whether a bar is out of sight: auto-hide, and nothing holds it up.
+#[cfg(any(windows, target_os = "linux"))]
+fn stays_away(auto_hide: bool, revealed: bool, pointer_on: bool, held: bool) -> bool {
+    auto_hide && !revealed && !pointer_on && !held
+}
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -115,8 +137,8 @@ pub struct DockState {
     /// The Windows taskbar is hidden: the dock offers to show it for a moment
     /// (its notification area and the icons there).
     pub taskbar_hidden: bool,
-    /// On screen; false while off or out of a full-screen app's way, when the
-    /// page lets its clock rest.
+    /// On screen; false while off, hidden or out of a full-screen app's way,
+    /// when the page lets its clock rest.
     pub shown: bool,
     pub system: SystemIcons,
 }
@@ -341,9 +363,9 @@ pub fn dock_start() -> bool {
     imp::start_menu()
 }
 
-/// One of the desktop's own panels, as Windows' keys open them: "taskView"
-/// (GNOME's overview), "widgets" (Windows only), "quickSettings",
-/// "notifications", "desktop" (show desktop).
+/// Ciel's own panel for the corner ("quickSettings") or the clock
+/// ("notifications"), or one of the desktop's: "taskView" (GNOME's overview),
+/// "widgets" (Windows only), "desktop" (show desktop).
 #[tauri::command]
 pub fn dock_key(what: String) -> bool {
     imp::panel(&what)
@@ -361,6 +383,54 @@ pub fn dock_menu(id: Option<String>) {
     imp::menu(id);
 }
 
+/// That menu, for the panel's page to draw. Windows only: GNOME draws its own.
+#[tauri::command]
+pub fn dock_menu_rows(window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+    #[cfg(windows)]
+    return (window.label() == panel::LABEL).then(panel::menu_now).flatten().and_then(|m| serde_json::to_value(m).ok());
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// A row of it was clicked (`serial`: the menu it was drawn for).
+#[tauri::command]
+pub async fn dock_menu_choose(window: tauri::WebviewWindow, serial: u64, id: String) {
+    #[cfg(windows)]
+    if window.label() == panel::LABEL {
+        let _ = tauri::async_runtime::spawn_blocking(move || panel::choose(serial, &id)).await;
+    }
+    #[cfg(not(windows))]
+    let _ = (window, serial, id);
+}
+
+/// The other apps' notifications, for the panel under the clock: read when it
+/// asks, once the user turned them on (toasts.rs). Windows only: on GNOME the
+/// island has them.
+#[tauri::command]
+pub async fn dock_toasts(window: tauri::WebviewWindow) -> Option<serde_json::Value> {
+    #[cfg(windows)]
+    if window.label() == panel::LABEL && panel::kind() == "clock" {
+        let read = tauri::async_runtime::spawn_blocking(toasts::read).await.ok()?;
+        return serde_json::to_value(read).ok();
+    }
+    let _ = window;
+    None
+}
+
+/// The user opened one (its app), dismissed it, or (no `id`) cleared them all.
+#[tauri::command]
+pub async fn dock_toast_settle(window: tauri::WebviewWindow, id: Option<u32>, open: bool) -> bool {
+    #[cfg(windows)]
+    if window.label() == panel::LABEL {
+        return tauri::async_runtime::spawn_blocking(move || toasts::settle(id, open)).await.unwrap_or(false);
+    }
+    let _ = (window, id, open);
+    false
+}
+
 /// The windows of an app (`id`), in a preview above its icon, centred on `x`
 /// (CSS pixels across the dock's window); none: the preview goes, unless the
 /// pointer went onto it. `light`: the dock is drawn white. Windows only for now.
@@ -372,12 +442,14 @@ pub fn dock_preview(id: Option<String>, x: f64, light: bool) {
     let _ = (id, x, light);
 }
 
-/// The panel over the dock (GNOME): what it shows, "controls" or "clock"; "" while closed.
+/// The panel over the dock: what it shows, "controls", "clock" or "menu"; "" while closed.
 #[tauri::command]
 pub fn dock_panel_kind(window: tauri::WebviewWindow) -> String {
     #[cfg(target_os = "linux")]
     return linux::panel_kind(window.label());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return if window.label() == panel::LABEL { panel::kind() } else { String::new() };
+    #[cfg(target_os = "macos")]
     {
         let _ = window;
         String::new()
@@ -389,6 +461,10 @@ pub fn dock_panel_kind(window: tauri::WebviewWindow) -> String {
 pub fn dock_panel_fit(app: AppHandle, window: tauri::WebviewWindow, width: f64, height: f64) {
     #[cfg(target_os = "linux")]
     linux::panel_fit(&app, window.label(), width, height);
+    #[cfg(windows)]
+    if window.label() == panel::LABEL {
+        panel::fit(width, height);
+    }
     #[cfg(not(target_os = "linux"))]
     let _ = (app, window, width, height);
 }
@@ -407,6 +483,8 @@ pub fn dock_hover(part: String, on: bool) {
 pub fn dock_panel_close(app: AppHandle) {
     #[cfg(target_os = "linux")]
     linux::close_panel(&app, false);
+    #[cfg(windows)]
+    panel::close();
     #[cfg(not(target_os = "linux"))]
     let _ = app;
 }
@@ -444,6 +522,17 @@ pub fn dock_taskbar() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn an_auto_hidden_bar_stays_out_of_sight_unless_something_holds_it_up() {
+        assert!(stays_away(true, false, false, false));
+        assert!(!stays_away(false, false, false, false));
+        // Brought up by the edge, the pointer on it, a panel or a menu over it.
+        assert!(!stays_away(true, true, false, false));
+        assert!(!stays_away(true, false, true, false));
+        assert!(!stays_away(true, false, false, true));
+    }
 
     fn pin(id: &str, target: Option<&str>) -> Pin {
         Pin { id: id.into(), name: id.into(), icon: None, target: target.map(Into::into) }

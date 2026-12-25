@@ -1,7 +1,8 @@
 // Notifications from other apps, shown in the island (island/notifications.ts):
 // new mail in Gmail (src-tauri/src/gmail.rs), and what websites in Chrome, Edge
 // or Brave show (the Ciel for Chrome extension, through `ciel-hook --chrome`;
-// src-tauri/src/notify.rs), on Linux the other apps' (notify.rs too), and what
+// src-tauri/src/notify.rs), the other apps' (notify.rs too on Linux,
+// src-tauri/src/popups.rs on Windows), and what
 // monitoring tools send the Alerts pill (alerts.rs). Pure rules here; nothing is stored, nothing is kept
 // past the queue.
 
@@ -169,6 +170,16 @@ export function showFor(n: CielNotification, seconds: unknown, now = Date.now())
  */
 export function isAnswerKeyCard(n: CielNotification): boolean {
   return n.source === "ciel" && n.tag === ANSWER_TAG;
+}
+
+/** Before a pop-up's number in Windows, in the id of the card that stands for it (src-tauri/src/popups.rs). */
+export const POPUP_ID = "popup:";
+/** How long the island may take to come out for one before Windows shows it (Rust waits a little longer). */
+export const POPUP_WAIT_MS = 450;
+
+/** Another app's on Windows: Rust hid Windows' pop-up for it, and waits to hear that the island has it. */
+export function isPopup(n: CielNotification): boolean {
+  return n.id.startsWith(POPUP_ID);
 }
 
 /**

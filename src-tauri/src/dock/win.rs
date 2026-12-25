@@ -9,26 +9,33 @@
 //     a full-screen app (a game, a video) is in front;
 //   * Explorer starting again ("TaskbarCreated"), the screens changing: the
 //     app bar is set again, the taskbar hidden again if it was;
+//   * the bottom edge of each screen, while the dock hides itself (Settings →
+//     Hide the dock): strips that hear the pointer (edge.rs). No room is kept
+//     then, and the one bar comes up on the screen whose edge is touched. It
+//     needs that edge free: while the taskbar shows there, the dock stays;
 //   * the speakers' volume (Core Audio's callback), the network (WinRT's
 //     NetworkStatusChanged) and the battery (WM_POWERBROADCAST): the icons in
 //     the bar's corner.
 //
-// The thread and its windows (this one, and the previews: preview.rs) exist
-// only while the dock is on.
+// The thread and its windows (this one, the previews: preview.rs, and the
+// strips) exist only while the dock is on.
+//
+// The corner, the clock and a right click open Ciel's own panels over the bar
+// (panel.rs); Start, Task view, Widgets and Show desktop are still Windows'.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
-use windows::core::{implement, w, Interface, BOOL, HSTRING, PCSTR, PCWSTR, PWSTR};
+use windows::core::{implement, w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Networking::Connectivity::{NetworkInformation, NetworkStatusChangedEventHandler};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
-    CreateRectRgn, CreateRoundRectRgn, GetMonitorInfoW, MonitorFromPoint, SetWindowRgn, MONITORINFO,
-    MONITOR_DEFAULTTOPRIMARY,
+    CreateRectRgn, CreateRoundRectRgn, EnumDisplayMonitors, GetMonitorInfoW, SetWindowRgn, HDC, HMONITOR, MONITORINFO,
 };
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
@@ -38,39 +45,40 @@ use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersio
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
 };
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_A, VK_B,
-    VK_D, VK_LWIN, VK_N, VK_TAB, VK_W,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_A, VK_B,
+    VK_D, VK_LBUTTON, VK_LWIN, VK_N, VK_RBUTTON, VK_TAB, VK_W,
 };
 use windows::Win32::UI::Shell::{
     IShellLinkW, SHAppBarMessage, ShellExecuteW, ShellLink, ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
     ABN_FULLSCREENAPP, ABN_POSCHANGED, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyMenu, DestroyWindow,
-    DispatchMessageW, EnumChildWindows, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindow,
-    IsWindowVisible, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, RegisterShellHookWindow,
-    RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TrackPopupMenuEx, TranslateMessage,
-    GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, MF_SEPARATOR, MF_STRING, MSG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SW_MINIMIZE,
-    SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_NULL, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, DispatchMessageW, EnumChildWindows,
+    EnumWindows, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    IsZoomed, KillTimer, PostMessageW, PostQuitMessage, RegisterClassW, RegisterShellHookWindow,
+    RegisterWindowMessageW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WindowFromPoint, GA_ROOT,
+    GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HWND_TOPMOST, MONITORINFOF_PRIMARY, MSG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+    SW_MINIMIZE, SW_SHOWNORMAL, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_POWERBROADCAST,
+    WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_THICKFRAME,
 };
 
+use super::panel::{self, MenuRow};
 use super::{
-    preview, taskbar, DockState, Entry, Open, Pin, SystemIcons, BAR_H, GAP, HEAD, LABEL, RADIUS, SIDE, STATE_EVENT,
-    SYSTEM_EVENT,
+    edge, preview, stays_away, taskbar, toasts, DockState, Entry, Open, Pin, SystemIcons, AWAY_EVENT, BAR_H, GAP, HEAD,
+    LABEL, RADIUS, SIDE, STATE_EVENT, SYSTEM_EVENT,
 };
 use crate::platform::{self, DesktopMode};
 
 /// Off-screen spot while the dock is off or steps aside: the page stays loaded.
-const PARKED: (i32, i32) = (-32000, -32000);
+pub(super) const PARKED: (i32, i32) = (-32000, -32000);
 
 /// Explorer's app bar notices.
 const WM_APPBAR: u32 = WM_APP + 1;
@@ -82,17 +90,46 @@ const WM_REVEALED: u32 = WM_APP + 3;
 const WM_REFRESH: u32 = WM_APP + 4;
 /// The speakers, the network or the battery changed.
 const WM_SYSTEM: u32 = WM_APP + 5;
-/// A right click: the menu (`MENU_FOR`).
-const WM_MENU: u32 = WM_APP + 6;
 /// The page asks for a preview, or for it to go (`PREVIEW_ASK`).
 const WM_PREVIEW: u32 = WM_APP + 7;
+/// The pointer rests on a screen's bottom edge (its corner: wParam, lParam).
+const WM_EDGE: u32 = WM_APP + 8;
+/// The pet sat on the bar, or left it.
+const WM_HOLD: u32 = WM_APP + 9;
+/// The page asks whether its bar is away.
+const WM_TELL: u32 = WM_APP + 10;
 const REFRESH_TIMER: usize = 1;
 const REVEAL_TIMER: usize = 2;
 const SYSTEM_TIMER: usize = 3;
+/// While an auto-hidden bar is up: is it time for it to go?
+const UP_TIMER: usize = 4;
+/// The bar has slid out of sight: its window goes too.
+const SUNK_TIMER: usize = 5;
+/// The taskbar was just hidden: does Explorer show it again?
+const SETTLE_TIMER: usize = 6;
 /// Windows open and close in bursts: the row is read once they settle.
 const REFRESH_MS: u32 = 120;
 /// The volume changes many times a second while a slider moves.
 const SYSTEM_MS: u32 = 60;
+/// Brought up by the edge: this long for the pointer to come up onto the bar.
+const REVEAL_MS: u64 = 1500;
+/// The pointer has left the bar, or what was open over it closed: this long before it goes.
+const LEAVE_MS: u64 = 700;
+/// How often an auto-hidden bar that is up looks for the pointer. Away, or
+/// under the pet, it doesn't.
+const UP_MS: u32 = 150;
+/// The window on its way to another place: how often it is looked at, and how
+/// many times before the bar comes up all the same.
+const LANDING_MS: u32 = 15;
+const LANDING_TRIES: u32 = 10;
+/// dock.css's slide out of sight (340 ms), and a little more.
+const SINK_MS: u32 = 400;
+/// Explorer shows the taskbars again a moment after the room or their state
+/// changes, or a full-screen window comes or goes, with no word of it: how
+/// often they are looked at then, and how many times. After that,
+/// `keep_hidden` waits for a window to come or go.
+const SETTLE_MS: u32 = 200;
+const SETTLE_CHECKS: u32 = 10;
 /// WM_POWERBROADCAST: the power source or the battery's charge changed.
 const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
 
@@ -140,8 +177,6 @@ const SPI_SETWORKAREA: usize = 0x002F;
 static PINS: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// The icons of the corner, as last read.
 static SYSTEM: Mutex<Option<SystemIcons>> = Mutex::new(None);
-/// The right click waiting for its menu: an app's id, or none for the bar's.
-static MENU_FOR: Mutex<Option<Option<String>>> = Mutex::new(None);
 /// The preview asked for: an app's id with its icon's x and the dock's
 /// colours, or none for it to go.
 #[allow(clippy::type_complexity)]
@@ -150,6 +185,33 @@ static PREVIEW_ASK: Mutex<Option<Option<(String, f64, bool)>>> = Mutex::new(None
 /// pixels), and the scale it was placed at (f64 bits).
 static BAR: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 static SCALE: AtomicU64 = AtomicU64::new(0);
+
+// Auto-hide. Only the watch's thread changes these, but for what the page
+// (HOVER) and the pet (PET) say.
+
+/// The user wants the dock out of sight until a screen's edge is touched.
+static AUTO_HIDE: AtomicBool = AtomicBool::new(false);
+/// It is so now: wanted, and the bottom of the main screen is the dock's alone.
+static EDGE: AtomicBool = AtomicBool::new(false);
+/// The bar is out of sight, or sliding there (SINKING).
+static AWAY: AtomicBool = AtomicBool::new(false);
+static SINKING: AtomicBool = AtomicBool::new(false);
+/// Looks left before the bar comes up in a window that may not be in place yet.
+static LANDING: AtomicU32 = AtomicU32::new(0);
+/// Looks left at the taskbars just hidden (`SETTLE_TIMER`).
+static SETTLING: AtomicU32 = AtomicU32::new(0);
+/// The screen the dock is on, by its corner, and the one it goes to next.
+static AT: Mutex<(i32, i32)> = Mutex::new((0, 0));
+static NEXT: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+/// Up until then at least.
+static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+/// The page: the pointer is on the bar. The pet: it sits there.
+static HOVER: AtomicBool = AtomicBool::new(false);
+static PET: AtomicBool = AtomicBool::new(false);
+/// Where the dock's window was last asked to be, none off screen; and what its
+/// region was cut for (width, height, scale, HOVER, EDGE).
+static WANTED: Mutex<Option<RECT>> = Mutex::new(None);
+static SHAPED: Mutex<Option<(i32, i32, u64, bool, bool)>> = Mutex::new(None);
 
 fn cached<V: Clone>(cache: &Mutex<Option<HashMap<String, V>>>, key: &str, make: impl FnOnce() -> V) -> V {
     if let Some(v) = cache.lock().unwrap().get_or_insert_with(HashMap::new).get(key) {
@@ -160,14 +222,14 @@ fn cached<V: Clone>(cache: &Mutex<Option<HashMap<String, V>>>, key: &str, make: 
     v
 }
 
-fn page_url(app: &AppHandle) -> WebviewUrl {
+pub(super) fn page_url(app: &AppHandle, page: &str) -> WebviewUrl {
     #[cfg(dev)]
     if let Some(mut base) = app.config().build.dev_url.clone() {
-        base.set_path("/dock.html");
+        base.set_path(&format!("/{page}"));
         return WebviewUrl::External(base);
     }
     let _ = app;
-    WebviewUrl::App("dock.html".into())
+    WebviewUrl::App(page.into())
 }
 
 pub fn setup(app: &AppHandle) {
@@ -181,10 +243,10 @@ pub fn setup(app: &AppHandle) {
         }
         previous(info);
     }));
-    let built = WebviewWindowBuilder::new(app, LABEL, page_url(app))
+    let built = WebviewWindowBuilder::new(app, LABEL, page_url(app, "dock.html"))
         .additional_browser_args(crate::BROWSER_ARGS)
         .title("Ciel")
-        .inner_size(600.0 + 2.0 * SIDE, BAR_H + HEAD)
+        .inner_size(600.0 + 2.0 * SIDE, BAR_H + HEAD + GAP)
         .resizable(false)
         .decorations(false)
         .transparent(true)
@@ -205,18 +267,22 @@ pub fn setup(app: &AppHandle) {
             // Windows doesn't keep the builder's spot: off screen it goes.
             let _ = win.set_position(PhysicalPosition::new(PARKED.0, PARKED.1));
             platform::prepare_pill_window(&win, DesktopMode::Poll);
+            platform::keep_title_bar_off(&win);
             if let Ok(hwnd) = win.hwnd() {
                 DOCK.store(hwnd.0 as isize, Ordering::SeqCst);
             }
         }
         Err(err) => crate::log::line(format!("dock window failed: {err}")),
     }
+    panel::setup(app);
 }
 
 pub fn sync(app: &AppHandle, prefs: &crate::settings::DockPrefs) {
     let _ = APP.set(app.clone());
     let on = prefs.on;
     HIDE_TASKBAR.store(prefs.hide_taskbar, Ordering::SeqCst);
+    AUTO_HIDE.store(prefs.auto_hide, Ordering::SeqCst);
+    toasts::set(on && prefs.app_notifications);
     let pins_changed = {
         let mut pins = PINS.lock().unwrap();
         let changed = *pins != prefs.pins;
@@ -322,6 +388,7 @@ fn run(ready: std::sync::mpsc::Sender<()>) {
         // Ciel's own windows their titles, on the thread that may be waiting.
         let _ = ready.send(());
         preview::create(instance.into());
+        edge::create(instance.into(), hwnd, WM_EDGE);
         let sound = listen_volume();
         let network = NetworkInformation::NetworkStatusChanged(&NetworkStatusChangedEventHandler::new(|_| {
             post(WATCHER.load(Ordering::SeqCst), WM_SYSTEM);
@@ -329,7 +396,7 @@ fn run(ready: std::sync::mpsc::Sender<()>) {
         }))
         .ok();
         new_appbar(hwnd);
-        apply_taskbar();
+        apply_taskbar(hwnd);
         read_system();
         place(hwnd);
         refresh();
@@ -345,6 +412,7 @@ fn run(ready: std::sync::mpsc::Sender<()>) {
             let _ = NetworkInformation::RemoveNetworkStatusChanged(token);
         }
         preview::destroy();
+        edge::destroy();
         *SYSTEM.lock().unwrap() = None;
         let _ = WATCHER.compare_exchange(hwnd.0 as isize, 0, Ordering::SeqCst, Ordering::SeqCst);
     }
@@ -428,6 +496,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     | HSHELL_FLASH
             ) {
                 taskbar::keep_hidden();
+                panel::left();
                 unsafe { SetTimer(Some(hwnd), REFRESH_TIMER, REFRESH_MS, None) };
             }
             return LRESULT(0);
@@ -435,6 +504,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
         WM_TIMER if wparam.0 == REFRESH_TIMER => {
             let _ = unsafe { KillTimer(Some(hwnd), REFRESH_TIMER) };
             refresh();
+            // A full-screen window came or went: its screen's edge with it.
+            if EDGE.load(Ordering::SeqCst) {
+                set_edges(&screens());
+            }
             return LRESULT(0);
         }
         WM_REFRESH => {
@@ -456,19 +529,41 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             read_system();
             return LRESULT(0);
         }
-        WM_MENU => {
-            let asked = MENU_FOR.lock().unwrap().take();
-            if let Some(id) = asked {
-                show_menu(hwnd, id);
-            }
-            return LRESULT(0);
-        }
         WM_PREVIEW => {
             let asked = PREVIEW_ASK.lock().unwrap().take();
             match asked {
                 Some(Some((id, x, light))) => show_preview(&id, x, light),
                 Some(None) => preview::leave(),
                 None => {}
+            }
+            return LRESULT(0);
+        }
+        WM_EDGE => {
+            touched(hwnd, (wparam.0 as isize as i32, lparam.0 as i32));
+            return LRESULT(0);
+        }
+        WM_HOLD => {
+            pet_moved(hwnd);
+            return LRESULT(0);
+        }
+        WM_TELL => {
+            tell_away(AWAY.load(Ordering::SeqCst));
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == UP_TIMER => {
+            still_up(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == SUNK_TIMER => {
+            sunk(hwnd);
+            return LRESULT(0);
+        }
+        WM_TIMER if wparam.0 == SETTLE_TIMER => {
+            taskbar::keep_hidden();
+            let left = SETTLING.load(Ordering::SeqCst).saturating_sub(1);
+            SETTLING.store(left, Ordering::SeqCst);
+            if left == 0 {
+                let _ = unsafe { KillTimer(Some(hwnd), SETTLE_TIMER) };
             }
             return LRESULT(0);
         }
@@ -491,6 +586,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             match wparam.0 as u32 {
                 ABN_FULLSCREENAPP => {
                     FULLSCREEN.store(lparam.0 != 0, Ordering::SeqCst);
+                    settle(hwnd);
                     place(hwnd);
                 }
                 ABN_POSCHANGED => place(hwnd),
@@ -499,7 +595,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             return LRESULT(0);
         }
         WM_PLACE => {
-            apply_taskbar();
+            apply_taskbar(hwnd);
             place(hwnd);
             return LRESULT(0);
         }
@@ -528,6 +624,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             remove_appbar(hwnd);
             taskbar::restore();
             preview::hide();
+            panel::close();
+            edge::set(&[]);
+            EDGE.store(false, Ordering::SeqCst);
+            show_again(hwnd);
             park();
             *PUBLISHED.lock().unwrap() = None;
             ENTRIES.lock().unwrap().clear();
@@ -540,7 +640,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             crate::log::line("dock: Explorer started again");
             FULLSCREEN.store(false, Ordering::SeqCst);
             new_appbar(hwnd);
-            apply_taskbar();
+            apply_taskbar(hwnd);
             // Its new taskbar shows: hidden again if it was.
             taskbar::keep_hidden();
             place(hwnd);
@@ -551,12 +651,23 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
+/// Looks at the hidden taskbars for a moment: Explorer may show them again.
+fn settle(hwnd: HWND) {
+    if taskbar::hidden() {
+        SETTLING.store(SETTLE_CHECKS, Ordering::SeqCst);
+        unsafe { SetTimer(Some(hwnd), SETTLE_TIMER, SETTLE_MS, None) };
+    }
+}
+
 /// The taskbar hidden or shown as the user wants it.
-fn apply_taskbar() {
+fn apply_taskbar(hwnd: HWND) {
     if HIDE_TASKBAR.load(Ordering::SeqCst) {
         if !taskbar::hidden() {
             taskbar::hide();
         }
+        // The dock comes up on every screen then: in their taskbars' place too.
+        taskbar::everywhere(AUTO_HIDE.load(Ordering::SeqCst));
+        settle(hwnd);
     } else if taskbar::hidden() {
         taskbar::restore();
     }
@@ -588,44 +699,124 @@ fn remove_appbar(hwnd: HWND) {
     }
 }
 
-/// The main screen and its scale (1.0 at 96 dpi).
-fn main_screen() -> Option<(RECT, f64)> {
-    unsafe {
-        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return None;
-        }
-        let (mut dx, mut dy) = (96u32, 96u32);
-        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-        Some((info.rcMonitor, dx.max(96) as f64 / 96.0))
+#[derive(Clone, Copy, Debug)]
+struct Screen {
+    frame: RECT,
+    work: RECT,
+    /// 1.0 at 96 dpi.
+    scale: f64,
+    main: bool,
+}
+
+impl Screen {
+    fn corner(&self) -> (i32, i32) {
+        (self.frame.left, self.frame.top)
     }
 }
 
-pub fn pet_auto_hide() -> bool { false }
+fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(lparam.0 as *mut Vec<Screen>) };
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+            let (mut dx, mut dy) = (96u32, 96u32);
+            let _ = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
+            list.push(Screen {
+                frame: info.rcMonitor,
+                work: info.rcWork,
+                scale: dx.max(96) as f64 / 96.0,
+                main: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+            });
+        }
+        true.into()
+    }
+    let mut list: Vec<Screen> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut list as *mut _ as isize));
+    }
+    list
+}
+
+/// The screen the dock is on: the main one, or with auto-hide the last one
+/// whose edge was touched, while it is plugged in.
+fn dock_screen(all: &[Screen]) -> Option<Screen> {
+    let at = *AT.lock().unwrap();
+    all.iter()
+        .find(|s| EDGE.load(Ordering::SeqCst) && s.corner() == at)
+        .or_else(|| all.iter().find(|s| s.main))
+        .copied()
+}
+
+/// A window that takes a whole screen, over everything. A maximized one can be
+/// as large, once nothing keeps room at the bottom: it isn't one.
+fn full_screen(hwnd: HWND) -> Option<RECT> {
+    let mut bounds = RECT::default();
+    if hwnd.is_invalid() || matches!(class_of(hwnd).as_str(), "Progman" | "WorkerW") {
+        return None;
+    }
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        if IsZoomed(hwnd).as_bool() && style & WS_THICKFRAME.0 != 0 {
+            return None;
+        }
+        GetWindowRect(hwnd, &mut bounds).ok()?;
+    }
+    Some(bounds)
+}
+
+/// A full-screen window is on this screen: the one in front, or one left there
+/// while another screen is used (a video), found at its middle.
+fn covered(screen: &RECT) -> bool {
+    let middle = POINT { x: (screen.left + screen.right) / 2, y: (screen.top + screen.bottom) / 2 };
+    let (front, there) = unsafe { (GetForegroundWindow(), GetAncestor(WindowFromPoint(middle), GA_ROOT)) };
+    [front, there].into_iter().filter_map(full_screen).any(|b| {
+        b.left <= screen.left && b.top <= screen.top && b.right >= screen.right && b.bottom >= screen.bottom
+    })
+}
+
+pub fn pet_auto_hide() -> bool {
+    EDGE.load(Ordering::SeqCst)
+}
 
 pub fn pet_fullscreen(displays: &[crate::desktop::logic::Display]) -> Vec<crate::desktop::logic::Rect> {
     // The app bar only covers the primary screen. Check the foreground
     // window as well, including when the dock is switched off.
-    let mut bounds = RECT::default();
-    let front = unsafe { GetForegroundWindow() };
-    let known = !front.0.is_null() && !matches!(class_of(front).as_str(), "Progman" | "WorkerW")
-        && unsafe { GetWindowRect(front, &mut bounds) }.is_ok();
+    let front = full_screen(unsafe { GetForegroundWindow() });
     displays.iter().map(|d| d.frame).filter(|r| {
         (FULLSCREEN.load(Ordering::SeqCst) && r.contains((0.0, 0.0)))
-            || (known && f64::from(bounds.left) <= r.x && f64::from(bounds.top) <= r.y
-                && f64::from(bounds.right) >= r.x + r.w && f64::from(bounds.bottom) >= r.y + r.h)
+            || front.is_some_and(|b| f64::from(b.left) <= r.x && f64::from(b.top) <= r.y
+                && f64::from(b.right) >= r.x + r.w && f64::from(b.bottom) >= r.y + r.h)
     }).collect()
 }
 
+/// None while it is out of sight.
 pub fn pet_bars() -> Vec<super::Bar> {
+    if AWAY.load(Ordering::SeqCst) {
+        return Vec::new();
+    }
     BAR.lock().unwrap().iter().map(|&(left, top, right, _)| super::Bar {
         label: super::LABEL.into(), left: left.into(), right: right.into(), top: top.into(),
     }).collect()
 }
 
-// Explorer reserves the app bar until it is parked. It has no hover auto-hide.
-pub fn pet_hold(_label: Option<&str>) {}
+/// The bar the pet sits on stays up (from the main thread, never waited on).
+pub fn pet_hold(label: Option<&str>) {
+    PET.store(label.is_some(), Ordering::SeqCst);
+    post(WATCHER.load(Ordering::SeqCst), WM_HOLD);
+}
+
+pub(super) fn dock_window() -> isize {
+    DOCK.load(Ordering::SeqCst)
+}
+
+/// The bar on screen now, its screen and its scale: where a panel opens.
+pub(super) fn bar_now() -> Option<((i32, i32, i32, i32), RECT, f64)> {
+    if AWAY.load(Ordering::SeqCst) {
+        return None;
+    }
+    let bar = (*BAR.lock().unwrap())?;
+    Some((bar, dock_screen(&screens())?.frame, scale()))
+}
 
 fn publish_bar(bar: Option<(i32, i32, i32, i32)>) {
     let mut kept = BAR.lock().unwrap();
@@ -637,51 +828,321 @@ fn publish_bar(bar: Option<(i32, i32, i32, i32)>) {
     }
 }
 
-/// Keeps the bottom of the main screen for the dock (above the taskbar when it
-/// shows), and puts the dock there, centred; off screen while a full-screen app
-/// is in front, or while the hidden taskbar is shown for a moment in its place.
-fn place(hwnd: HWND) {
-    let Some((screen, scale)) = main_screen() else { return };
-    let band = ((BAR_H + 2.0 * GAP) * scale).round() as i32;
-    let gap = (GAP * scale).round() as i32;
+/// Keeps the bottom of the main screen for the dock, above the taskbar when it
+/// shows. With auto-hide, and nothing else there, it keeps none: the dock stays
+/// an app bar all the same, to hear of full-screen apps. The bar's bottom, and
+/// whether auto-hide holds.
+fn keep_room(hwnd: HWND, main: &Screen) -> (i32, bool) {
+    let screen = main.frame;
+    let band = ((BAR_H + 2.0 * GAP) * main.scale).round() as i32;
     let mut abd = appbar(hwnd);
     abd.uEdge = ABE_BOTTOM;
     abd.rc = RECT { left: screen.left, right: screen.right, top: screen.bottom - band, bottom: screen.bottom };
     unsafe {
         SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-        // Explorer moved the bottom up past the taskbar, if it shows: same height.
-        abd.rc.top = abd.rc.bottom - band;
-        let room = (abd.rc.left, abd.rc.top, abd.rc.right, abd.rc.bottom);
-        let mut last = ROOM.lock().unwrap();
-        if *last != Some(room) {
-            *last = Some(room);
+    }
+    // Explorer moved the bottom up past the taskbar, if it shows: same height.
+    abd.rc.top = abd.rc.bottom - band;
+    let hides = AUTO_HIDE.load(Ordering::SeqCst) && abd.rc.bottom >= screen.bottom;
+    let room = (abd.rc.left, abd.rc.top, abd.rc.right, abd.rc.bottom);
+    let kept = *ROOM.lock().unwrap();
+    if hides {
+        if kept.is_some() {
+            remove_appbar(hwnd);
+            // Told anew from here on: what was last heard may never be taken back.
+            FULLSCREEN.store(false, Ordering::SeqCst);
+            new_appbar(hwnd);
+        }
+    } else if kept != Some(room) {
+        *ROOM.lock().unwrap() = Some(room);
+        unsafe {
             SHAppBarMessage(ABM_SETPOS, &mut abd);
         }
     }
-    if FULLSCREEN.load(Ordering::SeqCst) || taskbar::is_revealed() {
+    (abd.rc.bottom, hides)
+}
+
+/// Out of the way: a full-screen app is in front on the main screen, or the
+/// hidden taskbar is shown there for a moment, in the dock's place.
+fn aside(screen: &Screen) -> bool {
+    screen.main && (FULLSCREEN.load(Ordering::SeqCst) || taskbar::is_revealed())
+}
+
+/// Puts the dock at the bottom of its screen, centred; off screen while it is
+/// out of the way (`aside`). An auto-hidden bar that is away stays away.
+fn place(hwnd: HWND) {
+    let all = screens();
+    let Some(main) = all.iter().find(|s| s.main).copied() else { return };
+    let (main_bottom, hides) = keep_room(hwnd, &main);
+    if EDGE.swap(hides, Ordering::SeqCst) != hides {
+        crate::log::line(if hides { "dock: hides itself" } else { "dock: stays in sight" });
+        *AT.lock().unwrap() = main.corner();
+        show_again(hwnd);
+        if hides {
+            // Seen a moment first: it goes from where it was.
+            stay_up(REVEAL_MS);
+            unsafe { SetTimer(Some(hwnd), UP_TIMER, UP_MS, None) };
+            // The bar may be where it was: the pet resting on it hears of it here.
+            if let Some(app) = APP.get() {
+                let _ = app.run_on_main_thread(move || crate::pet::dock_changed(app));
+            }
+        }
+        shape();
+    }
+    let Some(on) = dock_screen(&all) else { return };
+    // Its screen was unplugged: the dock is the main one's again.
+    *AT.lock().unwrap() = on.corner();
+    if aside(&on) {
+        if hides {
+            // It is back at the next touch of the edge.
+            stop_timers(hwnd);
+            AWAY.store(true, Ordering::SeqCst);
+            tell_away(true);
+        }
+        set_edges(&all);
         park();
         return;
     }
+    set_edges(&all);
+    let (screen, scale) = (on.frame, on.scale);
+    let bottom = if on.main { main_bottom } else { screen.bottom };
+    let gap = (GAP * scale).round() as i32;
     let width = f64::from_bits(WIDTH.load(Ordering::SeqCst));
     let screen_w = screen.right - screen.left;
     let bar_w = if width > 0.0 { (width * scale).round() as i32 } else { (600.0 * scale) as i32 }.clamp(1, screen_w - 2 * gap);
     let bar_h = (BAR_H * scale).round() as i32;
     let (side, head) = ((SIDE * scale).round() as i32, (HEAD * scale).round() as i32);
     let x = screen.left + (screen_w - bar_w) / 2;
-    let y = abd.rc.bottom - gap - bar_h;
-    // The window has room around the bar, for the icons that grow (the page
-    // keeps the bar at its bottom, in the middle).
-    move_dock(x - side, y - head, bar_w + 2 * side, bar_h + head);
+    let y = bottom - gap - bar_h;
     publish_bar(Some((x, y, x + bar_w, y + bar_h)));
     SCALE.store(scale.to_bits(), Ordering::SeqCst);
+    if AWAY.load(Ordering::SeqCst) {
+        return;
+    }
+    // The window has room around the bar, for the icons that grow, and goes
+    // down to the edge (the page keeps the gap under the bar): an auto-hidden
+    // bar sinks past the edge, not into a line above it.
+    move_dock(x - side, y - head, bar_w + 2 * side, bar_h + head + gap);
     show(true);
 }
 
 fn park() {
     publish_bar(None);
     preview::hide();
+    panel::close();
     move_dock(PARKED.0, PARKED.1, 0, 0);
     show(false);
+}
+
+// ── Out of sight ──────────────────────────────────────────────────────────────
+
+/// The edges that bring the dock up: each screen's but the one it is up on,
+/// those with a taskbar, and those under a full-screen window.
+fn set_edges(all: &[Screen]) {
+    if !EDGE.load(Ordering::SeqCst) {
+        edge::set(&[]);
+        return;
+    }
+    let up = (!AWAY.load(Ordering::SeqCst)).then(|| *AT.lock().unwrap());
+    let frames: Vec<RECT> = all.iter().map(|s| s.frame).collect();
+    let edges: Vec<edge::Edge> = all
+        .iter()
+        .filter(|s| Some(s.corner()) != up)
+        // The main one's is free, or auto-hide wouldn't hold. Another's is once
+        // its taskbar is hidden, whatever room Explorer still says it keeps.
+        .filter(|s| s.main || taskbar::is_everywhere() || s.work.bottom >= s.frame.bottom)
+        .filter(|s| !aside(s) && !covered(&s.frame))
+        .map(|s| edge::Edge { screen: s.frame, soft: edge::is_soft(&s.frame, &frames) })
+        .collect();
+    edge::set(&edges);
+}
+
+/// The pointer rests on the edge of the screen at that corner: the bar comes
+/// up there. Up on another screen, it goes from there first.
+fn touched(hwnd: HWND, corner: (i32, i32)) {
+    if !EDGE.load(Ordering::SeqCst) || panel::open() {
+        return;
+    }
+    let all = screens();
+    let Some(screen) = all.iter().find(|s| s.corner() == corner) else { return };
+    if aside(screen) || covered(&screen.frame) {
+        return;
+    }
+    let here = *AT.lock().unwrap() == corner;
+    if !AWAY.load(Ordering::SeqCst) {
+        // Under the pet, it stays: it would be taken along to the other screen.
+        if !here && !PET.load(Ordering::SeqCst) {
+            *NEXT.lock().unwrap() = Some(corner);
+            sink(hwnd);
+        }
+    } else if SINKING.load(Ordering::SeqCst) && !here {
+        *NEXT.lock().unwrap() = Some(corner);
+    } else {
+        raise(hwnd, corner);
+    }
+}
+
+fn stop_timers(hwnd: HWND) {
+    unsafe {
+        let _ = KillTimer(Some(hwnd), UP_TIMER);
+        let _ = KillTimer(Some(hwnd), SUNK_TIMER);
+    }
+    SINKING.store(false, Ordering::SeqCst);
+    LANDING.store(0, Ordering::SeqCst);
+    *NEXT.lock().unwrap() = None;
+}
+
+/// In sight, and nothing on its way.
+fn show_again(hwnd: HWND) {
+    stop_timers(hwnd);
+    *UNTIL.lock().unwrap() = None;
+    AWAY.store(false, Ordering::SeqCst);
+    tell_away(false);
+}
+
+fn stay_up(ms: u64) {
+    let at = Instant::now() + Duration::from_millis(ms);
+    let mut until = UNTIL.lock().unwrap();
+    *until = Some(until.map_or(at, |t| t.max(at)));
+}
+
+/// The window goes to that screen, the bar still out of sight in it, and the
+/// bar comes up once it is there (`still_up`).
+fn raise(hwnd: HWND, corner: (i32, i32)) {
+    stop_timers(hwnd);
+    *AT.lock().unwrap() = corner;
+    AWAY.store(false, Ordering::SeqCst);
+    LANDING.store(LANDING_TRIES, Ordering::SeqCst);
+    stay_up(REVEAL_MS);
+    place(hwnd);
+    // Unless it had to stay out of the way.
+    if !AWAY.load(Ordering::SeqCst) {
+        unsafe { SetTimer(Some(hwnd), UP_TIMER, LANDING_MS, None) };
+    }
+}
+
+/// The bar slides out of sight, and its window goes once it has.
+fn sink(hwnd: HWND) {
+    AWAY.store(true, Ordering::SeqCst);
+    SINKING.store(true, Ordering::SeqCst);
+    preview::hide();
+    tell_away(true);
+    unsafe {
+        let _ = KillTimer(Some(hwnd), UP_TIMER);
+        SetTimer(Some(hwnd), SUNK_TIMER, SINK_MS, None);
+    }
+    set_edges(&screens());
+}
+
+fn sunk(hwnd: HWND) {
+    let next = NEXT.lock().unwrap().take();
+    stop_timers(hwnd);
+    if !AWAY.load(Ordering::SeqCst) {
+        return;
+    }
+    // Where the bar was is kept (BAR): the pet's outings go on.
+    move_dock(PARKED.0, PARKED.1, 0, 0);
+    show(false);
+    if let Some(corner) = next {
+        raise(hwnd, corner);
+    }
+}
+
+/// While an auto-hidden bar is up: it comes up once its window is in place,
+/// and goes once nothing holds it.
+fn still_up(hwnd: HWND) {
+    if !EDGE.load(Ordering::SeqCst) || AWAY.load(Ordering::SeqCst) {
+        let _ = unsafe { KillTimer(Some(hwnd), UP_TIMER) };
+        return;
+    }
+    let tries = LANDING.load(Ordering::SeqCst);
+    if tries > 0 {
+        if tries > 1 && !landed() {
+            LANDING.store(tries - 1, Ordering::SeqCst);
+            return;
+        }
+        LANDING.store(0, Ordering::SeqCst);
+        tell_away(false);
+        unsafe { SetTimer(Some(hwnd), UP_TIMER, UP_MS, None) };
+        return;
+    }
+    if PET.load(Ordering::SeqCst) {
+        // Until the pet goes (`pet_moved`).
+        let _ = unsafe { KillTimer(Some(hwnd), UP_TIMER) };
+        return;
+    }
+    let pointer_on = pointer_on_bar();
+    let held = panel::open() || preview::showing() || dragging();
+    if pointer_on || held {
+        stay_up(LEAVE_MS);
+    }
+    let revealed = UNTIL.lock().unwrap().is_some_and(|t| Instant::now() < t);
+    if stays_away(true, revealed, pointer_on, held) {
+        sink(hwnd);
+    }
+}
+
+/// The window is where it was asked to be, and takes clicks as it should. On a
+/// screen of another scale it is made larger or smaller on its way there:
+/// asked again until it is right.
+fn landed() -> bool {
+    let Some(want) = *WANTED.lock().unwrap() else { return true };
+    let mut is = RECT::default();
+    if unsafe { GetWindowRect(HWND(DOCK.load(Ordering::SeqCst) as *mut _), &mut is) }.is_err() {
+        return true;
+    }
+    let near = |a: i32, b: i32| (a - b).abs() <= 1;
+    if !(near(is.left, want.left) && near(is.top, want.top) && near(is.right, want.right) && near(is.bottom, want.bottom)) {
+        move_dock(want.left, want.top, want.right - want.left, want.bottom - want.top);
+        return false;
+    }
+    if *SHAPED.lock().unwrap() != Some(shape_for(is.right - is.left, is.bottom - is.top)) {
+        shape();
+        return false;
+    }
+    true
+}
+
+fn pointer_on_bar() -> bool {
+    let Some(bar) = *BAR.lock().unwrap() else { return false };
+    let Some(screen) = dock_screen(&screens()) else { return false };
+    let mut p = POINT::default();
+    if unsafe { GetCursorPos(&mut p) }.is_err() {
+        return false;
+    }
+    let px = |v: f64| (v * scale()).round() as i32;
+    let room = if HOVER.load(Ordering::SeqCst) { (px(SIDE), px(HEAD)) } else { (0, 0) };
+    edge::keeps_up(bar, room, &screen.frame, (p.x, p.y))
+}
+
+/// An app being moved along the bar, the pointer maybe off it.
+fn dragging() -> bool {
+    let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+    HOVER.load(Ordering::SeqCst) && (down(VK_LBUTTON) || down(VK_RBUTTON))
+}
+
+/// The pet sat on the bar: it stays up. It left: the bar goes in its time.
+fn pet_moved(hwnd: HWND) {
+    if !EDGE.load(Ordering::SeqCst) {
+        return;
+    }
+    let away = AWAY.load(Ordering::SeqCst);
+    if PET.load(Ordering::SeqCst) {
+        if away {
+            let at = *AT.lock().unwrap();
+            raise(hwnd, at);
+        }
+    } else if !away && LANDING.load(Ordering::SeqCst) == 0 {
+        stay_up(LEAVE_MS);
+        unsafe { SetTimer(Some(hwnd), UP_TIMER, UP_MS, None) };
+    }
+}
+
+/// To the page: its bar slides out of sight, or back.
+fn tell_away(away: bool) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to(LABEL, AWAY_EVENT, away);
+    }
 }
 
 fn scale() -> f64 {
@@ -693,8 +1154,29 @@ fn scale() -> f64 {
 /// the bar (the icons grown into the room above), else the bar alone, the
 /// room around it letting clicks through to what is behind. From the page, on
 /// the main thread, which owns the window: each time the pointer comes or
-/// goes, and each time the window changes size.
+/// goes, and each time the window changes size. It cuts what is drawn as well.
 pub fn region(hover: bool) {
+    HOVER.store(hover, Ordering::SeqCst);
+    cut();
+    // A page that loads after it was sent away asks for this first: it hears it
+    // again, from the thread that knows.
+    if AWAY.load(Ordering::SeqCst) {
+        post(WATCHER.load(Ordering::SeqCst), WM_TELL);
+    }
+}
+
+/// The region again, from the watch's thread.
+fn shape() {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(cut);
+    }
+}
+
+fn shape_for(w: i32, h: i32) -> (i32, i32, u64, bool, bool) {
+    (w, h, SCALE.load(Ordering::SeqCst), HOVER.load(Ordering::SeqCst), EDGE.load(Ordering::SeqCst))
+}
+
+fn cut() {
     let dock = DOCK.load(Ordering::SeqCst);
     if dock == 0 {
         return;
@@ -708,11 +1190,17 @@ pub fn region(hover: bool) {
     let s = scale();
     let (side, head) = ((SIDE * s).round() as i32, (HEAD * s).round() as i32);
     let round = (2.0 * RADIUS * s).round() as i32;
+    let shape = shape_for(w, h);
+    let (.., hover, hides) = shape;
+    // Auto-hidden, down to the edge under it: the pointer that brought it up
+    // from there is on it, and the bar slides past the edge.
+    let bottom = if hides { h + round } else { h - (GAP * s).round() as i32 + 1 };
     unsafe {
-        let rgn = if hover { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(side, head, w - side + 1, h + 1, round, round) };
+        let rgn = if hover { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(side, head, w - side + 1, bottom, round, round) };
         // The window owns the region from here on.
         let _ = SetWindowRgn(hwnd, Some(rgn), true);
     }
+    *SHAPED.lock().unwrap() = Some(shape);
 }
 
 fn move_dock(x: i32, y: i32, w: i32, h: i32) {
@@ -720,6 +1208,7 @@ fn move_dock(x: i32, y: i32, w: i32, h: i32) {
     if dock == 0 {
         return;
     }
+    *WANTED.lock().unwrap() = (w != 0).then_some(RECT { left: x, top: y, right: x + w, bottom: y + h });
     let mut flags = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
     if w == 0 {
         flags |= windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE;
@@ -863,7 +1352,7 @@ fn on_taskbar(hwnd: HWND) -> bool {
     !matches!(class_of(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
-fn process_path(pid: u32) -> Option<String> {
+pub(crate) fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
@@ -1004,7 +1493,7 @@ fn own_on_taskbar() -> Vec<isize> {
 
 // ── What the page asks ───────────────────────────────────────────────────────
 
-fn shell_open(target: &str) -> bool {
+pub(super) fn shell_open(target: &str) -> bool {
     let file = HSTRING::from(target);
     let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(file.as_ptr()), None, None, SW_SHOWNORMAL) };
     // Above 32: it opened.
@@ -1012,6 +1501,7 @@ fn shell_open(target: &str) -> bool {
 }
 
 pub fn open(id: &str, new_window: bool) -> bool {
+    panel::close();
     let Some(entry) = ENTRIES.lock().unwrap().iter().find(|e| e.app.id == id).cloned() else { return false };
     let windows: Vec<isize> =
         entry.windows.iter().copied().filter(|w| unsafe { IsWindow(Some(HWND(*w as *mut _))) }.as_bool()).collect();
@@ -1031,8 +1521,18 @@ pub fn open(id: &str, new_window: bool) -> bool {
     done
 }
 
-/// Windows' own panels, as their keys open them.
+/// Ciel's own panels for the corner and the clock; the rest, and those two
+/// should the panel's window be missing, are Windows', as their keys open them.
 pub fn panel(what: &str) -> bool {
+    let ciels = match what {
+        "quickSettings" => "controls",
+        "notifications" => "clock",
+        _ => "",
+    };
+    if !ciels.is_empty() && panel::toggle(ciels) {
+        return true;
+    }
+    panel::close();
     let letter = match what {
         "taskView" => VK_TAB,
         "widgets" => VK_W,
@@ -1054,9 +1554,62 @@ pub fn turn_volume(notches: f64) -> bool {
     done
 }
 
+/// A right click: the menu of an app of the row, or the bar's.
 pub fn menu(id: Option<String>) {
-    *MENU_FOR.lock().unwrap() = Some(id);
-    post(WATCHER.load(Ordering::SeqCst), WM_MENU);
+    panel::menu(id.and_then(|id| ENTRIES.lock().unwrap().iter().find(|e| e.app.id == id).cloned()));
+}
+
+/// What a right click offers: an app's (start another, pin or unpin, close its
+/// windows), or the bar's (Task Manager, the dock's settings).
+pub(super) fn menu_rows(entry: Option<&Entry>) -> Vec<MenuRow> {
+    use crate::i18n::t;
+    let row = |id: &'static str, label: String| MenuRow { id, label };
+    let Some(e) = entry else {
+        return vec![row("taskManager", t("Task Manager")), row("settings", t("Dock settings"))];
+    };
+    let mut rows = vec![row("open", e.app.name.clone())];
+    if e.app.pinned {
+        rows.push(row("unpin", t("Unpin from the dock")));
+    } else if pinnable(e) {
+        rows.push(row("pin", t("Pin to the dock")));
+    }
+    match e.windows.len() {
+        0 => {}
+        1 => rows.push(row("close", t("Close window"))),
+        _ => rows.push(row("close", t("Close all windows"))),
+    }
+    rows
+}
+
+/// The user's choice in that menu.
+pub(super) fn menu_chosen(id: &str, entry: Option<Entry>) {
+    let Some(app) = APP.get() else { return };
+    match (id, entry) {
+        ("open", Some(e)) => {
+            shell_open(&e.launch);
+        }
+        ("pin", Some(e)) => {
+            let pins = current_pins();
+            let at = pins.len();
+            super::save_pins(app, super::pin_at(&pins, &e.launch, at));
+        }
+        ("unpin", Some(e)) => super::save_pins(app, super::unpin(&current_pins(), &e.launch)),
+        ("close", Some(e)) => {
+            for w in e.windows {
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(w as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+        }
+        ("taskManager", None) => {
+            shell_open("taskmgr.exe");
+        }
+        ("settings", None) => {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || crate::open_settings(&handle, "dock"));
+        }
+        _ => {}
+    }
 }
 
 pub fn preview(id: Option<String>, x: f64, light: bool) {
@@ -1066,117 +1619,22 @@ pub fn preview(id: Option<String>, x: f64, light: bool) {
 
 /// The app's windows above its icon (`x`: CSS pixels across the dock's window).
 fn show_preview(id: &str, x: f64, light: bool) {
+    // A panel is over the bar: the windows would come up under it.
+    if panel::open() {
+        return;
+    }
     let Some(bar) = *BAR.lock().unwrap() else { return };
     let Some(windows) = ENTRIES.lock().unwrap().iter().find(|e| e.app.id == id).map(|e| e.windows.clone()) else {
         preview::hide();
         return;
     };
-    let Some((screen, _)) = main_screen() else { return };
+    let Some(screen) = dock_screen(&screens()) else { return };
     let s = scale();
     let left = bar.0 - (SIDE * s).round() as i32;
     let center = left + (x.clamp(0.0, 10_000.0) * s).round() as i32;
     // Above the room where the icons grow.
     let bottom = bar.1 - (HEAD * s).round() as i32 + (4.0 * s).round() as i32;
-    preview::show(id, &windows, center, bottom, screen, s, light);
-}
-
-/// Explorer's menus follow the system's dark mode once the app allows it
-/// (uxtheme's SetPreferredAppMode, by ordinal: it has no name; Windows 10 1903 on).
-fn allow_dark_menus() {
-    static DONE: OnceLock<()> = OnceLock::new();
-    DONE.get_or_init(|| unsafe {
-        let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else { return };
-        if let Some(set) = GetProcAddress(ux, PCSTR(135 as *const u8)) {
-            let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
-            // 1: AllowDark, the system's choice.
-            set(1);
-        }
-        if let Some(flush) = GetProcAddress(ux, PCSTR(136 as *const u8)) {
-            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
-            flush();
-        }
-    });
-}
-
-const MENU_OPEN: usize = 1;
-const MENU_PIN: usize = 2;
-const MENU_UNPIN: usize = 3;
-const MENU_CLOSE: usize = 4;
-const MENU_TASK_MANAGER: usize = 10;
-const MENU_SETTINGS: usize = 11;
-
-/// The menu of a right click, where the pointer is: an app's (start another,
-/// pin or unpin, close its windows), or the bar's (Task Manager, the dock's
-/// settings). Owned by the watch's window, which comes to the front for it,
-/// so a click elsewhere closes it, as the taskbar's.
-fn show_menu(hwnd: HWND, id: Option<String>) {
-    preview::hide();
-    let entry = id.and_then(|id| ENTRIES.lock().unwrap().iter().find(|e| e.app.id == id).cloned());
-    let Ok(menu) = (unsafe { CreatePopupMenu() }) else { return };
-    let add = |id: usize, text: &str| unsafe {
-        let text = HSTRING::from(text);
-        let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(text.as_ptr()));
-    };
-    match &entry {
-        Some(e) => {
-            add(MENU_OPEN, &e.app.name);
-            unsafe {
-                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            }
-            if e.app.pinned {
-                add(MENU_UNPIN, &crate::i18n::t("Unpin from the dock"));
-            } else if pinnable(e) {
-                add(MENU_PIN, &crate::i18n::t("Pin to the dock"));
-            }
-            match e.windows.len() {
-                0 => {}
-                1 => add(MENU_CLOSE, &crate::i18n::t("Close window")),
-                _ => add(MENU_CLOSE, &crate::i18n::t("Close all windows")),
-            }
-        }
-        None => {
-            add(MENU_TASK_MANAGER, &crate::i18n::t("Task Manager"));
-            add(MENU_SETTINGS, &crate::i18n::t("Dock settings"));
-        }
-    }
-    allow_dark_menus();
-    let mut at = POINT::default();
-    let chosen = unsafe {
-        let _ = GetCursorPos(&mut at);
-        // Allowed: the right click on the dock, Ciel's, was the last input.
-        let _ = SetForegroundWindow(hwnd);
-        let chosen = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0, at.x, at.y, hwnd, None);
-        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-        chosen.0 as usize
-    };
-    let Some(app) = APP.get() else { return };
-    match (chosen, entry) {
-        (MENU_OPEN, Some(e)) => {
-            shell_open(&e.launch);
-        }
-        (MENU_PIN, Some(e)) => {
-            let pins = current_pins();
-            let at = pins.len();
-            super::save_pins(app, super::pin_at(&pins, &e.launch, at));
-        }
-        (MENU_UNPIN, Some(e)) => super::save_pins(app, super::unpin(&current_pins(), &e.launch)),
-        (MENU_CLOSE, Some(e)) => {
-            for w in e.windows {
-                unsafe {
-                    let _ = PostMessageW(Some(HWND(w as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
-                }
-            }
-        }
-        (MENU_TASK_MANAGER, None) => {
-            shell_open("taskmgr.exe");
-        }
-        (MENU_SETTINGS, None) => {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || crate::open_settings(&handle, "dock"));
-        }
-        _ => {}
-    }
+    preview::show(id, &windows, center, bottom, screen.frame, s, light);
 }
 
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
@@ -1199,6 +1657,7 @@ fn send(keys: &[INPUT]) -> bool {
 }
 
 pub fn start_menu() -> bool {
+    panel::close();
     send(&[key(VK_LWIN, false), key(VK_LWIN, true)])
 }
 
@@ -1208,6 +1667,7 @@ pub fn reveal_taskbar() -> bool {
     if !taskbar::reveal() {
         return false;
     }
+    panel::close();
     send(&[key(VK_LWIN, false), key(VK_B, false), key(VK_B, true), key(VK_LWIN, true)]);
     let running = WATCHER.load(Ordering::SeqCst);
     if running != 0 {

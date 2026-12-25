@@ -57,6 +57,8 @@ mod play;
 mod quick;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(windows)]
+mod popups;
 mod recap;
 mod rules;
 mod secrets;
@@ -201,6 +203,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, changes: Vec<settings::P
     alerts::sync(&app, &settings);
     system::sync();
     clipboard::sync(&app, settings.tools.clipboard);
+    #[cfg(windows)]
+    popups::sync(&app, settings.desktop_notifications, &settings.popup_apps);
     #[cfg(target_os = "linux")]
     {
         notify::desktop::sync(&app, settings.desktop_notifications);
@@ -470,6 +474,8 @@ fn quit_app(app: AppHandle) {
 fn set_paused(app: AppHandle, shared: State<Shared>, paused: bool) {
     spotify::meter::pause(&app, paused);
     integrations::set_paused(paused);
+    #[cfg(windows)]
+    popups::pause(paused);
     // Gmail holds a connection and the Alerts pill listens: paused, they let go.
     let settings = shared.settings.lock().unwrap().clone();
     gmail::sync(&app, &settings.active_integrations, false);
@@ -905,6 +911,8 @@ pub(crate) fn before_exit(app: &AppHandle) {
     // GNOME's banners come back if Ciel turned them off.
     #[cfg(target_os = "linux")]
     notify::desktop::quiet_desktop(false);
+    #[cfg(windows)]
+    popups::shutdown();
 }
 
 /// `ciel --voice-brief …`: the voice brief made by hand, without the app
@@ -970,6 +978,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             boot,
             notify::notification_action,
+            notify::popup_taken,
+            notify::popup_apps,
             agent::agent_status,
             browser_bridge::browser_bridge_status,
             gnome_ext::gnome_extension_status,
@@ -1016,6 +1026,10 @@ pub fn run() {
             dock::dock_key,
             dock::dock_volume,
             dock::dock_menu,
+            dock::dock_menu_rows,
+            dock::dock_menu_choose,
+            dock::dock_toasts,
+            dock::dock_toast_settle,
             dock::dock_preview,
             dock::dock_pin_move,
             dock::dock_panel_kind,
@@ -1287,6 +1301,8 @@ pub fn run() {
             updates::sync(&handle, loaded.check_updates);
             gmail::sync(&handle, &loaded.active_integrations, false);
             alerts::sync(&handle, &loaded);
+            #[cfg(windows)]
+            popups::sync(&handle, loaded.desktop_notifications, &loaded.popup_apps);
             #[cfg(target_os = "linux")]
             {
                 notify::desktop::sync(&handle, loaded.desktop_notifications);

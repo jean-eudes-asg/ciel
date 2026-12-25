@@ -1,11 +1,13 @@
 // Settings → Preferences → Notifications: Ciel for Chrome. The bridge is made
 // known to the browsers only from here, after the user has seen every place
 // written (src-tauri/src/browser_bridge.rs); the extension itself is loaded by
-// hand from the release's Ciel-for-Chrome.zip. Gmail is a pill of its own. On
-// Linux, the other apps' notifications are a switch (src-tauri/src/notify.rs).
+// hand from the release's Ciel-for-Chrome.zip. Gmail is a pill of its own. The
+// other apps' notifications are a switch (src-tauri/src/notify.rs on Linux,
+// popups.rs on Windows, where each app can be left to Windows).
 
 import { Bridge } from "../core/bridge";
 import { SHOW_CHOICES } from "../core/notifications";
+import type { PopupShower } from "../core/state";
 import { toggle } from "../hub/ui";
 import { t } from "../i18n/i18n";
 import { clear, h } from "../views/dom";
@@ -19,6 +21,8 @@ export interface NotificationPrefs {
   setSeconds(seconds: number): void;
   desktop: boolean;
   setDesktop(on: boolean): void;
+  /** Windows: who shows an app's pop-ups, by the app's id. */
+  setPopupApp(id: string, shower: PopupShower): void;
 }
 
 const LINUX = !navigator.userAgent.includes("Windows");
@@ -35,9 +39,58 @@ function durationRow(prefs: NotificationPrefs): HTMLElement {
   return h("div", { class: "row" }, h("label", { text: t("Show for") }), select);
 }
 
+/** Windows: the switch, and under it once on, who shows each app's. */
+function popupRows(on: boolean, set: (on: boolean) => void, choose: NotificationPrefs["setPopupApp"]): HTMLElement[] {
+  const apps = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
+  let turn = 0;
+  async function list(shown: boolean) {
+    const now = ++turn;
+    clear(apps);
+    if (!shown) return;
+    const found = await Bridge.popupApps();
+    if (now !== turn || !found) return;
+    if (found.state === "refused") {
+      apps.append(h("div", { class: "row" }, h("button", {
+        text: t("Windows keeps other apps' notifications from Ciel. Open its settings"),
+        onclick: () => void Bridge.systemAction("notificationSettings"),
+      })));
+      return;
+    }
+    apps.append(h("div", {
+      class: "hint",
+      text: t("Choose who shows each app's. Only Windows' own pop-ups have buttons such as Answer or Snooze, so apps for calls and alarms start with Windows."),
+    }));
+    for (const app of found.list) {
+      const select = h("select", {}, h("option", { value: "ciel", text: "Ciel" }), h("option", { value: "windows", text: "Windows" })) as HTMLSelectElement;
+      select.value = app.windows ? "windows" : "ciel";
+      select.addEventListener("change", () => choose(app.id, select.value as PopupShower));
+      const label = h("label", { style: "display:flex;align-items:center;gap:8px" },
+        ...(app.icon ? [h("img", { src: app.icon, alt: "", width: "18", height: "18", draggable: "false" })] : []),
+        h("span", { text: app.name }));
+      apps.append(h("div", { class: "row" }, label, select));
+    }
+    if (!found.list.length) apps.append(h("div", { class: "hint", text: t("An app appears here once it has sent a notification.") }));
+    linkLabels(apps);
+  }
+  void list(on);
+  return [
+    h("div", { class: "row" }, h("label", { text: t("Desktop apps") }), toggle(on, (v) => {
+      set(v);
+      void list(v);
+    })),
+    h("div", {
+      class: "hint",
+      text: t("Your other apps' notifications show in the island instead of as Windows' pop-ups. Windows still plays their sound and keeps them in its own list. A reminder or a call that waits for your answer comes back as Windows' pop-up after about 10 seconds."),
+    }),
+    apps,
+  ];
+}
+
 export async function notificationsSection(prefs: NotificationPrefs): Promise<HTMLElement> {
   const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
   const section = h("section", {}, h("h2", {}, h("span", { text: t("Notifications") })), body);
+
+  let desktop = prefs.desktop;
 
   async function draw() {
     const [status, gnome] = await Promise.all([Bridge.browserBridgeStatus(), LINUX ? gnomeRows() : []]);
@@ -53,6 +106,11 @@ export async function notificationsSection(prefs: NotificationPrefs): Promise<HT
         }),
         ...gnome,
       );
+    } else {
+      body.append(...popupRows(desktop, (on) => {
+        desktop = on;
+        prefs.setDesktop(on);
+      }, prefs.setPopupApp));
     }
     body.append(
       h("div", {

@@ -13,7 +13,7 @@ import type { Drawing, DrawingMeta } from "./canvas";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { Frame as PetFrame, Point } from "../pet/view";
 import type { SpotifyState } from "./spotify";
-import type { DockPanel, DockState } from "./dock";
+import type { DockMenu, DockPanel, DockState, DockToasts } from "./dock";
 import type { FinanceFolderInfo, FinancePoll, NewExpense } from "./finance";
 import type { BluetoothState, ClipboardResult, ClipState, Controls, LauncherApp, Lyrics, Place, ShelfFile, StatusEntry, StatusItem, TimerItem, Weather } from "./tools";
 
@@ -389,7 +389,13 @@ export const Bridge = {
   dockPreview: (id: string | null, x: number, light: boolean) => call<void>("dock_preview", { id, x, light }),
   /** An app dragged to `to` among the pins. */
   dockPinMove: (id: string, to: number) => call<boolean>("dock_pin_move", { id, to }),
-  /** GNOME: the panel over the dock, what it shows ("controls"; "" while closed). */
+  /** Windows: a right click's menu, for the panel's page to draw, and the row chosen. */
+  dockMenuRows: () => call<DockMenu>("dock_menu_rows"),
+  dockMenuChoose: (serial: number, id: string) => call<void>("dock_menu_choose", { serial, id }),
+  /** Windows: the other apps' notifications; one opened or dismissed (all: null). */
+  dockToasts: () => call<DockToasts>("dock_toasts"),
+  dockToastSettle: (id: number | null, open: boolean) => call<boolean>("dock_toast_settle", { id, open }),
+  /** The panel over the dock, what it shows ("controls", "clock", "menu"; "" while closed). */
   dockPanelKind: () => call<string>("dock_panel_kind"),
   /** The panel is drawn this size (CSS pixels): it shows over the dock clicked. */
   dockPanelFit: (width: number, height: number) => call<void>("dock_panel_fit", { width, height }),
@@ -448,6 +454,10 @@ export const Bridge = {
   /** A notification's Open (back to its tab or its mail) or Dismiss (src-tauri/src/notify.rs). */
   /** Open, Dismiss, or the id of one of the card's own buttons (a meeting's "join", "notes"). */
   notificationAction: (id: string, action: string) => call<void>("notification_action", { id, action }),
+  /** Windows: the island has the card of another app's pop-up, or Windows is to show it (src-tauri/src/popups.rs). */
+  popupTaken: (id: string, taken: boolean) => call<void>("popup_taken", { id, taken }),
+  /** Windows: the apps with notifications, and who shows their pop-ups. */
+  popupApps: () => call<PopupApps>("popup_apps"),
   /** Whether there is a Spotify to launch (Settings). */
   spotifyInstalled: () => call<boolean>("spotify_installed"),
 
@@ -835,6 +845,13 @@ export async function onEvent<T>(name: string, handler: (payload: T) => void) {
  */
 export function emitLocal(name: string, payload?: unknown) {
   for (const handler of [...(pageHandlers.get(name) ?? [])]) handler(payload);
+}
+
+/** Windows: the apps with a notification in its list, or chosen for in Settings (src-tauri/src/popups.rs). */
+export interface PopupApps {
+  /** "refused": Windows keeps the notifications from Ciel. */
+  state: "on" | "refused";
+  list: { id: string; name: string; icon: string | null; windows: boolean }[];
 }
 
 export interface GnomeExtStatus {

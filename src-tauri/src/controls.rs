@@ -223,7 +223,7 @@ fn read_light() -> Controls {
 }
 
 pub fn bluetooth_window(label: &str) -> bool {
-    label == crate::island::WINDOW_LABEL || (cfg!(target_os = "linux") && label == "dock-panel")
+    label == crate::island::WINDOW_LABEL || (cfg!(not(target_os = "macos")) && label == "dock-panel")
 }
 
 /// "volume" (0…1), "muted", "mic", "brightness" (0…1), "wifi", "bluetooth",

@@ -2,7 +2,7 @@
 // tells it, and the little logic drawn from them. Types and pure functions
 // only: no DOM, no Tauri, so Node runs the tests.
 
-import type { CielNotification } from "./notifications";
+import { POPUP_ID, type CielNotification } from "./notifications";
 import type { CodexPlanUsage, PlanUsage } from "./plan";
 import { displayPhase, type SessionRow } from "./sessions";
 import { lineAt, type LyricLine } from "./lyrics";
@@ -20,14 +20,16 @@ export interface DockPrefs {
   widgets: boolean;
   /** What plays is in the dock, with its words, and no longer in the island. */
   music: boolean;
-  /** GNOME: each screen's dock stays out of sight until the pointer reaches the bottom of that screen. */
+  /** The dock stays out of sight until the pointer reaches the bottom of a screen, and comes up there. */
   autoHide: boolean;
   windowAnimations: boolean;
+  /** Windows: the other apps' notifications are listed in the panel the clock opens. */
+  appNotifications: boolean;
   /** Windows: the dock's own pins (paths, in order); null while they are the taskbar's. GNOME's are its favourites. */
   pins: string[] | null;
 }
 
-/** Windows' panels the dock opens, as their keys do (dock/win.rs panel). */
+/** What the dock's buttons open: Ciel's panel for the corner and the clock, the desktop's own for the rest (dock/win.rs panel). */
 export type DockPanel = "taskView" | "widgets" | "quickSettings" | "notifications" | "desktop";
 
 /** The bar's corner (dock/mod.rs SystemIcons). */
@@ -139,7 +141,7 @@ export const DOCK_EVENTS = {
   state: "dock-state",
   /** Rust → dock: the sound, the network and the battery alone (SYSTEM_EVENT). */
   system: "dock-system",
-  /** Rust → one dock (GNOME): its bar goes out of sight (true, auto-hide), or comes up. */
+  /** Rust → one dock: its bar goes out of sight (true, auto-hide), or comes up. */
   away: "dock-away",
   landed: "dock-landed",
   /** Island → dock: its agents and what plays. */
@@ -150,7 +152,7 @@ export const DOCK_EVENTS = {
   ready: "dock-ready",
   /** Dock → island: open on the agents, or on what waits for the user. */
   open: "dock-open",
-  /** Island → the panel over the dock (GNOME): the notifications and the calendar's events. */
+  /** Island → the panel over the dock: the notifications and the calendar's events. */
   panel: "dock-panel-island",
   /** Panel → island: the page is there, tell it everything. */
   panelReady: "dock-panel-ready",
@@ -159,6 +161,52 @@ export const DOCK_EVENTS = {
   /** Panel → island: the user's click on Allow or Deny ({ requestId, decision }), for the island to make. */
   decide: "dock-decide",
 } as const;
+
+/** A right click's menu on Windows (dock/panel.rs Menu): the page sends back `serial` and a row's id. */
+export interface DockMenu {
+  serial: number;
+  /** The app's icon (a data: URL), for its first row, "open". */
+  icon: string | null;
+  rows: { id: string; label: string }[];
+}
+
+/** Another app's notification, from Windows' own list (dock/toasts.rs Toast). */
+export interface DockToast {
+  id: number;
+  app: string;
+  title: string;
+  body: string;
+  icon: string | null;
+  /** Unix ms. */
+  at: number;
+}
+
+export interface DockToasts {
+  /** "off": the user hasn't turned it on; "refused": Windows doesn't let Ciel read it. */
+  state: "off" | "refused" | "on";
+  list: DockToast[];
+}
+
+/** Before a toast's number, where Ciel's own notifications have their id. */
+export const TOAST_ID = "windows:";
+
+/** The number of another app's notification, or 0 for one of Ciel's. */
+export function toastNumber(id: string): number {
+  return id.startsWith(TOAST_ID) ? Number(id.slice(TOAST_ID.length)) || 0 : 0;
+}
+
+/**
+ * Ciel's notifications and the other apps', the newest first. One the island
+ * has a card for (its pop-up, src-tauri/src/popups.rs) is in both: listed once.
+ */
+export function listedWith(own: readonly CielNotification[], toasts: readonly DockToast[]): CielNotification[] {
+  const carded = new Set(own.map((n) => n.id));
+  const others = toasts.filter((n) => !carded.has(`${POPUP_ID}${n.id}`)).map((n): CielNotification => ({
+    id: `${TOAST_ID}${n.id}`, source: "desktop", app: n.app, title: n.title, body: n.body, icon: n.icon, at: n.at,
+    tag: null, buttons: [], until: null, time: null,
+  }));
+  return [...own, ...others].sort((a, b) => b.at - a.at);
+}
 
 /** The request that waits, as the hover window over Ciel shows it. */
 export interface DockRequest {

@@ -81,7 +81,15 @@ function dockSection(): HTMLElement {
   const set = (change: Partial<DockPrefs>) => {
     settings.dock = { ...dock(), ...change };
     void save();
+    showTaskbarStays();
   };
+  // Windows: the taskbar and an auto-hidden dock would come up from the same edge.
+  const taskbarStays = h("div", {
+    class: "hint",
+    text: t("While the Windows taskbar shows at the bottom of the main screen, the dock stays too. Hide the taskbar below."),
+  });
+  const showTaskbarStays = () => { taskbarStays.hidden = gnome || !dock().autoHide || dock().hideTaskbar; };
+  showTaskbarStays();
   // GNOME: the dock hears of the apps and windows from Ciel's extension, version 5 on.
   const needs = h("div", { class: "hint", hidden: true });
   const animations = h("span", { hidden: true });
@@ -126,13 +134,26 @@ function dockSection(): HTMLElement {
       h("label", { text: t("Widgets") }),
       toggle(dock().widgets, (v) => set({ widgets: v })),
     )]),
-    ...(gnome ? [h("div", { class: "row" },
+    h("div", { class: "row" },
       h("label", { text: t("Hide the dock") }),
       toggle(dock().autoHide, (v) => set({ autoHide: v })),
-    ), h("div", {
+    ),
+    h("div", {
       class: "hint",
       text: t("It comes up when the pointer reaches the bottom of its screen, and goes once the pointer has left it. Windows then take the whole screen."),
-    }), animations] : []),
+    }),
+    taskbarStays,
+    // On GNOME the island has them (Settings → Notifications), and the panel with it.
+    ...(gnome ? [animations] : [
+      h("div", { class: "row" },
+        h("label", { text: t("Other apps' notifications") }),
+        toggle(dock().appNotifications, (v) => set({ appNotifications: v })),
+      ),
+      h("div", {
+        class: "hint",
+        text: t("Listed under the calendar when you click the time. With this alone, Ciel reads them from Windows only while that panel is open, and keeps none of them."),
+      }),
+    ]),
     h("div", { class: "row" },
       h("label", { text: t("Music in the dock") }),
       toggle(dock().music, (v) => set({ music: v })),
@@ -2345,6 +2366,7 @@ async function render(page: PageId, root: HTMLElement, signal: AbortSignal, ctx:
         setSeconds: (s) => { settings.notificationSeconds = s; void save(); },
         desktop: settings.desktopNotifications,
         setDesktop: (on) => { settings.desktopNotifications = on; void save(); },
+        setPopupApp: (id, shower) => { settings.popupApps = { ...settings.popupApps, [id]: shower }; void save(); },
       });
       if (!signal.aborted) root.append(section);
       return;
