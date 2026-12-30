@@ -199,6 +199,17 @@
    "ru": "Панель запуска",
    "id": "Peluncur"
   },
+  "The lock screen follows the selected desktop background without any widgets.": {
+   "zh-Hans": "锁屏使用所选的桌面背景，不显示任何小组件。",
+   "hi": "लॉक स्क्रीन पर चुनी हुई डेस्कटॉप पृष्ठभूमि बिना विजेट के दिखती है।",
+   "es": "La pantalla de bloqueo usa el fondo de escritorio seleccionado sin los widgets.",
+   "ar": "تعرض شاشة القفل خلفية سطح المكتب المحددة من دون أي أدوات.",
+   "fr": "L’écran de verrouillage reprend le fond d’écran sélectionné, sans les widgets.",
+   "bn": "লক স্ক্রিনে নির্বাচিত ডেস্কটপের পটভূমি কোনো উইজেট ছাড়াই দেখা যায়।",
+   "pt-BR": "A tela de bloqueio usa o plano de fundo selecionado para a área de trabalho, sem os widgets.",
+   "ru": "На экране блокировки отображается выбранный фон рабочего стола без виджетов.",
+   "id": "Layar kunci mengikuti latar belakang desktop yang dipilih tanpa widget."
+  },
   "Desktop background": {
    "zh-Hans": "桌面背景",
    "hi": "डेस्कटॉप की पृष्ठभूमि",
@@ -13542,16 +13553,16 @@
    "ru": "Добавить задачу",
    "id": "Tambah tugas"
   },
-  "Light": {
-   "zh-Hans": "细体",
-   "hi": "पतला",
-   "es": "Fina",
-   "ar": "رفيع",
-   "fr": "Fin",
-   "bn": "সরু",
-   "pt-BR": "Fino",
-   "ru": "Тонкий",
-   "id": "Tipis"
+  "Bold": {
+   "zh-Hans": "粗体",
+   "hi": "मोटा",
+   "es": "Negrita",
+   "ar": "عريض",
+   "fr": "Gras",
+   "bn": "গাঢ়",
+   "pt-BR": "Negrito",
+   "ru": "Жирный",
+   "id": "Tebal"
   },
   "Split": {
    "zh-Hans": "分栏",

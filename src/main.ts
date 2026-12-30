@@ -1,5 +1,7 @@
 // Entry point: boot the bridge, wire the island, start the greeting.
 
+// The island renders still desktop widgets into a canvas.
+import "@fontsource-variable/nunito/wght.css";
 import "./settings/save-error.css";
 import "./style.css";
 import { receivePreferences, Bridge, IS_TAURI, onEvent } from "./core/bridge";

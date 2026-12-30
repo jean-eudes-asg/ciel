@@ -1,6 +1,6 @@
 // Windows: the desktop picture through IDesktopWallpaper (one per monitor),
-// the lock screen through WinRT's LockScreen (which works from an unpackaged
-// app), saving and putting back what the user had, and the probes the live
+// the lock screen through WinRT's personalization APIs, saving and
+// putting back what the user had, and the probes the live
 // window's pause poll reads.
 
 use std::path::{Path, PathBuf};
@@ -9,8 +9,8 @@ use tauri::{AppHandle, WebviewWindow};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::DataReader;
-use windows::System::UserProfile::LockScreen as WinLockScreen;
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::System::UserProfile::{LockScreen as WinLockScreen, UserProfilePersonalizationSettings as Personalization};
+use windows::Win32::Foundation::{COLORREF, E_ACCESSDENIED, E_FAIL, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
@@ -145,13 +145,21 @@ fn locked_by_policy(key: &str, name: &str) -> bool {
 
 // ── What can be done here ─────────────────────────────────────────────────────
 
+fn lock_screen_allowed() -> bool {
+    !locked_by_policy(r"Software\Policies\Microsoft\Windows\Personalization", "NoChangingLockScreen")
+}
+
 pub async fn supported(_app: &AppHandle) -> Supported {
     tauri::async_runtime::spawn_blocking(|| {
         let desktop = !locked_by_policy(r"Software\Microsoft\Windows\CurrentVersion\Policies\ActiveDesktop", "NoChangingWallPaper")
             && reg_string(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Policies\System", "Wallpaper").is_none()
             && with_com(false, || desktop_wallpaper().is_ok());
-        let lock_screen = !locked_by_policy(r"Software\Policies\Microsoft\Windows\Personalization", "NoChangingLockScreen")
-            && with_com(true, || WinLockScreen::OriginalImageFile().is_ok());
+        // A picture set from a stream has no OriginalImageFile. We can
+        // still back it up and change it.
+        let lock_screen = lock_screen_allowed() && with_com(true, || {
+            WinLockScreen::OriginalImageFile().is_ok()
+                || WinLockScreen::GetImageStream().and_then(|s| s.Size()).is_ok_and(|size| size > 0)
+        });
         Supported { desktop, lock_screen, live: desktop_ready(), lock_needs_extension: false }
     })
     .await
@@ -219,11 +227,12 @@ fn slideshow_of(wp: &IDesktopWallpaper) -> Option<Slideshow> {
     Some(Slideshow { items: paths, options: options.0 as u32, tick })
 }
 
+fn lock_uri() -> Option<String> {
+    WinLockScreen::OriginalImageFile().and_then(|u| u.AbsoluteUri()).ok().map(|s| s.to_string())
+}
+
 fn save_lock_screen(dir: &Path) -> Result<LockScreen, String> {
-    let uri = WinLockScreen::OriginalImageFile()
-        .and_then(|u| u.AbsoluteUri())
-        .map(|s| s.to_string())
-        .unwrap_or_default();
+    let uri = lock_uri().unwrap_or_default();
     if let Some(path) = original::path_from_file_uri(&uri).filter(|p| p.is_file()) {
         let copy = original::keep_copy(dir, &path, "lockscreen", &mut Vec::new()).map_err(super::not_saved)?;
         let picture = Picture { path: path.to_string_lossy().into_owned(), copy: Some(copy) };
@@ -243,9 +252,15 @@ fn save_lock_screen(dir: &Path) -> Result<LockScreen, String> {
 
 fn lock_screen_bytes() -> windows::core::Result<Vec<u8>> {
     let stream = WinLockScreen::GetImageStream()?;
-    let size = stream.Size()? as u32;
+    let size = stream.Size()?;
+    if size == 0 || size > u32::MAX as u64 {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
-    let loaded = reader.LoadAsync(size)?.get()?;
+    let loaded = reader.LoadAsync(size as u32)?.get()?;
+    if u64::from(loaded) != size {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
     let mut bytes = vec![0u8; loaded as usize];
     reader.ReadBytes(&mut bytes)?;
     Ok(bytes)
@@ -277,9 +292,59 @@ pub fn set_desktop(id: &str, png: &[u8], _screens: &[Screen]) -> Result<(), Stri
     })
 }
 
+// Windows caches lock pictures by name. When the source URI is missing
+// or points at a Windows cache, alternate our two files by write time.
+fn next_lock_picture(dir: &Path, current: Option<&Path>) -> PathBuf {
+    let first = dir.join("lockscreen.png");
+    let second = dir.join("lockscreen-1.png");
+    let modified = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
+    match current.and_then(Path::file_name).and_then(|n| n.to_str()) {
+        Some(name) if name.eq_ignore_ascii_case("lockscreen.png") => second,
+        Some(name) if name.eq_ignore_ascii_case("lockscreen-1.png") => first,
+        _ if modified(&first) > modified(&second) => second,
+        _ => first,
+    }
+}
+
+// A successful action can leave the old file selected. Allow a short
+// delay for the shell to publish the change. A stream has no file URI.
+fn lock_picture_changed(before: Option<&str>, path: &Path) -> bool {
+    let Some(old) = before.and_then(original::path_from_file_uri) else { return true };
+    if old.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy()) {
+        return true;
+    }
+    for delay in [0, 60, 180, 360] {
+        if delay != 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        if lock_uri().as_deref() != before {
+            return true;
+        }
+    }
+    false
+}
+
 fn apply_lock_screen(path: &Path) -> windows::core::Result<()> {
+    if !lock_screen_allowed() {
+        return Err(windows::core::Error::from_hresult(E_ACCESSDENIED));
+    }
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.get()?;
-    WinLockScreen::SetImageFileAsync(&file)?.get()
+    // The personalization API returns a result even when the async call
+    // itself succeeded. Some unpackaged apps only have the older API.
+    let before = lock_uri();
+    let applied = Personalization::IsSupported().unwrap_or(false)
+        && Personalization::Current()
+            .and_then(|p| p.TrySetLockScreenImageAsync(&file))
+            .and_then(|op| op.get())
+            .unwrap_or(false);
+    if applied && lock_picture_changed(before.as_deref(), path) {
+        return Ok(());
+    }
+    WinLockScreen::SetImageFileAsync(&file)?.get()?;
+    if !lock_picture_changed(before.as_deref(), path) {
+        return Err(windows::core::Error::from_hresult(E_FAIL));
+    }
+    Ok(())
 }
 
 pub fn set_lock_screen(png: &[u8]) -> Result<(), String> {
@@ -291,11 +356,8 @@ pub fn set_lock_screen(png: &[u8]) -> Result<(), String> {
             original::save(&dir, &record).map_err(super::not_saved)?;
             crate::log::line("wallpaper: the user's lock screen picture is saved for restore");
         }
-        let now = WinLockScreen::OriginalImageFile()
-            .and_then(|u| u.AbsoluteUri())
-            .ok()
-            .and_then(|u| original::path_from_file_uri(&u.to_string()));
-        let path = super::next_name(&dir, "lockscreen", now.as_deref());
+        let now = lock_uri().as_deref().and_then(original::path_from_file_uri);
+        let path = next_lock_picture(&dir, now.as_deref());
         super::write_atomic(&path, png).map_err(super::not_written)?;
         apply_lock_screen(&path).map_err(super::lock_refused)
     })
@@ -583,4 +645,23 @@ pub fn signals(_monitors: &[Rect]) -> Signals {
 
 pub fn follow_session(app: &AppHandle, on: bool) {
     super::session::follow(app, on);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_pictures_alternate_even_without_a_source_uri() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let first = dir.join("lockscreen.png");
+        let second = dir.join("lockscreen-1.png");
+        assert_eq!(next_lock_picture(dir, None), first);
+        std::fs::write(&first, [0]).unwrap();
+        assert_eq!(next_lock_picture(dir, None), second);
+        assert_eq!(next_lock_picture(dir, Some(Path::new("cached.jpg"))), second);
+        assert_eq!(next_lock_picture(dir, Some(Path::new("LOCKSCREEN.PNG"))), second);
+        assert_eq!(next_lock_picture(dir, Some(&second)), first);
+    }
 }

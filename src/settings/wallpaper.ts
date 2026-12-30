@@ -82,7 +82,8 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
       const previous = prefs();
       await Bridge.saveDesktopLayout(studio);
       // A photo may have finished downloading for the already selected preset.
-      if (previous.desktop && JSON.stringify(previous.studio) === JSON.stringify(studio)) {
+      if ((previous.desktop || (previous.lockScreen && previous.lockStyle === "desktop"))
+        && JSON.stringify(previous.studio) === JSON.stringify(studio)) {
         void emitToWindow("island", WALLPAPER_EVENTS.apply);
       }
     });
@@ -94,7 +95,7 @@ export async function wallpaperSections(store: WallpaperStore, signal: AbortSign
     ? t("Edit widgets here. The lock screen shows the desktop picture, including notes and calendar titles.")
     : t("Edit widgets here. The desktop shows them without intercepting clicks. The lock screen stays separate.") });
   return [
-    mainSection(status, prefs, change, h("div", { style: "display:grid;gap:10px" }, preview.el, controls, explanation)),
+    mainSection(status, prefs, change, h("div", { style: "display:grid;gap:10px" }, preview.el, controls, explanation), signal),
     locationSection(prefs, change),
     moodsSection(prefs, change),
     themesSection(prefs, change),
@@ -217,7 +218,7 @@ function previewCanvas(prefs: () => WallpaperPrefs, aspect: number, signal: Abor
 
 function mainSection(
   status: WallpaperStatus, prefs: () => WallpaperPrefs,
-  change: (edit: (p: WallpaperPrefs) => void) => void, preview: HTMLElement,
+  change: (edit: (p: WallpaperPrefs) => void) => void, preview: HTMLElement, signal: AbortSignal,
 ): HTMLElement {
   const p = prefs();
   const sup = status.supported;
@@ -225,30 +226,42 @@ function mainSection(
 
   const desktop = toggle(p.desktop && sup.desktop, (v) => change((x) => (x.desktop = v)));
   desktop.disabled = !sup.desktop;
-  const lock = toggle(p.lockScreen && sup.lockScreen, (v) => change((x) => (x.lockScreen = v)));
+  const lockError = h("div", { class: "hint", role: "alert", hidden: true });
+  const report = (message: string) => {
+    lockError.textContent = message;
+    lockError.hidden = !message;
+  };
+  const listener = onEvent<string>(WALLPAPER_EVENTS.lockError, report);
+  signal.addEventListener("abort", () => void listener.then(stop => stop()), { once: true });
+  const lock = toggle(p.lockScreen && sup.lockScreen, (v) => {
+    report("");
+    change((x) => (x.lockScreen = v));
+  });
   lock.disabled = !sup.lockScreen;
 
-  // Ciel's sky, or the screensaver's flip clock (views/flipclock-picture.ts).
-  const lockStyle = h("select", {}) as HTMLSelectElement;
+  const lockStyle = h("select", { "aria-label": t("On the lock screen") });
   lockStyle.append(
     h("option", { value: "sky", text: t("Ciel's sky") }),
+    h("option", { value: "desktop", text: t("Desktop background") }),
     h("option", { value: "clock", text: t("The flip clock") }),
   );
   lockStyle.value = p.lockStyle;
   lockStyle.disabled = !sup.lockScreen;
   const skyHint = h("div", { class: "hint", text: t("The lock screen can't animate: Ciel appears there as a picture, refreshed with his mood.") });
+  const desktopHint = h("div", { class: "hint", text: t("The lock screen follows the selected desktop background without any widgets.") });
   const clockHint = h("div", {
     class: "hint",
     text: t("The screensaver's flip clock on black, below the system's own clock, drawn again every minute while the computer is locked."),
   });
   const showHint = () => {
     clockHint.hidden = lockStyle.value !== "clock";
-    skyHint.hidden = !clockHint.hidden;
+    desktopHint.hidden = lockStyle.value !== "desktop";
+    skyHint.hidden = lockStyle.value !== "sky";
   };
   showHint();
   lockStyle.addEventListener("change", () => {
     showHint();
-    change((x) => (x.lockStyle = lockStyle.value === "clock" ? "clock" : "sky"));
+    change((x) => (x.lockStyle = lockStyle.value === "desktop" ? "desktop" : lockStyle.value === "clock" ? "clock" : "sky"));
   });
 
   const mode = h("select", {}) as HTMLSelectElement;
@@ -287,8 +300,13 @@ function mainSection(
       });
       desktop.set(false);
       lock.set(false);
-      await Bridge.wallpaperRestore();
-      say(t("Your previous wallpaper is back."));
+      report("");
+      try {
+        await Bridge.wallpaperRestore();
+        say(t("Your previous wallpaper is back."));
+      } catch (error) {
+        report(String(error));
+      }
     },
   });
 
@@ -305,7 +323,9 @@ function mainSection(
       : null,
     h("div", { class: "row" }, h("label", { text: t("On the lock screen") }), lockStyle),
     skyHint,
+    desktopHint,
     clockHint,
+    lockError,
     h("div", { class: "row" }, h("label", { text: t("Mode") }), mode),
     h("div", {
       class: "hint",

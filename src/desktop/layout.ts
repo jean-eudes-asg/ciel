@@ -1,12 +1,13 @@
 // Layout coordinates use the free space around a widget. A widget aligned
 // to the right stays there when the monitor size or aspect ratio changes.
 import { N_, t } from "../i18n/i18n";
+import type { Sky } from "../core/weather";
 
 export const widgets = {
   clock: [N_("Clock"), 344, 162],
   agenda: [N_("Today"), 344, 190],
   agents: [N_("Agents"), 344, 150],
-  weather: [N_("Weather"), 312, 177],
+  weather: [N_("Weather"), 344, 234],
   audio: [N_("Soundscape"), 312, 120],
   focus: [N_("Focus"), 540, 610],
   moon: [N_("Moon"), 312, 172],
@@ -59,7 +60,7 @@ export const roman = [
   { point: [.455, .577], caption: N_("Massive stars carved the blue bubble of Gum 31 out of gas and dust."),
     id: "carina", name: N_("Carina Nebula"), slug: "carina-nebula-complex", zoom: 1.87, x: .43, y: .55, color: "#a6daff" },
   { point: [.513, .458], caption: N_("Look past the bright foreground stars to see hundreds of galaxies."),
-    id: "abell", name: N_("Abell 3128"), slug: "abell-3128", zoom: 1.62, x: .5, y: .45, color: "#c8bfff" },
+    id: "abell", name: N_("Abell 3128"), slug: "abell-3128", zoom: 1.62, x: .5, y: .45, color: "#87e8cb" },
   { point: [.4, .622], caption: N_("This view of the center of the Milky Way combines 28 fields of view."),
     id: "milky", name: N_("Milky Way"), slug: "galactic-center", zoom: 1.16, x: .5, y: .54, color: "#ffbb88" },
   { point: [.431, .696], caption: N_("Roman used eight filters to reveal millions of stars in this neighboring galaxy."),
@@ -159,7 +160,7 @@ export function timeLeft(timer: Studio["timer"], now: number) {
   return timer.end ? clamp(Math.ceil((timer.end - now) / 1000), 0, timer.minutes * 60) : timer.remaining;
 }
 
-/** Static cards only change on edits. The live countdown needs seconds. */
+/** Refresh the whole layout only for changing text. The watch hand moves independently. */
 export function refreshPeriod(layout: Layout, timer: Studio["timer"], now: number) {
   if (timer.end > now && layout.items.some(i => i.kind === "focus")) return 1000;
   return layout.items.some(i => ["clock", "watch", "date", "agenda", "agents", "weather", "moon"].includes(i.kind))
@@ -220,8 +221,14 @@ export function box(item: Widget, width: number, height: number) {
 
 export interface DesktopData {
   agenda: { time: string; title: string }[];
-  agents: { name: string; status: string }[];
-  weather?: { place: string; temperature: string };
+  agents: { name: string; status: string; phase?: string }[];
+  weather?: {
+    place: string;
+    temperature: string;
+    sky: Sky;
+    isDay: boolean;
+    hours: { time: string; temperature: string; sky: Sky; isDay: boolean }[];
+  };
   lat: number;
   lon: number;
 }

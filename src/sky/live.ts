@@ -17,6 +17,8 @@ export const WALLPAPER_EVENTS = {
   ready: "wallpaper-ready",
   /** Settings → island: "Apply now". */
   apply: "wallpaper-apply",
+  /** Island → Settings: a lock-screen write failed, or a retry succeeded. */
+  lockError: "wallpaper-lock-error",
   preview: "desktop-preview-request",
   data: "desktop-preview-data",
 } as const;

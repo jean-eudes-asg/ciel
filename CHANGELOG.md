@@ -6,6 +6,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Added
 
+- In Settings → Wallpaper, choose **Desktop background** under **On the lock
+  screen** to use the main screen's picture and crop without any widgets.
+  The sky and flip clock remain available.
 - **Hide the dock** now works on Windows, on every screen (Settings →
   Desktop → Dock). The dock stays out of sight and comes up on whichever
   screen's bottom edge you touch, then goes once the pointer has left it.
@@ -35,6 +38,15 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Changed
 
+- Desktop widgets share a dark sky palette with quieter notes and tasks
+  at night. Transparent widgets adjust their text to the picture underneath.
+  Focus shows time left in a single arc. Weather shows a lake under the
+  current sky and the next five hours from the forecast you already have.
+  Without a recent forecast it shows daylight hours, sunrise and sunset.
+- On animated desktops, stars twinkle around the Moon, Ciel breathes during
+  focus sessions and small signals distinguish working agents from requests.
+  The weather, clocks and other widget details share one animation loop that
+  stops when the desktop is hidden or reduced motion is on.
 - A desktop layout puts its widgets on the main screen only; the other
   screens show the layout's picture alone. On GNOME with several screens it
   is one picture across them.
@@ -43,6 +55,9 @@ All notable changes to Ciel. Versions follow [Semantic Versioning](https://semve
 
 ### Fixed
 
+- On Windows, Ciel can change a lock picture that has no original file
+  path. It checks for a stale image after applying a new one and reports
+  failures in Wallpaper settings.
 - Notification cards no longer pile up in the island when they come up under a
   pointer nobody moves: they fold away on time, and stay while you read them.
 - On GNOME in the dark style, locking the screen with Ciel's lock screen

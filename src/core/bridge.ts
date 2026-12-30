@@ -502,7 +502,7 @@ export const Bridge = {
   /** A PNG for the lock screen (Windows). The first change saves the user's own picture. */
   wallpaperSetLockScreen: (png: Uint8Array) => sendBytes("wallpaper_set_lock_screen", png, {}, {}),
   /** Puts back the wallpapers and lock screen saved before Ciel's first change; stops live mode. */
-  wallpaperRestore: () => call<void>("wallpaper_restore"),
+  wallpaperRestore: () => callOrThrow<void>("wallpaper_restore"),
   /** The photos already downloaded for a theme. */
   desktopImages: () => call<string[]>("wallpaper_desktop_images"),
   romanImage: (id: string) => callOrThrow<string>("wallpaper_roman", { id }),

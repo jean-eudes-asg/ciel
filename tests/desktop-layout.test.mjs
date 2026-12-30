@@ -101,6 +101,148 @@ test("only widgets in the active layout receive private content", () => {
   assert.equal(night.data.weather, undefined);
 });
 
+test("the moving world clock hand does not need a full layout redraw every second", () => {
+  const { layouts, timer } = defaults();
+  assert.equal(refreshPeriod(layouts[3], timer, 0), 60_000);
+  assert.equal(refreshPeriod(layouts[0], timer, 0), 60_000);
+  assert.equal(refreshPeriod({ items: [widget("note"), widget("tasks")] }, timer, 0), 0);
+});
+
+test("transparent text adapts locally, reusing the underlying wallpaper sample across live ticks", async () => {
+  const { drawWidgets, wallpaperContrast } = await import("../src/desktop/paint.ts");
+  const { FakeCanvas, installFakeCanvas } = await import("./fakecanvas.mjs");
+  installFakeCanvas();
+  const bg = new FakeCanvas(1300, 770).getContext();
+  const ctx = new FakeCanvas(1300, 770).getContext();
+  let samples = 0;
+  bg.getImageData = (x, y, w, h) => {
+    samples++;
+    assert.equal(h, 1);
+    return { data: new Uint8ClampedArray(4 * w).fill(x < 650 ? 255 : 0) };
+  };
+  const contrast = wallpaperContrast(bg);
+  const studio = defaults();
+  const clock = widget("clock", 0, .5);
+  studio.layouts[0].items = [clock, widget("note")];
+  const colors = [];
+  ctx.fillText = str => { if (str === "09") colors.push(ctx.fillStyle); };
+  const draw = () => drawWidgets(ctx, desktopFrame(studio, { lat: 0, lon: 0, agenda: [], agents: [] }),
+    new Date(2026, 8, 18, 9, 41), undefined, true, contrast);
+  draw();
+  draw();
+  assert.equal(samples, 1);
+  clock.x = 1;
+  draw();
+  assert.equal(samples, 2);
+  assert.equal(colors.length, 3);
+  assert.equal(colors[0], colors[1]);
+  assert.notEqual(colors[0], colors[2]);
+});
+
+test("focus paints a single remaining arc and clears it when the session finishes", async () => {
+  const { drawWidgets } = await import("../src/desktop/paint.ts");
+  const { FakeCanvas, installFakeCanvas } = await import("./fakecanvas.mjs");
+  installFakeCanvas();
+  const studio = defaults();
+  studio.active = 1;
+  for (const fraction of [1, .5, .25, 0]) {
+    studio.timer.remaining = fraction * studio.timer.minutes * 60;
+    const ctx = new FakeCanvas(1300, 770).getContext();
+    drawWidgets(ctx, desktopFrame(studio, { lat: 0, lon: 0, agenda: [], agents: [] }), new Date());
+    const progress = ctx.calls.filter(([op, x, y, , a]) => op === "arc" && !x && !y && a === -Math.PI / 2);
+    assert.equal(progress.length, fraction ? 1 : 0);
+    if (fraction) assert.equal(progress[0][5] - progress[0][4], 2 * Math.PI * fraction);
+    assert.ok(ctx.calls.some(([op, label]) => op === "fillText" && label === (fraction ? "Focus" : "Done")));
+  }
+});
+
+test("the widget faces paint by day and night, including empty and polar states", async () => {
+  const { drawWidgets } = await import("../src/desktop/paint.ts");
+  const { FakeCanvas, installFakeCanvas } = await import("./fakecanvas.mjs");
+  installFakeCanvas();
+  const s = defaults();
+  for (const surface of ["glass", "ink", "clear"]) {
+    s.layouts[0].items = Object.keys(widgets).map(kind => ({ ...widget(kind), surface }));
+    for (const hour of [0, 12]) {
+      const ctx = new FakeCanvas(1920, 1080).getContext();
+      const now = new Date(Date.UTC(2026, 5, 21, hour));
+      const data = { lat: hour ? 90 : -90, lon: 0, agents: [], agenda: [] };
+      if (hour) data.weather = { place: "Test", temperature: "1°C", sky: "snow" };
+      s.note = hour ? "Line\n".repeat(12) : "";
+      drawWidgets(ctx, desktopFrame(s, data), now);
+      assert.equal(ctx.calls.filter(([op]) => op === "save").length, ctx.calls.filter(([op]) => op === "restore").length);
+      assert.ok(ctx.calls.flat().every(v => typeof v !== "number" || Number.isFinite(v)));
+      const labels = ctx.calls.filter(([op]) => op === "fillText").map(([, str]) => str);
+      assert.ok(labels.includes(hour ? "Snow" : "Daylight"));
+      assert.ok(labels.includes("All quiet") && labels.includes("No events"));
+      if (hour) assert.deepEqual(labels.filter(str => str.startsWith("Line")), ["Line", "Line", "Line", "Line", "Line…"]);
+    }
+  }
+});
+
+test("weather keeps all five hours across skies, surfaces and widget sizes", async () => {
+  const { drawWidgets } = await import("../src/desktop/paint.ts");
+  const { SKY_TEXT } = await import("../src/core/weather.ts");
+  const { FakeCanvas } = await import("./fakecanvas.mjs");
+  const studio = defaults();
+  const now = new Date(2026, 8, 18, 9);
+  for (const [sky, label] of Object.entries(SKY_TEXT)) {
+    for (const isDay of [true, false]) {
+      const hours = Array.from({ length: 5 }, (_, i) => ({
+        time: (10 + i) + ":00", temperature: (102 + i) + "°", sky, isDay,
+      }));
+      const weather = { place: "Chamonix", temperature: "-12°C", sky, isDay, hours };
+      for (const [surface, size] of [["glass", 1], ["ink", 2.2], ["clear", .5]]) {
+        studio.layouts[0].items = [{ ...widget("weather"), surface, size }];
+        const ctx = new FakeCanvas(1300, 770).getContext();
+        drawWidgets(ctx, desktopFrame(studio, { lat: 46, lon: 6, weather, agents: [], agenda: [] }), now);
+        const labels = ctx.calls.filter(([op]) => op === "fillText").map(([, str]) => str);
+        assert.deepEqual(labels, ["Chamonix", "-12", "°C", label, ...hours.flatMap(h => [h.time, h.temperature])]);
+        assert.equal(ctx.calls.filter(([op]) => op === "save").length, ctx.calls.filter(([op]) => op === "restore").length);
+      }
+    }
+  }
+});
+
+test("weather uses five future hours, rolls past midnight and drops stale data", async t => {
+  const { State } = await import("../src/core/state.ts");
+  const { Tools } = await import("../src/tools/store.ts");
+  const { desktopData } = await import("../src/island/desktop-data.ts");
+  const { drawWidgets } = await import("../src/desktop/paint.ts");
+  const { FakeCanvas, installFakeCanvas } = await import("./fakecanvas.mjs");
+  installFakeCanvas();
+  const settings = State.settings, old = Tools.weather;
+  t.after(() => { State.settings = settings; Tools.weather = old; });
+  State.settings = { ...settings, clockFormat: "24h", tools: { ...Tools.prefs, weatherUnits: "f" } };
+  const now = new Date(2026, 8, 18, 22, 30), prefs = wallpaperPrefs({});
+  Tools.weather = {
+    at: +now, lat: 46, lon: 6, place: "Chamonix, France",
+    now: { temp: 0, code: 2, isDay: false },
+    hours: [3, 0, 2, 45, 61, 71, 95].map((code, i) => ({
+      t: +new Date(2026, 8, 18, 22 + i), code, temp: 5 * i, isDay: false,
+    })),
+  };
+  const data = desktopData(prefs, now);
+  assert.equal(data.weather.temperature, "32°F");
+  assert.equal(data.weather.isDay, false);
+  assert.deepEqual(data.weather.hours.map(h => h.sky), ["clear", "partly", "fog", "rain", "snow"]);
+  assert.deepEqual(data.weather.hours.map(h => h.temperature), ["41°", "50°", "59°", "68°", "77°"]);
+  assert.deepEqual(data.weather.hours.map(h => h.time), ["23:00", "00:00", "01:00", "02:00", "03:00"]);
+  const ctx = new FakeCanvas(1920, 1080).getContext();
+  const s = defaults();
+  s.layouts[0].items = [widget("weather")];
+  drawWidgets(ctx, desktopFrame(s, data), now);
+  const labels = ctx.calls.filter(([op]) => op === "fillText").map(([, str]) => str);
+  for (const label of ["Chamonix", "32", "°F", "Partly cloudy", "23:00", "03:00", "77°"]) assert.ok(labels.includes(label), label);
+  State.settings.tools.weatherUnits = "c";
+  State.settings.clockFormat = "12h";
+  const next = desktopData(prefs, new Date(2026, 8, 18, 23));
+  assert.equal(next.weather.hours[0].temperature, "10°");
+  assert.match(next.weather.hours[0].time, /12:00\s*AM/);
+  assert.equal(next.weather.hours.at(-1).sky, "storm");
+  assert.equal(desktopData(prefs, new Date(+now + 3 * 3600000 + 1)).weather, undefined);
+});
+
 test("the timeline finds an afternoon meeting past the three rows shown in list view", async t => {
   const { State } = await import("../src/core/state.ts");
   const { desktopData } = await import("../src/island/desktop-data.ts");
@@ -306,6 +448,27 @@ test("the small preview shows the primary crop only when this desktop can span",
   assert.equal(live[2], live[4], "the right half of the two equal screens");
   main.canSpan = true;
   assert.deepEqual(await crop(false), live);
+});
+
+test("choosing the lock background is separate from enabling it and errors are visible", async t => {
+  const { page } = await editorDom(t);
+  const { wallpaperSections } = await import("../src/settings/wallpaper.ts");
+  const supported = { desktop: true, live: true, lockScreen: true };
+  t.mock.method(Bridge, "wallpaperStatus", async () => ({ supported }));
+  let settings = { desktop: true };
+  const [main] = await wallpaperSections({ get: () => settings, set: value => settings = value }, page.signal);
+  const style = main.find("select").find(s => s.getAttribute("aria-label") === "On the lock screen");
+  assert.equal(style.value, "sky");
+  style.value = "desktop";
+  style.fire("change");
+  assert.equal(wallpaperPrefs(settings).lockStyle, "desktop");
+  assert.equal(settings.lockScreen, false);
+  const hint = main.find("div").find(el => el.textContent.startsWith("The lock screen follows"));
+  assert.equal(hint.hidden, false);
+  emitLocal("wallpaper-lock-error", "Access denied");
+  assert.match(main.textContent, /Access denied/);
+  emitLocal("wallpaper-lock-error", "");
+  assert.doesNotMatch(main.textContent, /Access denied/);
 });
 
 test("the wallpaper preview sleeps behind the editor and warns when GNOME mirrors the desktop", async t => {
