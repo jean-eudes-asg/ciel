@@ -390,7 +390,7 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
       }, "plus"));
     }
     if (item.kind === "clock" || item.kind === "agenda") {
-      const styles = item.kind === "clock" ? [t("Light"), t("Split"), t("Outline")] : [t("List"), t("Timeline")];
+      const styles = item.kind === "clock" ? [t("Bold"), t("Split"), t("Outline")] : [t("List"), t("Timeline")];
       side.append(select(t("Styles"), styles, item.style, n => { checkpoint(); item.style = n; paint(); }));
     }
     if (item.kind === "watch") {
@@ -436,10 +436,10 @@ export function editDesktop(raw: Studio | undefined, aspect: number, signal: Abo
     side.append(group(h("h2", { text: t(widgets[item.kind][0]) }), button(t("Background"), () => choose(), "x", true)));
     options(item);
     const surfaces = ["glass", "ink", "clear"] as const;
-    const colors = ["", "#ffbf85", "#8edcfc", "#9ce3c0", "#fda5b5", "#c3adff"];
+    const colors = ["", "#ff854e", "#6bcaff", "#69debb", "#ff7981", "#ffda61"];
     const swatches = colors.map(color => {
       const el = button(color || t("Automatic"), () => { checkpoint(); item.accent = color; inspector(); paint(); });
-      el.style.background = color || "conic-gradient(#ffbf85,#c3adff,#8edcfc,#9ce3c0,#ffbf85)";
+      el.style.background = color || "conic-gradient(#ff854e,#ffda61,#69debb,#6bcaff,#ff7981,#ff854e)";
       if (item.accent === color) el.append(icon("check"));
       return el;
     });

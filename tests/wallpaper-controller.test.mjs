@@ -382,6 +382,81 @@ test("a custom desktop keeps its photo and notes off the lock screen and only up
   assert.equal(h.timers.size, 0);
 });
 
+test("the opt-in lock background follows the primary crop and never receives widgets", async () => {
+  const h = harness(), frames = [];
+  const monitors = (await h.deps.monitors()).reverse();
+  h.deps.monitors = async () => monitors;
+  h.deps.render = async (spec, w, height, _, photo, picture) => {
+    if (spec.lockScreen) frames.push({ w, height, path: photo?.path, picture });
+    return new Uint8Array(8);
+  };
+  const c = new WallpaperController(h.deps);
+  const studio = { ...defaults(), enabled: true, note: "Private", tasks: [{ text: "Secret", done: false }] };
+  const layout = studio.layouts[0];
+  layout.span = true;
+  layout.items.push(widget("note"), widget("tasks"));
+  const prefs = { desktop: true, live: true, lockScreen: true, lockStyle: "desktop", studio, ...HERE };
+  c.update(prefs, "idle");
+  await h.advance(1000);
+  assert.equal(frames.length, 1);
+  const [{ w, height, path, picture }] = frames.splice(0);
+  assert.deepEqual([w, height, path, picture.index], [3440, 1440, "desktop:orion.jpg", 1]);
+  assert.deepEqual(picture.span.screens[1], { x: 0, y: 0, width: 3440, height: 1440 });
+  assert.deepEqual(picture.layout, { ...layout, items: [] });
+  assert.equal(picture.widgets, undefined);
+  assert.doesNotMatch(JSON.stringify(picture), /Private|Secret/);
+  studio.note = "Another note";
+  c.update({ ...prefs }, "working");
+  await h.advance(16 * MIN);
+  assert.equal(frames.length, 0, "edits, mood and timer ticks leave a static lock picture alone");
+  layout.x = .27;
+  c.update({ ...prefs }, "working");
+  await h.advance(1000);
+  assert.equal(frames.pop().picture.layout.x, .27);
+  studio.active = 1;
+  c.update({ ...prefs, desktop: false }, "working");
+  await h.advance(1000);
+  assert.equal(frames.pop().path, "desktop:fornax.jpg");
+  monitors[1].width = 2560;
+  c.screensChanged();
+  await h.advance(1000);
+  assert.equal(frames.pop().w, 2560);
+  c.applyNow();
+  await h.settle();
+  assert.equal(frames.length, 1);
+  c.stop();
+});
+
+test("switching away from a slow lock photo discards its pending render", async () => {
+  const h = harness(), pending = Promise.withResolvers();
+  h.deps.render = () => pending.promise;
+  const c = new WallpaperController(h.deps);
+  const prefs = { lockScreen: true, lockStyle: "desktop", studio: { ...defaults(), enabled: true } };
+  c.update(prefs, "idle");
+  await h.advance(1000);
+  c.update({ ...prefs, lockStyle: "clock" }, "idle");
+  await h.advance(1000);
+  pending.resolve(new Uint8Array(8));
+  await h.settle();
+  assert.deepEqual(h.take(), [["clock", 3440, 1440, "12:30"], ["lock"]]);
+  c.stop();
+});
+
+test("a refused lock background reaches Settings and retries until Windows accepts it", async () => {
+  const h = harness(), messages = [];
+  let attempts = 0;
+  h.deps.setLockScreen = async () => { if (!attempts++) throw "Access denied"; };
+  h.deps.lockError = message => messages.push(message);
+  const c = new WallpaperController(h.deps);
+  c.update({ lockScreen: true, lockStyle: "desktop", studio: { ...defaults(), enabled: true }, refreshMinutes: 2 }, "idle");
+  await h.advance(1000);
+  assert.deepEqual(messages, ["Access denied"]);
+  await h.advance(5 * MIN);
+  assert.deepEqual(messages, ["Access denied", ""]);
+  assert.equal(attempts, 2);
+  c.stop();
+});
+
 test("Windows paints widgets on the primary and only replaces a changed background elsewhere", async () => {
   const h = harness();
   const screens = (await h.deps.monitors()).reverse();
@@ -532,7 +607,11 @@ test("GNOME frames a single photo across both screens and restores just the prim
   update();
   await h.advance(1000);
   assert.deepEqual(canvases[0].ctx.calls[0], ["fillRect", 0, 0, 3200, 1320]);
-  assert.equal(canvases[0].ctx.calls.filter(([op]) => op === "arc").length, 1300);
+  // Count stars only. The clock face has its own round details.
+  const calls = canvases[0].ctx.calls;
+  const firstWidget = calls.findIndex(([op]) => op === "translate");
+  assert.ok(firstWidget > 0);
+  assert.equal(calls.slice(0, firstWidget).filter(([op]) => op === "arc").length, 1300);
   c.stop();
 });
 

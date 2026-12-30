@@ -10,7 +10,7 @@ import type { BotStateName } from "../core/layout";
 export type Theme = "clear" | "cloudy" | "golden" | "sunset" | "night" | "space" | "storm";
 export type Phase = "night" | "dawn" | "day" | "golden" | "sunset" | "dusk";
 export type Source = "drawn" | "photos";
-export type LockStyle = "sky" | "clock";
+export type LockStyle = "sky" | "clock" | "desktop";
 
 export const THEMES: readonly Theme[] = ["clear", "cloudy", "golden", "sunset", "night", "space", "storm"];
 export const PHASES: readonly Phase[] = ["night", "dawn", "day", "golden", "sunset", "dusk"];
@@ -20,13 +20,13 @@ export const MOODS: readonly BotStateName[] = [
 ];
 
 export interface WallpaperPrefs {
-  /** Optional desktop composition. Never applied to the lock screen. */
+  /** Optional desktop composition. Widgets are always private to the desktop. */
   studio?: Studio;
   /** Apply to the desktop. */
   desktop: boolean;
   /** Apply to the lock screen (always a still picture). */
   lockScreen: boolean;
-  /** What the lock screen shows: Ciel's sky, or the screensaver's flip clock on black. */
+  /** Only the explicit desktop option shares a layout's background. */
   lockStyle: LockStyle;
   /** The desktop is animated; false = still pictures. */
   live: boolean;
@@ -98,7 +98,7 @@ export function wallpaperPrefs(raw: unknown): WallpaperPrefs {
     ...(r.studio === undefined ? {} : { studio: studioPrefs(r.studio) }),
     desktop: r.desktop === true,
     lockScreen: r.lockScreen === true,
-    lockStyle: r.lockStyle === "clock" ? "clock" : "sky",
+    lockStyle: r.lockStyle === "clock" || r.lockStyle === "desktop" ? r.lockStyle : "sky",
     live: typeof r.live === "boolean" ? r.live : d.live,
     pauseOnBattery: typeof r.pauseOnBattery === "boolean" ? r.pauseOnBattery : d.pauseOnBattery,
     lat: coord(r.lat, 90),

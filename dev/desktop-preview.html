@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ciel — desktop widgets</title>
+    <style>
+      * { box-sizing: border-box }
+      body { margin: 0; background: #09151d; color: #fffaf0; font: 720 14px "Nunito Variable", sans-serif; }
+      header, nav, aside, label, strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      header { padding: 14px 3%; justify-content: space-between; background: #102430; border-bottom: 1px solid #ffffff20; }
+      strong { font-size: 19px; letter-spacing: -.5px; }
+      strong svg { width: 35px; height: 30px; }
+      nav { gap: 3px; }
+      a { text-decoration: none; color: #cedeeb; padding: 7px 12px; border-radius: 20px; }
+      a:hover { background: #ffffff17; }
+      a[aria-current] { color: #102532; background: #ffc596; }
+      input { accent-color: #ffbf85; }
+      select { font: inherit; border: 1px solid #ffffff19; color: inherit; background: #213945; padding: 6px 9px; border-radius: 10px; }
+      label { gap: 4px; cursor: pointer; }
+      canvas { display: block; width: 100%; max-height: calc(100dvh - 66px); object-fit: contain; margin: auto; }
+      canvas.fixed { max-height: none; }
+      main { overflow: auto; max-height: calc(100dvh - 66px); }
+      @media (max-width: 1170px) {
+        header { padding: 10px 3%; }
+        nav { order: 2; justify-content: center; width: 100%; }
+        a { padding: 6px 10px; }
+        main, canvas { max-height: calc(100dvh - 100px); }
+      }
+      @media (max-width: 600px) {
+        header { justify-content: center; }
+        strong { display: none; }
+        aside { gap: 4px; }
+        a, select { padding: 5px 4px; font-size: 12px; }
+      }
+      @media (max-aspect-ratio: 6/5) {
+        canvas { max-height: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>
+        <svg viewBox="0 0 42 32" aria-hidden="true">
+          <path fill="#fff5da" d="M12 29A10 10 0 0 1 11 9A11 11 0 0 1 32 12A9 9 0 1 1 31 29Z"/>
+          <path stroke="#102532" stroke-width="3" stroke-linecap="round" d="M15 16v3m10-3v3"/>
+        </svg>Ciel
+      </strong>
+      <nav aria-label="Layouts"></nav>
+      <aside>
+        <select id="backdrop" aria-label="Wallpaper">
+          <option value="">Dark sky</option>
+          <option value="light">Light sky</option>
+        </select>
+        <select id="surface" aria-label="Widget background">
+          <option value="">Originals</option>
+          <option value="glass">Glass</option>
+          <option value="ink">Ink</option>
+          <option value="clear">Transparent</option>
+        </select>
+        <select id="scale" aria-label="Preview scale" title="At 100% each design pixel occupies one screen CSS pixel">
+          <option value="">Fit</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1">100%</option>
+          <option value="1.25">125%</option>
+          <option value="1.5">150%</option>
+        </select>
+        <label><input type="checkbox" id="quiet" /> Quiet day</label>
+        <label><input type="checkbox" id="motion" /> Motion</label>
+      </aside>
+    </header>
+    <main><canvas aria-label="Ciel desktop widgets with sample data" width="1950" height="1155"></canvas></main>
+    <script type="module" src="./desktop-preview.ts"></script>
+  </body>
+</html>

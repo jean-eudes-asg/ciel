@@ -21,7 +21,7 @@ export function skyOf(code: number): Sky {
 
 /** English keys, shown with t(). */
 export const SKY_TEXT: Record<Sky, string> = {
-  clear: N_("Clear"),
+  clear: N_("Clear sky"),
   partly: N_("Partly cloudy"),
   cloudy: N_("Cloudy"),
   fog: N_("Fog"),

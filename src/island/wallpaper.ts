@@ -3,7 +3,7 @@
 // (the lock screen at most every few minutes), every `refreshMinutes`, and
 // when the session locks or unlocks. It hands still pictures to Rust or,
 // in live mode, tells the live windows what to draw. The lock
-// screen may show the screensaver's flip clock instead of the sky: drawn when
+// screen may follow the layout background alone or show the flip clock: drawn when
 // the session locks, then every minute while it stays locked, never while it
 // isn't. With the desktop and the lock screen both off it does nothing at
 // all: no timer, no rendering, no call.
@@ -61,6 +61,7 @@ export interface WallpaperDeps {
   perMonitor: boolean;
   setDesktop(monitorId: string, png: Uint8Array): Promise<void>;
   setLockScreen(png: Uint8Array): Promise<void>;
+  lockError?(message: string): void;
   /** False when this desktop can't run live windows. */
   live(enabled: boolean): Promise<boolean>;
   emitScene(scene: LiveScene): void;
@@ -94,6 +95,8 @@ export class WallpaperController {
   /** A clock changes only the primary display. Remember the backgrounds Windows has applied. */
   private backgrounds = new Map<string, string>();
   private layoutScreens = "";
+  private lockScreens = "";
+  private lockFailure = "";
   private sceneVersion = 0;
   private liveVersion = 0;
 
@@ -117,6 +120,12 @@ export class WallpaperController {
   /** The lock screen shows the flip clock, not the sky. */
   private get clockOnLock(): boolean {
     return this.prefs.lockScreen && this.prefs.lockStyle === "clock";
+  }
+
+  /** Opt-in background only. Never build a DesktopFrame for the lock screen. */
+  private get lockLayout(): Layout | undefined {
+    const { lockScreen, lockStyle, studio } = this.prefs;
+    return lockScreen && lockStyle === "desktop" && studio?.enabled ? studio.layouts[studio.active] : undefined;
   }
 
   get isLive(): boolean {
@@ -161,15 +170,19 @@ export class WallpaperController {
     if (!prefs.desktop || !prefs.studio?.enabled || this.liveOn) this.backgrounds.clear();
     if (prefsChanged) {
       this.cancel("desktop-minute");
+      if (!prefs.lockScreen) {
+        this.shown.lock.key = "";
+        this.lockFailure = "";
+      }
       this.scheduleDesktop();
       // New settings show at once (a slider saves when it is let go).
-      this.later("prefs", 400, () => this.refreshAll(true));
+      this.later("prefs", 400, () => this.refreshAll(false));
       return;
     }
     if (moodChanged) {
       if (this.liveOn) this.later("live", TIMING.liveDebounceMs, () => void this.pushLive());
       if (prefs.desktop && !this.liveOn && !prefs.studio?.enabled) this.later("desktop", TIMING.stillDebounceMs, () => this.refresh("desktop", false));
-      if (prefs.lockScreen && !this.clockOnLock) this.later("lock", TIMING.stillDebounceMs, () => this.refresh("lock", false));
+      if (prefs.lockScreen && !this.clockOnLock && !this.lockLayout) this.later("lock", TIMING.stillDebounceMs, () => this.refresh("lock", false));
     }
   }
 
@@ -206,13 +219,16 @@ export class WallpaperController {
   // Static layouts have no minute tick to pick up a new display. A panel
   // moving can send the same event without changing any of the screens.
   screensChanged() {
-    if (!this.prefs.desktop || !this.prefs.studio?.enabled) return;
+    if ((!this.prefs.desktop || !this.prefs.studio?.enabled) && !this.lockLayout) return;
     const version = this.sceneVersion;
     this.later("screens", 400, async () => {
       if (version !== this.sceneVersion) return;
-      if (this.liveOn) return this.pushLive();
-      const monitors = await this.deps.monitors();
-      if (version === this.sceneVersion && JSON.stringify(monitors) !== this.layoutScreens) this.refresh("desktop", true);
+      if (this.liveOn) void this.pushLive();
+      if (this.liveOn && !this.lockLayout) return;
+      const screens = JSON.stringify(await this.deps.monitors());
+      if (version !== this.sceneVersion) return;
+      if (this.lockLayout && screens !== this.lockScreens) this.refresh("lock", true);
+      if (screens !== this.layoutScreens) this.refresh("desktop", true);
     });
   }
 
@@ -286,13 +302,15 @@ export class WallpaperController {
     this.timers.delete(name);
   }
 
-  private refreshAll(force: boolean) {
+  private refreshAll(manual: boolean) {
     if (this.liveOn) {
       this.liveKey = "";
       void this.pushLive();
     }
-    if (this.prefs.desktop && !this.liveOn) this.refresh("desktop", force);
-    if (this.prefs.lockScreen) this.refresh("lock", force);
+    if (this.prefs.desktop && !this.liveOn) this.refresh("desktop", true);
+    // Widget edits don't affect the lock image. "Apply now" still reloads
+    // it, e.g. after downloading a missing background.
+    if (this.prefs.lockScreen) this.refresh("lock", manual || !this.lockLayout, true);
   }
 
   /** Every minute while on: a new phase or theme, or time for a fresh picture. */
@@ -304,9 +322,13 @@ export class WallpaperController {
     for (const target of ["desktop", "lock"] as const) {
       if (target === "desktop" && (!this.prefs.desktop || this.liveOn || this.prefs.studio?.enabled)) continue;
       if (target === "lock" && !this.prefs.lockScreen) continue;
-      // The flip clock keeps its own minutes, while locked (clockMinute).
-      if (target === "lock" && this.clockOnLock) continue;
       const due = now - this.shown[target].at >= refresh;
+      // The flip clock keeps its own minutes while locked. A static
+      // background only needs another attempt after a failed write.
+      if (target === "lock" && (this.clockOnLock || this.lockLayout)) {
+        if (this.lockFailure && due) this.refresh("lock", true);
+        continue;
+      }
       const changed = this.sceneKey() !== this.shown[target].key;
       if (due || changed) this.refresh(target, due);
     }
@@ -351,6 +373,7 @@ export class WallpaperController {
     if (target === "lock" && this.clockOnLock) {
       return `clock|${Math.floor(this.deps.now().getTime() / 60_000)}|${this.prefsKey}`;
     }
+    if (target === "lock" && this.lockLayout) return "background|" + backgroundKey(this.lockLayout);
     return this.sceneKey();
   }
 
@@ -359,11 +382,30 @@ export class WallpaperController {
   }
 
   /** The photo to show for a theme, if its source is photos and there are some. */
-  private async photoFor(theme: Theme): Promise<string | null> {
+  private async photoFor(theme: Theme, layout?: Layout): Promise<string | null> {
+    if (layout) return layout.image ? "desktop:" + layout.image : null;
     if (this.prefs.sources[theme] !== "photos") return null;
     const list = (await this.deps.photos(theme)) ?? [];
     if (list.length === 0) return null;
     return list[this.photoTurn() % list.length].path;
+  }
+
+  private async renderLock(now: Date, monitors: WallpaperMonitor[]) {
+    const index = primaryIndex(monitors);
+    const primary = monitors[index];
+    const w = primary?.width ?? 1920, h = primary?.height ?? 1080;
+    if (this.clockOnLock) return this.deps.renderClock(w, h, now);
+    const layout = this.lockLayout;
+    const spec = sceneSpec(now, this.mood, this.prefs, { lockScreen: true });
+    const path = await this.photoFor(spec.theme, layout);
+    const photo = path ? await this.deps.loadPhoto(path) : null;
+    // Always use a clean primary crop, never the desktop PNG or a frame
+    // containing personal data (even on a single monitor).
+    const picture = layout && {
+      layout: { ...layout, items: [] }, index, perMonitor: true,
+      span: layout.span ? desktopSpan(monitors) : undefined,
+    };
+    return this.deps.render(spec, w, h, secondsOfDay(now), photo, picture);
   }
 
   /** One run at a time per target; a request during a run makes one more after it. */
@@ -377,50 +419,50 @@ export class WallpaperController {
     try {
       const now = this.deps.now();
       const key = this.keyFor(target);
-      const desktop = target === "desktop" ? this.desktop(now) : undefined;
       const monitors = (await this.deps.monitors()) ?? [];
-      const primary = monitors[primaryIndex(monitors)];
-      if (target === "lock" && this.clockOnLock) {
-        await this.deps.setLockScreen(await this.deps.renderClock(primary?.width ?? 1920, primary?.height ?? 1080, now));
+      if (version !== this.sceneVersion) return;
+      if (target === "lock") {
+        const png = await this.renderLock(now, monitors);
+        if (version !== this.sceneVersion) return;
+        this.shown.lock.key = "";
+        await this.deps.setLockScreen(png);
+        if (version !== this.sceneVersion) return;
+        this.lockScreens = JSON.stringify(monitors);
+        if (this.lockFailure) this.deps.lockError?.("");
+        this.lockFailure = "";
         this.shown[target] = { key, at: this.deps.now().getTime() };
         return;
       }
+      const desktop = this.desktop(now);
+      const primary = monitors[primaryIndex(monitors)];
       const choice = chooseScene(now, this.mood, this.prefs);
-      const path = desktop ? (desktop.layout.image ? "desktop:" + desktop.layout.image : null)
-        : await this.photoFor(choice.theme);
+      const path = await this.photoFor(choice.theme, desktop?.layout);
       const photo = path ? await this.deps.loadPhoto(path) : null;
       if (version !== this.sceneVersion) return;
       const t = secondsOfDay(now);
-      if (target === "lock") {
-        const w = primary?.width ?? 1920;
-        const h = primary?.height ?? 1080;
-        const spec = sceneSpec(now, this.mood, this.prefs, { choice, lockScreen: true });
-        await this.deps.setLockScreen(await this.deps.render(spec, w, h, t, photo));
-      } else {
-        if (desktop) this.layoutScreens = JSON.stringify(monitors);
-        for (const id of this.backgrounds.keys()) {
-          if (!monitors.some(m => m.id === id && m !== primary)) this.backgrounds.delete(id);
-        }
-        if (!primary) throw new Error("no monitors");
-        const spec = sceneSpec(now, this.mood, this.prefs, { choice });
-        const { perMonitor } = this.deps;
-        // GNOME takes a single PNG even when each screen gets its own copy.
-        const span = desktop && (perMonitor ? desktop.layout.span : primary.canSpan) ? desktopSpan(monitors) : undefined;
-        for (const [index, m] of monitors.entries()) {
-          if (!perMonitor && m !== primary) continue;
-          const background = desktop && m !== primary
-            ? JSON.stringify([backgroundKey(desktop.layout), !!photo,
-              span ? [span.width, span.height, span.screens[index]] : [m.width, m.height]]) : null;
-          if (background && this.backgrounds.get(m.id) === background) continue;
-          const picture = desktop && { layout: desktop.layout, widgets: m === primary ? desktop : undefined, span, index, perMonitor };
-          const { width, height } = perMonitor ? m : span ?? m;
-          const png = await this.deps.render(spec, width, height, t, photo, picture);
-          if (version !== this.sceneVersion || this.liveOn) return;
-          this.backgrounds.delete(m.id);
-          await this.deps.setDesktop(m.id, png);
-          if (version !== this.sceneVersion) return;
-          if (background) this.backgrounds.set(m.id, background);
-        }
+      if (desktop) this.layoutScreens = JSON.stringify(monitors);
+      for (const id of this.backgrounds.keys()) {
+        if (!monitors.some(m => m.id === id && m !== primary)) this.backgrounds.delete(id);
+      }
+      if (!primary) throw new Error("no monitors");
+      const spec = sceneSpec(now, this.mood, this.prefs, { choice });
+      const { perMonitor } = this.deps;
+      // GNOME takes a single PNG even when each screen gets its own copy.
+      const span = desktop && (perMonitor ? desktop.layout.span : primary.canSpan) ? desktopSpan(monitors) : undefined;
+      for (const [index, m] of monitors.entries()) {
+        if (!perMonitor && m !== primary) continue;
+        const background = desktop && m !== primary
+          ? JSON.stringify([backgroundKey(desktop.layout), !!photo,
+            span ? [span.width, span.height, span.screens[index]] : [m.width, m.height]]) : null;
+        if (background && this.backgrounds.get(m.id) === background) continue;
+        const picture = desktop && { layout: desktop.layout, widgets: m === primary ? desktop : undefined, span, index, perMonitor };
+        const { width, height } = perMonitor ? m : span ?? m;
+        const png = await this.deps.render(spec, width, height, t, photo, picture);
+        if (version !== this.sceneVersion || this.liveOn) return;
+        this.backgrounds.delete(m.id);
+        await this.deps.setDesktop(m.id, png);
+        if (version !== this.sceneVersion) return;
+        if (background) this.backgrounds.set(m.id, background);
       }
       if (version !== this.sceneVersion) return;
       this.shown[target] = { key, at: this.deps.now().getTime() };
@@ -428,6 +470,11 @@ export class WallpaperController {
     } catch (err) {
       if (version !== this.sceneVersion) return;
       this.deps.log(`wallpaper: the ${target} picture failed: ${String(err)}`);
+      if (target === "lock") {
+        this.shown.lock.key = "";
+        this.lockFailure = String(err);
+        this.deps.lockError?.(this.lockFailure);
+      }
       if (target === "desktop" && this.prefs.studio?.enabled) {
         this.shown.desktop.key = "";
         this.scheduleDesktop(this.prefs.refreshMinutes * 60_000);
@@ -449,8 +496,7 @@ export class WallpaperController {
     const now = this.deps.now();
     const choice = chooseScene(now, this.mood, this.prefs);
     const desktop = this.desktop(now);
-    const photoPath = desktop ? (desktop.layout.image ? "desktop:" + desktop.layout.image : null)
-      : await this.photoFor(choice.theme);
+    const photoPath = await this.photoFor(choice.theme, desktop?.layout);
     const monitors = desktop ? (await this.deps.monitors()) ?? [] : [];
     if (!this.liveOn || version !== this.liveVersion) return;
     const scene: LiveScene = {
@@ -487,15 +533,17 @@ export function islandDeps(): WallpaperDeps {
     perMonitor: HOST_OS === "windows",
     setDesktop: (id, png) => Bridge.wallpaperSetDesktop(id, png),
     setLockScreen: (png) => Bridge.wallpaperSetLockScreen(png),
+    lockError: message => void emitToWindow("settings", WALLPAPER_EVENTS.lockError, message),
     live: (enabled) => Bridge.wallpaperLive(enabled),
     emitScene: (scene) => void broadcast(WALLPAPER_EVENTS.scene, scene),
     photos: (theme) => Bridge.wallpaperPhotos(theme),
     loadPhoto: keptPhoto,
     render: async (spec, width, height, t, bitmap, desktop) => {
       if (desktop) {
-        const { drawBackground, drawWidgets } = await import("../desktop/paint");
+        const { drawBackground, drawWidgets, loadWidgetFont } = await import("../desktop/paint");
         const { makeCanvas, context, toPng } = await import("../sky/canvas");
         const { layout, widgets, span, index, perMonitor } = desktop;
+        if (widgets) await loadWidgetFont();
         const paint = (w: number, h: number, frame?: DesktopFrame) => {
           const canvas = makeCanvas(w, h);
           const ctx = context(canvas);

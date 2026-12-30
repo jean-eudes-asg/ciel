@@ -2,55 +2,71 @@
 
 All notable changes to Ciel. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-30
 
 ### Added
 
+- In Settings → Wallpaper, choose **Desktop background** under **On the lock
+  screen** to use the main screen's picture and crop without any widgets.
+  The sky and flip clock remain available. (#26)
 - **Hide the dock** now works on Windows, on every screen (Settings →
   Desktop → Dock). The dock stays out of sight and comes up on whichever
   screen's bottom edge you touch, then goes once the pointer has left it.
   Windows take the whole screen. It needs the bottom edge to itself: turn on
   Hide the Windows taskbar as well, which then hides it on your other
-  screens too.
+  screens too. (#24)
 - On Windows, the dock opens Ciel's own panels instead of Windows'. Click
   the icons in its corner for volume, brightness, Wi-Fi, Bluetooth and the
   other controls, or the time for the month with your notifications under it.
   Right-click an app or the dock for a menu in the same black. Each opens
   above the dock on the screen you clicked, and goes with Escape or a click
-  elsewhere. Win+A and Win+N still open Windows' own.
+  elsewhere. Win+A and Win+N still open Windows' own. (#24)
 - **Other apps' notifications** (Settings → Desktop → Dock, off until you turn
   it on): Windows' notifications listed under the calendar with Ciel's. Click
   one to open its app. With this alone, Ciel reads them only while that panel
-  is open and keeps none.
+  is open and keeps none. (#24)
 - **Other apps' pop-ups in the island** on Windows (Settings → Preferences →
   Notifications → Desktop apps, off until you turn it on): a new notification
   comes as a card in the island instead of Windows' pop-up. Choose for each
   app whether Ciel or Windows shows it; apps for calls and alarms start with
   Windows, whose pop-ups have Answer and Snooze. While the island is open, its
   bell counts them and the cards come once it folds. When Ciel is paused or
-  records a call, Windows shows them.
+  records a call, Windows shows them. (#24)
 - One picture across screens: a desktop layout can spread its picture over
   all your screens as one, switched on per layout in the desktop editor,
-  which then shows every screen.
+  which then shows every screen. (#25)
 
 ### Changed
 
+- Desktop widgets share a dark sky palette with quieter notes and tasks
+  at night. Transparent widgets adjust their text to the picture underneath.
+  Focus shows time left in a single arc. Weather shows a lake under the
+  current sky and the next five hours from the forecast you already have.
+  Without a recent forecast it shows daylight hours, sunrise and sunset. (#26)
+- On animated desktops, stars twinkle around the Moon, Ciel breathes during
+  focus sessions and small signals distinguish working agents from requests.
+  The weather, clocks and other widget details share one animation loop that
+  stops when the desktop is hidden or reduced motion is on. (#26)
 - A desktop layout puts its widgets on the main screen only; the other
   screens show the layout's picture alone. On GNOME with several screens it
-  is one picture across them.
+  is one picture across them. (#25)
 - With Ciel's lock screen picture on, GNOME no longer puts its own time and
-  date over it.
+  date over it. (#25)
 
 ### Fixed
 
+- On Windows, Ciel can change a lock picture that has no original file
+  path. It checks for a stale image after applying a new one and reports
+  failures in Wallpaper settings. (#26)
 - Notification cards no longer pile up in the island when they come up under a
-  pointer nobody moves: they fold away on time, and stay while you read them.
+  pointer nobody moves: they fold away on time, and stay while you read
+  them. (#24)
 - On GNOME in the dark style, locking the screen with Ciel's lock screen
   picture on no longer fails halfway and leaves the screen stuck. Log out and
-  back in once after updating, so GNOME loads Ciel's updated extension.
+  back in once after updating, so GNOME loads Ciel's updated extension. (#25)
 - A desktop layout with a clock no longer holds Ciel for about a second every
   minute: the photo is decoded once, and the picture is encoded beside the
-  island instead of on its thread.
+  island instead of on its thread. (#25)
 
 ## [0.7.0] - 2026-12-24
 
@@ -950,6 +966,7 @@ an eye on your AI coding agents. Windows 10/11; Linux builds from source.
 Ciel is a fork of [Coucou](https://github.com/Louis-CFM/coucou) by Louis
 Raillé (MIT). Thank you.
 
+[0.8.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.8.0
 [0.7.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.7.0
 [0.6.1]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/jean-eudes-asg/ciel/releases/tag/v0.6.0
